@@ -1,0 +1,371 @@
+// Package launch builds the environment and argv for claude code and
+// execs it.
+package launch
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/tanguc/tosun/internal/accounts"
+	"github.com/tanguc/tosun/internal/config"
+	"github.com/tanguc/tosun/internal/gateway"
+)
+
+// OneM is the window above which model ids get [1m]: claude code caps
+// unknown models near 180K otherwise.
+const OneM = 180000
+
+type Input struct {
+	Config  *config.Config
+	Profile string
+	Args    []string
+	Env     map[string]string // inherited environment
+	Now     time.Time
+	Home    string
+}
+
+type Plan struct {
+	Profile string // after alias_of
+	Env     map[string]string
+	Argv    []string
+	Notices []string // stderr lines, in order
+}
+
+// owned vars never pass through from the parent: tosun sets them from
+// the profile or leaves them out
+var owned = []string{
+	"ANTHROPIC_API_KEY",
+	"ANTHROPIC_AUTH_TOKEN",
+	"ANTHROPIC_BASE_URL",
+	"ANTHROPIC_MODEL",
+	"ANTHROPIC_SMALL_FAST_MODEL",
+	"CLAUDE_CODE_OAUTH_TOKEN",
+	"CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+	"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+	"TOSUN_ACCOUNT",
+	"TOSUN_LOGIN_UNTIL",
+}
+
+func tierVar(tier, suffix string) string {
+	return "ANTHROPIC_DEFAULT_" + strings.ToUpper(tier) + "_MODEL" + suffix
+}
+
+func init() {
+	for _, t := range config.Tiers {
+		owned = append(owned, tierVar(t, ""), tierVar(t, "_NAME"), tierVar(t, "_DESCRIPTION"))
+	}
+}
+
+// Profile looks up a profile and follows alias_of. notice is set when an
+// old name was used.
+func Profile(c *config.Config, name string) (string, *config.Profile, string, error) {
+	p := c.Profiles[name]
+	if p == nil {
+		return "", nil, "", config.Usagef("unknown profile %q", name)
+	}
+	if p.AliasOf != "" {
+		return p.AliasOf, c.Profiles[p.AliasOf], fmt.Sprintf("%s is now %s", name, p.AliasOf), nil
+	}
+	return name, p, "", nil
+}
+
+// Window returns the compaction window. set is false when none is
+// configured. warn is non-empty when the value was clamped.
+func Window(p *config.Profile, env map[string]string) (n int, set bool, warn string, err error) {
+	src := "window"
+	switch {
+	case p.WindowEnv != "" && env[p.WindowEnv] != "":
+		raw := env[p.WindowEnv]
+		src = p.WindowEnv
+		if strings.Trim(raw, "0123456789") != "" {
+			return 0, false, "", config.Usagef("%s=%q: window must be digits", src, raw)
+		}
+		n, err = strconv.Atoi(raw)
+		if err != nil {
+			return 0, false, "", config.Usagef("%s=%q: %v", src, raw, err)
+		}
+	case p.Window > 0:
+		n = p.Window
+	default:
+		return 0, false, "", nil
+	}
+	if n == 0 {
+		return 0, false, "", config.Usagef("%s: window must be above 0", src)
+	}
+	if p.WindowMin > 0 {
+		if n < p.WindowMin {
+			return 0, false, "", config.Usagef("%s=%d is below window_min %d", src, n, p.WindowMin)
+		}
+		if p.MaxWindow > 0 && n > p.MaxWindow {
+			return 0, false, "", config.Usagef("%s=%d is above max_window %d", src, n, p.MaxWindow)
+		}
+	} else if p.MaxWindow > 0 && n > p.MaxWindow {
+		warn = fmt.Sprintf("%s=%d is above max_window, using %d", src, n, p.MaxWindow)
+		n = p.MaxWindow
+	}
+	return n, true, warn, nil
+}
+
+func with1M(id string, window int) string {
+	if window > OneM && !strings.HasSuffix(id, "[1m]") {
+		return id + "[1m]"
+	}
+	return id
+}
+
+func sameURL(a, b string) bool {
+	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
+}
+
+// overrides applies inherited TOSUN_GATEWAY_URL and TOSUN_GATEWAY_CONFIG,
+// ignoring (and dropping) those that would cross an isolation boundary.
+func overrides(c *config.Config, gwName string, gw *config.Gateway, in Input, child map[string]string, notices *[]string) (url, cfgPath string) {
+	url, cfgPath = gw.URL, gw.Config
+	envURL := in.Env["TOSUN_GATEWAY_URL"]
+	envCfg := config.ExpandHome(in.Env["TOSUN_GATEWAY_CONFIG"], in.Home)
+
+	isolatedBy := func(match func(*config.Gateway) bool) string {
+		for _, n := range c.GatewayNames() {
+			g := c.Gateways[n]
+			if g.Isolated && n != gwName && match(g) {
+				return n
+			}
+		}
+		return ""
+	}
+	ignore := func(key, why string) {
+		*notices = append(*notices, fmt.Sprintf("warning: ignoring inherited %s, %s", key, why))
+		delete(child, key)
+	}
+
+	urlOwner := isolatedBy(func(g *config.Gateway) bool { return envURL != "" && sameURL(g.URL, envURL) })
+	cfgOwner := isolatedBy(func(g *config.Gateway) bool { return envCfg != "" && g.Config == envCfg })
+	if envURL != "" {
+		switch {
+		case gw.Isolated && !sameURL(envURL, gw.URL):
+			ignore("TOSUN_GATEWAY_URL", "this profile uses isolated gateway "+gwName)
+		case !gw.Isolated && urlOwner != "":
+			ignore("TOSUN_GATEWAY_URL", "it points at isolated gateway "+urlOwner)
+		default:
+			url = envURL
+		}
+	}
+	if envCfg != "" {
+		switch {
+		case gw.Isolated && envCfg != gw.Config:
+			ignore("TOSUN_GATEWAY_CONFIG", "this profile uses isolated gateway "+gwName)
+		case !gw.Isolated && cfgOwner != "":
+			ignore("TOSUN_GATEWAY_CONFIG", "it points at isolated gateway "+cfgOwner)
+		default:
+			cfgPath = envCfg
+		}
+	}
+	return url, cfgPath
+}
+
+func scrubHeaders(h string) []string {
+	var keep []string
+	for _, line := range strings.Split(h, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		name, _, _ := strings.Cut(line, ":")
+		if strings.EqualFold(strings.TrimSpace(name), "x-api-key") {
+			continue
+		}
+		keep = append(keep, line)
+	}
+	return keep
+}
+
+// Build computes the child environment and argv for a profile. It reads
+// the gateway key and the account credential but runs nothing.
+func Build(in Input) (*Plan, error) {
+	c := in.Config
+	name, p, aliasNotice, err := Profile(c, in.Profile)
+	if err != nil {
+		return nil, err
+	}
+	plan := &Plan{Profile: name}
+	if aliasNotice != "" {
+		plan.Notices = append(plan.Notices, aliasNotice)
+	}
+
+	models, err := c.ResolveModels(p)
+	if err != nil {
+		return nil, config.Usagef("profile %s: %v", name, err)
+	}
+	window, haveWindow, warn, err := Window(p, in.Env)
+	if err != nil {
+		return nil, err
+	}
+	if warn != "" {
+		plan.Notices = append(plan.Notices, "warning: "+warn)
+	}
+
+	child := make(map[string]string, len(in.Env)+16)
+	for k, v := range in.Env {
+		child[k] = v
+	}
+	for _, k := range owned {
+		delete(child, k)
+	}
+	headers := scrubHeaders(in.Env["ANTHROPIC_CUSTOM_HEADERS"])
+
+	gwName := c.GatewayFor(p)
+	gw := c.Gateways[gwName]
+	url, cfgPath := overrides(c, gwName, gw, in, child, &plan.Notices)
+	if p.GatewayURL != "" {
+		url = p.GatewayURL
+	}
+	key, err := gateway.ReadKey(cfgPath, gw.KeyEnv, in.Env)
+	if err != nil {
+		return nil, fmt.Errorf("gateway %s: %w", gwName, err)
+	}
+	if key == "" {
+		src := cfgPath + " api-keys[0]"
+		if gw.KeyEnv != "" {
+			src = "$" + gw.KeyEnv
+		}
+		return nil, fmt.Errorf("gateway %s: empty client key (%s)", gwName, src)
+	}
+
+	var missing []string
+	for _, f := range p.RequireFiles {
+		if _, err := os.Stat(f); err != nil {
+			missing = append(missing, f)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("profile %s needs missing files: %s", name, strings.Join(missing, ", "))
+	}
+
+	child["ANTHROPIC_BASE_URL"] = url
+	for _, t := range append(config.Tiers, "main") {
+		id := with1M(models.Get(t), window)
+		if t == "main" {
+			child["ANTHROPIC_MODEL"] = id
+		} else {
+			child[tierVar(t, "")] = id
+		}
+	}
+	if p.SmallFast != "" {
+		id, err := c.Expand(p.SmallFast)
+		if err != nil {
+			return nil, config.Usagef("profile %s: small_fast: %v", name, err)
+		}
+		child["ANTHROPIC_SMALL_FAST_MODEL"] = with1M(id, window)
+	}
+	if haveWindow {
+		pct := p.AutocompactPct
+		if pct == 0 {
+			pct = 80
+		}
+		child["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(window)
+		child["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = strconv.Itoa(pct)
+	}
+	setNames(c, p, child)
+
+	loginOK := false
+	if p.Account != "" {
+		a := c.Accounts[p.Account]
+		if a.LoginToken && in.Env["TOSUN_ACCOUNT_LOGIN"] != "0" {
+			tok, until, err := loginToken(a, c.Gateways[a.Gateway], in.Now)
+			if err != nil {
+				plan.Notices = append(plan.Notices, fmt.Sprintf("warning: %s account login unavailable (%v), using the gateway key", p.Account, err))
+			} else {
+				loginOK = true
+				child["CLAUDE_CODE_OAUTH_TOKEN"] = tok
+				child["TOSUN_LOGIN_UNTIL"] = strconv.FormatInt(until.Unix(), 10)
+				headers = append(headers, "X-Api-Key: "+key)
+				plan.Notices = append(plan.Notices, fmt.Sprintf("%s account login, claude.ai features until %s", p.Account, until.Local().Format("15:04")))
+			}
+		}
+	}
+	if !loginOK {
+		child["ANTHROPIC_AUTH_TOKEN"] = key
+	}
+	if len(headers) > 0 {
+		child["ANTHROPIC_CUSTOM_HEADERS"] = strings.Join(headers, "\n")
+	} else {
+		delete(child, "ANTHROPIC_CUSTOM_HEADERS")
+	}
+
+	plan.Env = child
+	plan.Argv = argv(c, p, in.Args)
+	if p.Banner != "" {
+		plan.Notices = append(plan.Notices, p.Banner)
+	}
+	return plan, nil
+}
+
+func loginToken(a *config.Account, gw *config.Gateway, now time.Time) (string, time.Time, error) {
+	cred, err := accounts.Find(a, gw.AuthDirs)
+	if err != nil {
+		if errors.Is(err, accounts.ErrNotFound) {
+			return "", time.Time{}, errors.New("no credential")
+		}
+		return "", time.Time{}, err
+	}
+	return accounts.LoginToken(cred, now)
+}
+
+func setNames(c *config.Config, p *config.Profile, env map[string]string) {
+	for _, t := range config.Tiers {
+		name, desc := p.Label, p.Description
+		if p.AccountModels {
+			label := p.Label
+			if label == "" {
+				label = p.Account
+				if p.Pool != "" {
+					label = p.Pool
+				}
+			}
+			name = fmt.Sprintf("%s (%s)", config.PrettyName(c.ClaudeModels.ID(t)), label)
+		}
+		if n, ok := p.Names[t]; ok {
+			if n.Name != "" {
+				name = n.Name
+			}
+			if n.Description != "" {
+				desc = n.Description
+			}
+		}
+		if name != "" {
+			env[tierVar(t, "_NAME")] = name
+		}
+		if desc != "" {
+			env[tierVar(t, "_DESCRIPTION")] = desc
+		}
+	}
+}
+
+func argv(c *config.Config, p *config.Profile, user []string) []string {
+	out := []string{"claude"}
+	skip := c.SkipPermissions
+	if p.SkipPermissions != nil {
+		skip = *p.SkipPermissions
+	}
+	if skip {
+		out = append(out, "--dangerously-skip-permissions")
+	}
+	for _, d := range p.PluginDirs {
+		out = append(out, "--plugin-dir", d)
+	}
+	if p.MCPConfig != "" {
+		out = append(out, "--mcp-config", p.MCPConfig)
+	}
+	if len(p.DisallowedTools) > 0 {
+		out = append(out, "--disallowedTools")
+		out = append(out, p.DisallowedTools...)
+	}
+	if p.AppendSystemPrompt != "" {
+		out = append(out, "--append-system-prompt", p.AppendSystemPrompt)
+	}
+	out = append(out, p.ClaudeArgs...)
+	return append(out, user...)
+}
