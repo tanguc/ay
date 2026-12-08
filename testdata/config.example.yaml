@@ -1,0 +1,84 @@
+version: 1
+shell_prefix: cc-
+skip_permissions: true
+
+claude_models:
+  opus: claude-opus-5-5
+  sonnet: claude-sonnet-5-5
+  haiku: claude-haiku-5-5
+
+gateways:
+  main:
+    url: http://127.0.0.1:8317
+    config: ~/.config/tosun-gateway/config.yaml
+    binary: ~/.local/bin/tosun-gateway
+    auth_dirs: [~/.config/tosun-gateway/auth]
+  client:
+    url: http://127.0.0.1:8320
+    config: ~/.config/tosun-gateway-client/config.yaml
+    binary: ~/.local/bin/tosun-gateway
+    auth_dirs: [~/.config/tosun-gateway-client/auth]
+    isolated: true
+
+accounts:
+  work:
+    provider: claude
+    gateway: main
+    email: me@example.com
+    fork: true
+    priority: 0
+    weight: 0
+    login_token: true
+    extra_aliases:
+      - {tier: opus, alias: iterm-opus, fork: false}
+    pools: [team-pool]
+  copilot-client:
+    provider: copilot
+    gateway: client
+    host: github.example.com
+    priority: -10
+    aliases:
+      - {name: claude-sonnet-5.5, alias: client-sonnet, fork: true}
+
+profiles:
+  claude:
+    account: work
+    models:
+      opus: "{opus}[1m]"
+      sonnet: "{sonnet}[1m]"
+      haiku: "{haiku}"
+      main: "{opus}[1m]"
+  claude-work:
+    account: work
+    account_models: true
+    label: Work
+  glm:
+    model: zai/glm-5.2
+    max_window: 950000
+    window_env: CC_ZAI_WINDOW
+    label: GLM 5.2
+    description: Z.ai flagship, 1M context
+  codex:
+    gateway_url: http://127.0.0.1:8319
+    models: {opus: gpt-5.6-terra, sonnet: gpt-6-luna, haiku: gpt-5.6-luna, main: gpt-6-luna}
+    window: 250000
+    autocompact_pct: 90
+    names:
+      opus: {name: GPT-5.6 Terra, description: "Codex, 272K context"}
+  client-sonnet:
+    gateway: client
+    model: client-sonnet
+  free:
+    model: openrouter/free
+    small_fast: openrouter/free
+    window: 170000
+    window_min: 100000
+    claude_args: [--no-chrome]
+    append_system_prompt: "Keep answers short."
+    plugin_dirs: [~/path/plugin]
+    mcp_config: ~/path/mcp.json
+    disallowed_tools: [WebSearch]
+    require_files: [~/path/plugin/hooks/hooks.json]
+    banner: "Free router: variable upstream"
+  old-name:
+    alias_of: glm

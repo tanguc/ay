@@ -1,0 +1,127 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+const home = "/home/test"
+
+func TestExampleConfigLoads(t *testing.T) {
+	c, err := Load("../../testdata/config.example.yaml", home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Gateways["main"].Config; got != home+"/.config/tosun-gateway/config.yaml" {
+		t.Errorf("config path not expanded: %s", got)
+	}
+	if got := c.Profiles["free"].PluginDirs[0]; got != home+"/path/plugin" {
+		t.Errorf("plugin dir not expanded: %s", got)
+	}
+	if got := c.Gateways["client"].AuthDirs[0]; got != home+"/.config/tosun-gateway-client/auth" {
+		t.Errorf("auth dir not expanded: %s", got)
+	}
+	if c.Prefix() != "cc-" {
+		t.Errorf("prefix %q", c.Prefix())
+	}
+}
+
+const base = `
+version: 1
+claude_models: {opus: claude-opus-5-5, sonnet: claude-sonnet-5-5, haiku: claude-haiku-5-5}
+gateways:
+  main: {url: "http://127.0.0.1:1", key_env: K}
+`
+
+func TestUnknownKeysRejected(t *testing.T) {
+	cases := map[string]string{
+		"top":     base + "colour: blue\n",
+		"gateway": strings.Replace(base, "key_env: K", "key_env: K, port: 3", 1),
+		"profile": base + "profiles:\n  p: {model: x, windw: 3}\n",
+		"names":   base + "profiles:\n  p: {model: x, names: {opus: {name: a, typo: b}}}\n",
+		"account": base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com, emial: x}\n",
+	}
+	for name, src := range cases {
+		_, err := Parse([]byte(src), home)
+		if err == nil {
+			t.Errorf("%s: unknown key accepted", name)
+			continue
+		}
+		if !IsUsage(err) {
+			t.Errorf("%s: want usage error, got %v", name, err)
+		}
+	}
+}
+
+func TestValidationErrors(t *testing.T) {
+	cases := map[string]string{
+		"version":          strings.Replace(base, "version: 1", "version: 2", 1),
+		"no models":        base + "profiles:\n  p: {label: x}\n",
+		"model and models": base + "profiles:\n  p: {model: x, models: {opus: a, sonnet: b, haiku: c}}\n",
+		"partial models":   base + "profiles:\n  p: {models: {opus: a}}\n",
+		"bad placeholder":  base + "profiles:\n  p: {model: \"{gpt}\"}\n",
+		"alias chain":      base + "profiles:\n  a: {model: x}\n  b: {alias_of: a}\n  c: {alias_of: b}\n",
+		"alias extra keys": base + "profiles:\n  a: {model: x}\n  b: {alias_of: a, label: y}\n",
+		"alias unknown":    base + "profiles:\n  b: {alias_of: nope}\n",
+		"unknown account":  base + "profiles:\n  p: {model: x, account: nope}\n",
+		"unknown gateway":  base + "profiles:\n  p: {model: x, gateway: nope}\n",
+		"window over max":  base + "profiles:\n  p: {model: x, window: 10, max_window: 5}\n",
+		"window under min": base + "profiles:\n  p: {model: x, window: 10, window_min: 50}\n",
+		"names tier":       base + "profiles:\n  p: {model: x, names: {main: {name: a}}}\n",
+		"provider":         base + "accounts:\n  a: {provider: gemini, gateway: main}\n",
+		"claude email":     base + "accounts:\n  a: {provider: claude, gateway: main}\n",
+		"copilot token":    base + "accounts:\n  a: {provider: copilot, gateway: main, login_token: true}\n",
+		"pool not listed":  base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com}\nprofiles:\n  p: {account: a, account_models: true, pool: x}\n",
+		"no key":           strings.Replace(base, ", key_env: K", "", 1),
+		"bad name":         base + "profiles:\n  \"a b\": {model: x}\n",
+	}
+	for name, src := range cases {
+		if _, err := Parse([]byte(src), home); err == nil {
+			t.Errorf("%s: accepted", name)
+		} else if !IsUsage(err) {
+			t.Errorf("%s: want usage error, got %v", name, err)
+		}
+	}
+}
+
+func TestResolveModels(t *testing.T) {
+	c, err := Load("../../testdata/config.example.yaml", home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := c.ResolveModels(c.Profiles["claude"])
+	if m.Opus != "claude-opus-5-5[1m]" || m.Haiku != "claude-haiku-5-5" || m.Main != "claude-opus-5-5[1m]" {
+		t.Errorf("claude: %+v", m)
+	}
+	m, _ = c.ResolveModels(c.Profiles["claude-work"])
+	if m.Sonnet != "claude-sonnet-5-5-work" || m.Main != "claude-opus-5-5-work" {
+		t.Errorf("claude-work: %+v", m)
+	}
+	m, _ = c.ResolveModels(c.Profiles["glm"])
+	if m.Opus != "zai/glm-5.2" || m.Main != "zai/glm-5.2" {
+		t.Errorf("glm: %+v", m)
+	}
+}
+
+func TestPrettyName(t *testing.T) {
+	cases := map[string]string{
+		"claude-opus-5-5":   "Opus 5.5",
+		"claude-haiku-5":    "Haiku 5",
+		"gpt-6-luna":        "gpt-6-luna",
+		"claude-sonnet-x-1": "claude-sonnet-x-1",
+	}
+	for in, want := range cases {
+		if got := PrettyName(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDefaultPath(t *testing.T) {
+	if got := DefaultPath(map[string]string{}, home); got != home+"/.config/tosun/config.yaml" {
+		t.Error(got)
+	}
+	if got := DefaultPath(map[string]string{"TOSUN_CONFIG": "~/x.yaml"}, home); got != home+"/x.yaml" {
+		t.Error(got)
+	}
+}
