@@ -423,7 +423,7 @@ func TestArgs(t *testing.T) {
 		"claude",
 		"--plugin-dir", filepath.Join(f.dir, "plugin"),
 		"--mcp-config", filepath.Join(f.dir, "mcp.json"),
-		"--disallowedTools", "WebSearch", "WebFetch",
+		"--disallowedTools=WebSearch,WebFetch",
 		"--append-system-prompt", "be brief",
 		"--no-chrome",
 		"--resume", "abc",

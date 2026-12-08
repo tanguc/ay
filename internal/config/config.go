@@ -22,7 +22,7 @@ var Tiers = []string{"opus", "sonnet", "haiku"}
 type Config struct {
 	Version         int                 `yaml:"version"`
 	ShellPrefix     *string             `yaml:"shell_prefix"`
-	SkipPermissions bool                `yaml:"skip_permissions"`
+	SkipPermissions *bool               `yaml:"skip_permissions"`
 	ClaudeModels    ClaudeModels        `yaml:"claude_models"`
 	Gateways        map[string]*Gateway `yaml:"gateways"`
 	Accounts        map[string]*Account `yaml:"accounts"`
@@ -214,6 +214,14 @@ func (c *Config) Prefix() string {
 		return "cc-"
 	}
 	return *c.ShellPrefix
+}
+
+// SkipPerms is skip_permissions, true when unset
+func (c *Config) SkipPerms() bool {
+	if c.SkipPermissions == nil {
+		return true
+	}
+	return *c.SkipPermissions
 }
 
 // ProfileNames returns profile names sorted.

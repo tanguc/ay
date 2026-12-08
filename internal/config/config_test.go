@@ -125,3 +125,15 @@ func TestDefaultPath(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestSkipPermsDefaultsOn(t *testing.T) {
+	var c Config
+	if !c.SkipPerms() {
+		t.Error("unset skip_permissions should be on")
+	}
+	off := false
+	c.SkipPermissions = &off
+	if c.SkipPerms() {
+		t.Error("skip_permissions: false should be off")
+	}
+}

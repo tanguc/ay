@@ -346,7 +346,7 @@ func setNames(c *config.Config, p *config.Profile, env map[string]string) {
 
 func argv(c *config.Config, p *config.Profile, user []string) []string {
 	out := []string{"claude"}
-	skip := c.SkipPermissions
+	skip := c.SkipPerms()
 	if p.SkipPermissions != nil {
 		skip = *p.SkipPermissions
 	}
@@ -360,8 +360,8 @@ func argv(c *config.Config, p *config.Profile, user []string) []string {
 		out = append(out, "--mcp-config", p.MCPConfig)
 	}
 	if len(p.DisallowedTools) > 0 {
-		out = append(out, "--disallowedTools")
-		out = append(out, p.DisallowedTools...)
+		// joined: the flag is variadic, so separate values would swallow a trailing prompt
+		out = append(out, "--disallowedTools="+strings.Join(p.DisallowedTools, ","))
 	}
 	if p.AppendSystemPrompt != "" {
 		out = append(out, "--append-system-prompt", p.AppendSystemPrompt)

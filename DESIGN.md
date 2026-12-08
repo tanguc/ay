@@ -26,7 +26,7 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 ```yaml
 version: 1
 shell_prefix: cc-            # shell-init function names: cc-<profile>
-skip_permissions: true       # adds --dangerously-skip-permissions; per-profile override
+skip_permissions: true       # default true: adds --dangerously-skip-permissions; per-profile override
 
 claude_models:               # versions used by account profiles and alias rewrites
   opus: claude-opus-5-5
@@ -91,7 +91,7 @@ profiles:
     window: 250000
     autocompact_pct: 90
     names:                   # /model picker labels per slot
-      opus: {name: GPT-5.6 Terra, description: Codex, 272K context}
+      opus: {name: GPT-5.6 Terra, description: "Codex, 272K context"}
   free:
     model: openrouter/free
     small_fast: openrouter/free
@@ -120,7 +120,7 @@ Ported from the zsh wrappers, each covered by a test.
 6. **Isolation.** A profile on a non-isolated gateway ignores inherited `TOSUN_GATEWAY_URL`/`TOSUN_GATEWAY_CONFIG` that point at an isolated gateway, with a warning.
 7. **Scrubbing.** The child env drops `ANTHROPIC_API_KEY`, `TOSUN_ACCOUNT`, inherited `X-Api-Key` lines in `ANTHROPIC_CUSTOM_HEADERS` (other header lines stay), `ANTHROPIC_SMALL_FAST_MODEL` unless the profile sets `small_fast`, and `CLAUDE_CODE_OAUTH_TOKEN`/`TOSUN_LOGIN_UNTIL` unless this run sets them. The account always comes from the profile, never the environment.
 8. **Account login token.** When the profile names an account with `login_token: true` and `TOSUN_ACCOUNT_LOGIN` is not `0`: find the credential, read `access_token` and `expired` (RFC 3339). Valid and in the future: set `CLAUDE_CODE_OAUTH_TOKEN`, `TOSUN_LOGIN_UNTIL` (epoch), put the gateway key in `ANTHROPIC_CUSTOM_HEADERS` as `X-Api-Key: <key>`, and unset `ANTHROPIC_AUTH_TOKEN`; print `<account> account login, claude.ai features until HH:MM` to stderr. Missing or expired: warn and fall back. Fallback and no-account: `ANTHROPIC_AUTH_TOKEN=<key>`.
-9. **Args.** `[--dangerously-skip-permissions] [--plugin-dir d]... [--mcp-config f] [--disallowedTools t...] [--append-system-prompt p] [claude_args...] [user args...]`.
+9. **Args.** `[--dangerously-skip-permissions] [--plugin-dir d]... [--mcp-config f] [--disallowedTools=t1,t2] [--append-system-prompt p] [claude_args...] [user args...]`.
 
 ## Accounts
 
