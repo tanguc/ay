@@ -1,18 +1,18 @@
-# tosun
+# ay
 
-`tosun` starts Claude Code against a [tosun-gateway](https://github.com/tanguc/tosun-gateway) with a named profile: which models fill the opus, sonnet and haiku slots, how big the compaction window is, which gateway and which account. It also manages the gateway's account credentials, so logins and model aliases don't need hand-edited JSON.
+`ay` starts Claude Code against a [ay-gateway](https://github.com/tanguc/ay-gateway) with a named profile: which models fill the opus, sonnet and haiku slots, how big the compaction window is, which gateway and which account. It also manages the gateway's account credentials, so logins and model aliases don't need hand-edited JSON.
 
 macOS first. At runtime it needs `claude` on PATH and, for logins, the gateway binary.
 
 ## Install
 
 ```sh
-go install github.com/tanguc/tosun/cmd/tosun@latest
+go install github.com/tanguc/ay/cmd/ay@latest
 ```
 
 ## Config
 
-`$TOSUN_CONFIG`, else `~/.config/tosun/config.yaml`. Unknown keys are rejected. A short example:
+`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are rejected. For one release, `$TOSUN_CONFIG` and `~/.config/tosun/config.yaml` are still read when the new ones are missing. A short example:
 
 ```yaml
 version: 1
@@ -26,9 +26,9 @@ claude_models:
 gateways:
   main:
     url: http://127.0.0.1:8317
-    config: ~/.config/tosun-gateway/config.yaml
-    binary: ~/.local/bin/tosun-gateway
-    auth_dirs: [~/.config/tosun-gateway/auth]
+    config: ~/.config/ay-gateway/config.yaml
+    binary: ~/.local/bin/ay-gateway
+    auth_dirs: [~/.config/ay-gateway/auth]
 
 accounts:
   work:
@@ -52,15 +52,15 @@ profiles:
 
 | Command | Does |
 |---|---|
-| `tosun run <profile> [claude args...]` | build the environment, then exec `claude` |
-| `tosun list` | profiles with label, main model, window, gateway, account |
-| `tosun shell-init [zsh\|bash]` | one shell function per profile, for `eval "$(tosun shell-init zsh)"` |
-| `tosun env <profile>` | the environment and argv `run` would use, secrets redacted |
-| `tosun login <account>` | gateway login for the account, then apply its aliases |
-| `tosun fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
-| `tosun doctor` | check config, `claude`, gateways and credentials |
-| `tosun version` | version and commit |
+| `ay run <profile> [claude args...]` | build the environment, then exec `claude` |
+| `ay list` | profiles with label, main model, window, gateway, account |
+| `ay shell-init [zsh\|bash]` | one shell function per profile, for `eval "$(ay shell-init zsh)"` |
+| `ay env <profile>` | the environment and argv `run` would use, secrets redacted |
+| `ay login <account>` | gateway login for the account, then apply its aliases |
+| `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
+| `ay doctor` | check config, `claude`, gateways and credentials |
+| `ay version` | version and commit |
 
 Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
-`TOSUN_ACCOUNT_LOGIN=0` turns off the account login token for one run.
+`AY_ACCOUNT_LOGIN=0` turns off the account login token for one run.

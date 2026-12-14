@@ -1,6 +1,6 @@
-# tosun design (v0.1)
+# ay design (v0.1)
 
-`tosun` starts Claude Code against a [tosun-gateway](https://github.com/tanguc/tosun-gateway) with a named profile: which models fill the opus, sonnet and haiku slots, how large the compaction window is, which gateway and which account. It also manages the gateway's account credentials: logins and model aliases.
+`ay` starts Claude Code against a [ay-gateway](https://github.com/tanguc/ay-gateway) with a named profile: which models fill the opus, sonnet and haiku slots, how large the compaction window is, which gateway and which account. It also manages the gateway's account credentials: logins and model aliases.
 
 One static Go binary, macOS first. No runtime dependency besides `claude` on PATH and, for logins, the gateway binary.
 
@@ -8,20 +8,20 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 
 | Command | Does |
 |---|---|
-| `tosun run <profile> [claude args...]` | build the environment, then exec `claude` (replaces the tosun process) |
-| `tosun list` | profiles with label, main model, window, gateway, account |
-| `tosun shell-init [zsh\|bash]` | prints one shell function per profile, `<prefix><name>() { tosun run <name> "$@"; }` |
-| `tosun env <profile>` | prints the environment and argv `run` would use, secrets redacted; for debugging and tests |
-| `tosun login <account>` | runs the gateway's login flow for that account, checks the new credential belongs to it, then applies its aliases |
-| `tosun fix-aliases [account...]` | rewrites model aliases, priority and weight on the accounts' credentials (all accounts when none given) |
-| `tosun doctor` | config valid, `claude` found, each gateway answers `/v1/models` with its key, each account has a live credential |
-| `tosun version` | version and commit |
+| `ay run <profile> [claude args...]` | build the environment, then exec `claude` (replaces the ay process) |
+| `ay list` | profiles with label, main model, window, gateway, account |
+| `ay shell-init [zsh\|bash]` | prints one shell function per profile, `<prefix><name>() { ay run <name> "$@"; }` |
+| `ay env <profile>` | prints the environment and argv `run` would use, secrets redacted; for debugging and tests |
+| `ay login <account>` | runs the gateway's login flow for that account, checks the new credential belongs to it, then applies its aliases |
+| `ay fix-aliases [account...]` | rewrites model aliases, priority and weight on the accounts' credentials (all accounts when none given) |
+| `ay doctor` | config valid, `claude` found, each gateway answers `/v1/models` with its key, each account has a live credential |
+| `ay version` | version and commit |
 
 Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 ## Config
 
-`$TOSUN_CONFIG`, else `~/.config/tosun/config.yaml`. Unknown keys are an error. `~` is expanded in every path.
+`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are an error. `~` is expanded in every path.
 
 ```yaml
 version: 1
@@ -36,15 +36,15 @@ claude_models:               # versions used by account profiles and alias rewri
 gateways:
   main:                      # the default gateway is the one named "main"
     url: http://127.0.0.1:8317
-    config: ~/.config/tosun-gateway/config.yaml   # client key = api-keys[0], read at every run
-    # key_env: TOSUN_MAIN_KEY                     # alternative to config: key from an env var
-    binary: ~/.local/bin/tosun-gateway            # used by login
-    auth_dirs: [~/.config/tosun-gateway/auth]     # where its credential files live
+    config: ~/.config/ay-gateway/config.yaml   # client key = api-keys[0], read at every run
+    # key_env: AY_MAIN_KEY                     # alternative to config: key from an env var
+    binary: ~/.local/bin/ay-gateway            # used by login
+    auth_dirs: [~/.config/ay-gateway/auth]     # where its credential files live
   client:
     url: http://127.0.0.1:8320
-    config: ~/.config/tosun-gateway-client/config.yaml
-    binary: ~/.local/bin/tosun-gateway
-    auth_dirs: [~/.config/tosun-gateway-client/auth]
+    config: ~/.config/ay-gateway-client/config.yaml
+    binary: ~/.local/bin/ay-gateway
+    auth_dirs: [~/.config/ay-gateway-client/auth]
     isolated: true           # only profiles that name it may use it; its url/config never leak into others
 
 accounts:
@@ -117,9 +117,9 @@ Ported from the zsh wrappers, each covered by a test.
 3. **[1m].** When the window is above 180000, every model id that lacks `[1m]` gets it (Claude Code caps unknown models near 180K otherwise). At or below, ids are left as written.
 4. **Picker labels.** `label`/`description` fill every slot's `ANTHROPIC_DEFAULT_<TIER>_MODEL_NAME` and `_DESCRIPTION`; `names.<tier>` overrides per slot. `account_models` profiles default to `Opus 5.5 (<label>)` style names built from `claude_models`.
 5. **Gateway and key.** URL = profile `gateway_url`, else its gateway's `url`. The key is read at every run (rotation needs nothing). An empty key is an error before exec, never a later 401.
-6. **Isolation.** A profile on a non-isolated gateway ignores inherited `TOSUN_GATEWAY_URL`/`TOSUN_GATEWAY_CONFIG` that point at an isolated gateway, with a warning.
-7. **Scrubbing.** The child env drops `ANTHROPIC_API_KEY`, `TOSUN_ACCOUNT`, inherited `X-Api-Key` lines in `ANTHROPIC_CUSTOM_HEADERS` (other header lines stay), `ANTHROPIC_SMALL_FAST_MODEL` unless the profile sets `small_fast`, and `CLAUDE_CODE_OAUTH_TOKEN`/`TOSUN_LOGIN_UNTIL` unless this run sets them. The account always comes from the profile, never the environment.
-8. **Account login token.** When the profile names an account with `login_token: true` and `TOSUN_ACCOUNT_LOGIN` is not `0`: find the credential, read `access_token` and `expired` (RFC 3339). Valid and in the future: set `CLAUDE_CODE_OAUTH_TOKEN`, `TOSUN_LOGIN_UNTIL` (epoch), put the gateway key in `ANTHROPIC_CUSTOM_HEADERS` as `X-Api-Key: <key>`, and unset `ANTHROPIC_AUTH_TOKEN`; print `<account> account login, claude.ai features until HH:MM` to stderr. Missing or expired: warn and fall back. Fallback and no-account: `ANTHROPIC_AUTH_TOKEN=<key>`.
+6. **Isolation.** A profile on a non-isolated gateway ignores inherited `AY_GATEWAY_URL`/`AY_GATEWAY_CONFIG` that point at an isolated gateway, with a warning.
+7. **Scrubbing.** The child env drops `ANTHROPIC_API_KEY`, `AY_ACCOUNT`, inherited `X-Api-Key` lines in `ANTHROPIC_CUSTOM_HEADERS` (other header lines stay), `ANTHROPIC_SMALL_FAST_MODEL` unless the profile sets `small_fast`, and `CLAUDE_CODE_OAUTH_TOKEN`/`AY_LOGIN_UNTIL` unless this run sets them. The account always comes from the profile, never the environment.
+8. **Account login token.** When the profile names an account with `login_token: true` and `AY_ACCOUNT_LOGIN` is not `0`: find the credential, read `access_token` and `expired` (RFC 3339). Valid and in the future: set `CLAUDE_CODE_OAUTH_TOKEN`, `AY_LOGIN_UNTIL` (epoch), put the gateway key in `ANTHROPIC_CUSTOM_HEADERS` as `X-Api-Key: <key>`, and unset `ANTHROPIC_AUTH_TOKEN`; print `<account> account login, claude.ai features until HH:MM` to stderr. Missing or expired: warn and fall back. Fallback and no-account: `ANTHROPIC_AUTH_TOKEN=<key>`.
 9. **Args.** `[--dangerously-skip-permissions] [--plugin-dir d]... [--mcp-config f] [--disallowedTools=t1,t2] [--append-system-prompt p] [claude_args...] [user args...]`.
 
 ## Accounts
@@ -132,7 +132,7 @@ Ported from the zsh wrappers, each covered by a test.
 ## Repo layout
 
 ```
-cmd/tosun/            main, subcommand dispatch
+cmd/ay/            main, subcommand dispatch
 internal/config/      load, validate, defaults, path expansion
 internal/launch/      env + argv building (pure), exec
 internal/accounts/    credential lookup, token, alias rewrite, login
@@ -144,4 +144,4 @@ Pure functions take an injected environment, clock and filesystem root so tests 
 
 ## Out of scope for v0.1
 
-Linux, Windows, installing or restarting gateways (tosun-shipyard does that), telemetry, cost display, self-hosted model tunnels.
+Linux, Windows, installing or restarting gateways (ay-shipyard does that), telemetry, cost display, self-hosted model tunnels.
