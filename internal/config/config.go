@@ -1,4 +1,4 @@
-// Package config loads and validates the tosun config file.
+// Package config loads and validates the ay config file.
 package config
 
 import (
@@ -157,12 +157,24 @@ func IsUsage(err error) bool {
 	return errors.As(err, &u)
 }
 
-// DefaultPath is $TOSUN_CONFIG, else ~/.config/tosun/config.yaml.
+// DefaultPath is $AY_CONFIG, else ~/.config/ay/config.yaml.
 func DefaultPath(env map[string]string, home string) string {
-	if p := env["TOSUN_CONFIG"]; p != "" {
+	if p := env["AY_CONFIG"]; p != "" {
 		return ExpandHome(p, home)
 	}
-	return filepath.Join(home, ".config", "tosun", "config.yaml")
+	path := filepath.Join(home, ".config", "ay", "config.yaml")
+	// TODO(remove after one release): read the pre-rename location when
+	// the new one is missing
+	if _, err := os.Stat(path); err != nil {
+		if p := env["TOSUN_CONFIG"]; p != "" {
+			return ExpandHome(p, home)
+		}
+		old := filepath.Join(home, ".config", "tosun", "config.yaml")
+		if _, err := os.Stat(old); err == nil {
+			return old
+		}
+	}
+	return path
 }
 
 // ExpandHome expands a leading ~ to home.

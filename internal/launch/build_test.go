@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tanguc/tosun/internal/config"
+	"github.com/tanguc/ay/internal/config"
 )
 
 var now = time.Date(2030, 1, 2, 10, 0, 0, 0, time.UTC)
@@ -141,19 +141,19 @@ func TestModelsAlwaysSet(t *testing.T) {
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL":  "zai/glm-5.2",
 		"ANTHROPIC_MODEL":                "zai/glm-5.2",
 	})
-	p = f.build(t, "claude", map[string]string{"TOSUN_ACCOUNT_LOGIN": "0"})
+	p = f.build(t, "claude", map[string]string{"AY_ACCOUNT_LOGIN": "0"})
 	expectEnv(t, p, map[string]string{
 		"ANTHROPIC_DEFAULT_OPUS_MODEL":   "claude-opus-5-5[1m]",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5[1m]",
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL":  "claude-haiku-5-5",
 		"ANTHROPIC_MODEL":                "claude-opus-5-5[1m]", // main defaults to opus
 	})
-	p = f.build(t, "claude-work", map[string]string{"TOSUN_ACCOUNT_LOGIN": "0"})
+	p = f.build(t, "claude-work", map[string]string{"AY_ACCOUNT_LOGIN": "0"})
 	expectEnv(t, p, map[string]string{
 		"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5-work",
 		"ANTHROPIC_MODEL":                "claude-opus-5-5-work",
 	})
-	p = f.build(t, "claude-team", map[string]string{"TOSUN_ACCOUNT_LOGIN": "0"})
+	p = f.build(t, "claude-team", map[string]string{"AY_ACCOUNT_LOGIN": "0"})
 	expectEnv(t, p, map[string]string{"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5-team"})
 }
 
@@ -254,13 +254,13 @@ func TestPickerLabels(t *testing.T) {
 		"ANTHROPIC_DEFAULT_SONNET_MODEL_NAME":        "Codex",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION": "",
 	})
-	p = f.build(t, "claude-work", map[string]string{"TOSUN_ACCOUNT_LOGIN": "0"})
+	p = f.build(t, "claude-work", map[string]string{"AY_ACCOUNT_LOGIN": "0"})
 	expectEnv(t, p, map[string]string{
 		"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME":   "Opus 5.5 (Work)",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": "Sonnet 5.5 (Work)",
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME":  "Haiku 5.5 (Work)",
 	})
-	p = f.build(t, "claude-team", map[string]string{"TOSUN_ACCOUNT_LOGIN": "0"})
+	p = f.build(t, "claude-team", map[string]string{"AY_ACCOUNT_LOGIN": "0"})
 	expectEnv(t, p, map[string]string{"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "Opus 5.5 (team)"})
 	// a profile without labels drops inherited ones
 	p = f.build(t, "at180", map[string]string{"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "stale"})
@@ -297,31 +297,31 @@ func TestGatewayAndKey(t *testing.T) {
 func TestIsolation(t *testing.T) {
 	f := setup(t)
 	env := map[string]string{
-		"TOSUN_GATEWAY_URL":    "http://127.0.0.1:8320/",
-		"TOSUN_GATEWAY_CONFIG": filepath.Join(f.dir, "client.yaml"),
+		"AY_GATEWAY_URL":    "http://127.0.0.1:8320/",
+		"AY_GATEWAY_CONFIG": filepath.Join(f.dir, "client.yaml"),
 	}
 	p := f.build(t, "glm", env)
 	expectEnv(t, p, map[string]string{
 		"ANTHROPIC_BASE_URL":   "http://127.0.0.1:8317",
 		"ANTHROPIC_AUTH_TOKEN": "sk-main",
-		"TOSUN_GATEWAY_URL":    "",
-		"TOSUN_GATEWAY_CONFIG": "",
+		"AY_GATEWAY_URL":       "",
+		"AY_GATEWAY_CONFIG":    "",
 	})
-	if !hasNotice(p, "TOSUN_GATEWAY_URL, it points at isolated gateway client") || !hasNotice(p, "TOSUN_GATEWAY_CONFIG, it points at isolated gateway client") {
+	if !hasNotice(p, "AY_GATEWAY_URL, it points at isolated gateway client") || !hasNotice(p, "AY_GATEWAY_CONFIG, it points at isolated gateway client") {
 		t.Errorf("notices %v", p.Notices)
 	}
 
 	// overrides that stay off isolated gateways are honored
 	other := filepath.Join(f.dir, "other.yaml")
 	os.WriteFile(other, []byte("api-keys: [sk-other]\n"), 0o600)
-	p = f.build(t, "glm", map[string]string{"TOSUN_GATEWAY_URL": "http://127.0.0.1:7000", "TOSUN_GATEWAY_CONFIG": other})
+	p = f.build(t, "glm", map[string]string{"AY_GATEWAY_URL": "http://127.0.0.1:7000", "AY_GATEWAY_CONFIG": other})
 	expectEnv(t, p, map[string]string{"ANTHROPIC_BASE_URL": "http://127.0.0.1:7000", "ANTHROPIC_AUTH_TOKEN": "sk-other"})
 	if len(p.Notices) != 0 {
 		t.Errorf("unexpected notices %v", p.Notices)
 	}
 
 	// an isolated profile never takes another gateway's url or config
-	p = f.build(t, "client-p", map[string]string{"TOSUN_GATEWAY_URL": "http://127.0.0.1:8317", "TOSUN_GATEWAY_CONFIG": filepath.Join(f.dir, "main.yaml")})
+	p = f.build(t, "client-p", map[string]string{"AY_GATEWAY_URL": "http://127.0.0.1:8317", "AY_GATEWAY_CONFIG": filepath.Join(f.dir, "main.yaml")})
 	expectEnv(t, p, map[string]string{"ANTHROPIC_BASE_URL": "http://127.0.0.1:8320", "ANTHROPIC_AUTH_TOKEN": "sk-client"})
 	if !hasNotice(p, "uses isolated gateway client") {
 		t.Errorf("notices %v", p.Notices)
@@ -333,22 +333,22 @@ func TestScrubbing(t *testing.T) {
 	f := setup(t)
 	env := map[string]string{
 		"ANTHROPIC_API_KEY":          "sk-leak",
-		"TOSUN_ACCOUNT":              "work",
+		"AY_ACCOUNT":                 "work",
 		"ANTHROPIC_CUSTOM_HEADERS":   "X-Trace: 1\nx-api-key: sk-old\nX-Other: two",
 		"ANTHROPIC_SMALL_FAST_MODEL": "stale",
 		"CLAUDE_CODE_OAUTH_TOKEN":    "stale-oauth",
-		"TOSUN_LOGIN_UNTIL":          "123",
+		"AY_LOGIN_UNTIL":             "123",
 		"ANTHROPIC_AUTH_TOKEN":       "stale-key",
 		"HOME":                       "/home/test",
 	}
 	p := f.build(t, "glm", env)
 	expectEnv(t, p, map[string]string{
 		"ANTHROPIC_API_KEY":          "",
-		"TOSUN_ACCOUNT":              "",
+		"AY_ACCOUNT":                 "",
 		"ANTHROPIC_CUSTOM_HEADERS":   "X-Trace: 1\nX-Other: two",
 		"ANTHROPIC_SMALL_FAST_MODEL": "",
 		"CLAUDE_CODE_OAUTH_TOKEN":    "",
-		"TOSUN_LOGIN_UNTIL":          "",
+		"AY_LOGIN_UNTIL":             "",
 		"ANTHROPIC_AUTH_TOKEN":       "sk-main",
 		"HOME":                       "/home/test",
 	})
@@ -358,9 +358,9 @@ func TestScrubbing(t *testing.T) {
 	p = f.build(t, "free", env)
 	expectEnv(t, p, map[string]string{"ANTHROPIC_SMALL_FAST_MODEL": "openrouter/free"})
 
-	// the account comes from the profile, not TOSUN_ACCOUNT
+	// the account comes from the profile, not AY_ACCOUNT
 	f.cred(t, "me@example.com", "2030-01-02T11:00:00Z")
-	p = f.build(t, "plainp", map[string]string{"TOSUN_ACCOUNT": "work"})
+	p = f.build(t, "plainp", map[string]string{"AY_ACCOUNT": "work"})
 	expectEnv(t, p, map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "", "ANTHROPIC_AUTH_TOKEN": "sk-main"})
 }
 
@@ -372,7 +372,7 @@ func TestLoginToken(t *testing.T) {
 	until := time.Date(2030, 1, 2, 11, 30, 0, 0, time.UTC)
 	expectEnv(t, p, map[string]string{
 		"CLAUDE_CODE_OAUTH_TOKEN":  "fake-oauth",
-		"TOSUN_LOGIN_UNTIL":        "1893583800",
+		"AY_LOGIN_UNTIL":           "1893583800",
 		"ANTHROPIC_CUSTOM_HEADERS": "X-Trace: 1\nX-Api-Key: sk-main",
 		"ANTHROPIC_AUTH_TOKEN":     "",
 	})
@@ -382,13 +382,13 @@ func TestLoginToken(t *testing.T) {
 
 	fallback := map[string]string{
 		"CLAUDE_CODE_OAUTH_TOKEN":  "",
-		"TOSUN_LOGIN_UNTIL":        "",
+		"AY_LOGIN_UNTIL":           "",
 		"ANTHROPIC_AUTH_TOKEN":     "sk-main",
 		"ANTHROPIC_CUSTOM_HEADERS": "",
 	}
 
 	// disabled
-	p = f.build(t, "claude", map[string]string{"TOSUN_ACCOUNT_LOGIN": "0"})
+	p = f.build(t, "claude", map[string]string{"AY_ACCOUNT_LOGIN": "0"})
 	expectEnv(t, p, fallback)
 	if len(p.Notices) != 0 {
 		t.Errorf("disabled login printed %v", p.Notices)

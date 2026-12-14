@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tanguc/tosun/internal/config"
+	"github.com/tanguc/ay/internal/config"
 )
 
 func write(t *testing.T, path, body string, mtime time.Time) {
@@ -300,7 +300,7 @@ func TestSafeRewriteRetriesAfterRefresh(t *testing.T) {
 	if st.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", st.Mode())
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, ".tosun-*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(dir, ".ay-*")); len(left) > 0 {
 		t.Errorf("temp files left: %v", left)
 	}
 }
@@ -323,7 +323,7 @@ func TestSafeRewriteGivesUp(t *testing.T) {
 	if strings.Contains(string(data), "model_aliases") {
 		t.Error("file rewritten despite concurrent changes")
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, ".tosun-*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(dir, ".ay-*")); len(left) > 0 {
 		t.Errorf("temp files left: %v", left)
 	}
 }

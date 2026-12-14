@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tanguc/tosun/internal/launch"
+	"github.com/tanguc/ay/internal/launch"
 )
 
 const cfg = `
@@ -41,7 +41,7 @@ func newHarness(t *testing.T, src string) *harness {
 	os.WriteFile(filepath.Join(dir, "gw.yaml"), []byte("api-keys: [sk-test]\n"), 0o600)
 	h := &harness{dir: dir}
 	h.app = &app{
-		env:    map[string]string{"TOSUN_CONFIG": path, "PATH": "/nonexistent"},
+		env:    map[string]string{"AY_CONFIG": path, "PATH": "/nonexistent"},
 		home:   "/home/test",
 		stdout: &h.out,
 		stderr: &h.errOut,
@@ -60,10 +60,10 @@ func TestShellInit(t *testing.T) {
 		if code := h.app.main([]string{"shell-init", shell}); code != 0 {
 			t.Fatalf("%s: exit %d: %s", shell, code, h.errOut.String())
 		}
-		want := "# tosun shell-init " + shell + ": eval \"$(tosun shell-init " + shell + ")\"\n" +
-			"cc-glm() { tosun run glm \"$@\"; }\n" +
-			"cc-old-name() { tosun run old-name \"$@\"; }\n" +
-			"cc-work() { tosun run work \"$@\"; }\n"
+		want := "# ay shell-init " + shell + ": eval \"$(ay shell-init " + shell + ")\"\n" +
+			"cc-glm() { ay run glm \"$@\"; }\n" +
+			"cc-old-name() { ay run old-name \"$@\"; }\n" +
+			"cc-work() { ay run work \"$@\"; }\n"
 		if h.out.String() != want {
 			t.Errorf("%s:\n%s\nwant:\n%s", shell, h.out.String(), want)
 		}

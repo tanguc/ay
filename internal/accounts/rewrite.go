@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/tanguc/tosun/internal/config"
+	"github.com/tanguc/ay/internal/config"
 )
 
 // Alias is one model_aliases entry in a gateway credential.
@@ -213,7 +213,7 @@ func SafeRewrite(path string, fn func([]byte) ([]byte, error)) (changed bool, er
 		if bytes.Equal(out, data) {
 			return false, nil
 		}
-		tmp, err := os.CreateTemp(filepath.Dir(path), ".tosun-*.tmp")
+		tmp, err := os.CreateTemp(filepath.Dir(path), ".ay-*.tmp")
 		if err != nil {
 			return false, err
 		}

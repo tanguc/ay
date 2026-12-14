@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tanguc/tosun/internal/config"
+	"github.com/tanguc/ay/internal/config"
 )
 
 // ErrNoAliasRules means the provider has no alias rewrite in v0.1.

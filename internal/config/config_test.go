@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -12,13 +14,13 @@ func TestExampleConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Gateways["main"].Config; got != home+"/.config/tosun-gateway/config.yaml" {
+	if got := c.Gateways["main"].Config; got != home+"/.config/ay-gateway/config.yaml" {
 		t.Errorf("config path not expanded: %s", got)
 	}
 	if got := c.Profiles["free"].PluginDirs[0]; got != home+"/path/plugin" {
 		t.Errorf("plugin dir not expanded: %s", got)
 	}
-	if got := c.Gateways["client"].AuthDirs[0]; got != home+"/.config/tosun-gateway-client/auth" {
+	if got := c.Gateways["client"].AuthDirs[0]; got != home+"/.config/ay-gateway-client/auth" {
 		t.Errorf("auth dir not expanded: %s", got)
 	}
 	if c.Prefix() != "cc-" {
@@ -118,11 +120,44 @@ func TestPrettyName(t *testing.T) {
 }
 
 func TestDefaultPath(t *testing.T) {
-	if got := DefaultPath(map[string]string{}, home); got != home+"/.config/tosun/config.yaml" {
+	h := t.TempDir()
+	if got := DefaultPath(map[string]string{}, h); got != h+"/.config/ay/config.yaml" {
 		t.Error(got)
 	}
-	if got := DefaultPath(map[string]string{"TOSUN_CONFIG": "~/x.yaml"}, home); got != home+"/x.yaml" {
+	if got := DefaultPath(map[string]string{"AY_CONFIG": "~/x.yaml"}, h); got != h+"/x.yaml" {
 		t.Error(got)
+	}
+}
+
+func TestDefaultPathOldFallback(t *testing.T) {
+	h := t.TempDir()
+	oldDir := filepath.Join(h, ".config", "tosun")
+	if err := os.MkdirAll(oldDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join(oldDir, "config.yaml")
+	if err := os.WriteFile(oldPath, []byte("version: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := DefaultPath(map[string]string{}, h); got != oldPath {
+		t.Errorf("old dir not used: %s", got)
+	}
+	if got := DefaultPath(map[string]string{"TOSUN_CONFIG": "~/o.yaml"}, h); got != h+"/o.yaml" {
+		t.Errorf("old env not used: %s", got)
+	}
+	if got := DefaultPath(map[string]string{"TOSUN_CONFIG": "~/o.yaml", "AY_CONFIG": "~/n.yaml"}, h); got != h+"/n.yaml" {
+		t.Errorf("new env must win: %s", got)
+	}
+	newDir := filepath.Join(h, ".config", "ay")
+	if err := os.MkdirAll(newDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newPath := filepath.Join(newDir, "config.yaml")
+	if err := os.WriteFile(newPath, []byte("version: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := DefaultPath(map[string]string{}, h); got != newPath {
+		t.Errorf("new dir must win: %s", got)
 	}
 }
 

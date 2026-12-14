@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tanguc/tosun/internal/accounts"
-	"github.com/tanguc/tosun/internal/config"
-	"github.com/tanguc/tosun/internal/gateway"
+	"github.com/tanguc/ay/internal/accounts"
+	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/gateway"
 )
 
 // OneM is the window above which model ids get [1m]: claude code caps
@@ -35,7 +35,7 @@ type Plan struct {
 	Notices []string // stderr lines, in order
 }
 
-// owned vars never pass through from the parent: tosun sets them from
+// owned vars never pass through from the parent: ay sets them from
 // the profile or leaves them out
 var owned = []string{
 	"ANTHROPIC_API_KEY",
@@ -46,6 +46,10 @@ var owned = []string{
 	"CLAUDE_CODE_OAUTH_TOKEN",
 	"CLAUDE_CODE_AUTO_COMPACT_WINDOW",
 	"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+	"AY_ACCOUNT",
+	"AY_LOGIN_UNTIL",
+	// TODO(remove after one release): pre-rename names, scrubbed so stale
+	// values from old shells never reach the child
 	"TOSUN_ACCOUNT",
 	"TOSUN_LOGIN_UNTIL",
 }
@@ -121,12 +125,12 @@ func sameURL(a, b string) bool {
 	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
 }
 
-// overrides applies inherited TOSUN_GATEWAY_URL and TOSUN_GATEWAY_CONFIG,
+// overrides applies inherited AY_GATEWAY_URL and AY_GATEWAY_CONFIG,
 // ignoring (and dropping) those that would cross an isolation boundary.
 func overrides(c *config.Config, gwName string, gw *config.Gateway, in Input, child map[string]string, notices *[]string) (url, cfgPath string) {
 	url, cfgPath = gw.URL, gw.Config
-	envURL := in.Env["TOSUN_GATEWAY_URL"]
-	envCfg := config.ExpandHome(in.Env["TOSUN_GATEWAY_CONFIG"], in.Home)
+	envURL := in.Env["AY_GATEWAY_URL"]
+	envCfg := config.ExpandHome(in.Env["AY_GATEWAY_CONFIG"], in.Home)
 
 	isolatedBy := func(match func(*config.Gateway) bool) string {
 		for _, n := range c.GatewayNames() {
@@ -147,9 +151,9 @@ func overrides(c *config.Config, gwName string, gw *config.Gateway, in Input, ch
 	if envURL != "" {
 		switch {
 		case gw.Isolated && !sameURL(envURL, gw.URL):
-			ignore("TOSUN_GATEWAY_URL", "this profile uses isolated gateway "+gwName)
+			ignore("AY_GATEWAY_URL", "this profile uses isolated gateway "+gwName)
 		case !gw.Isolated && urlOwner != "":
-			ignore("TOSUN_GATEWAY_URL", "it points at isolated gateway "+urlOwner)
+			ignore("AY_GATEWAY_URL", "it points at isolated gateway "+urlOwner)
 		default:
 			url = envURL
 		}
@@ -157,9 +161,9 @@ func overrides(c *config.Config, gwName string, gw *config.Gateway, in Input, ch
 	if envCfg != "" {
 		switch {
 		case gw.Isolated && envCfg != gw.Config:
-			ignore("TOSUN_GATEWAY_CONFIG", "this profile uses isolated gateway "+gwName)
+			ignore("AY_GATEWAY_CONFIG", "this profile uses isolated gateway "+gwName)
 		case !gw.Isolated && cfgOwner != "":
-			ignore("TOSUN_GATEWAY_CONFIG", "it points at isolated gateway "+cfgOwner)
+			ignore("AY_GATEWAY_CONFIG", "it points at isolated gateway "+cfgOwner)
 		default:
 			cfgPath = envCfg
 		}
@@ -273,14 +277,14 @@ func Build(in Input) (*Plan, error) {
 	loginOK := false
 	if p.Account != "" {
 		a := c.Accounts[p.Account]
-		if a.LoginToken && in.Env["TOSUN_ACCOUNT_LOGIN"] != "0" {
+		if a.LoginToken && in.Env["AY_ACCOUNT_LOGIN"] != "0" {
 			tok, until, err := loginToken(a, c.Gateways[a.Gateway], in.Now)
 			if err != nil {
 				plan.Notices = append(plan.Notices, fmt.Sprintf("warning: %s account login unavailable (%v), using the gateway key", p.Account, err))
 			} else {
 				loginOK = true
 				child["CLAUDE_CODE_OAUTH_TOKEN"] = tok
-				child["TOSUN_LOGIN_UNTIL"] = strconv.FormatInt(until.Unix(), 10)
+				child["AY_LOGIN_UNTIL"] = strconv.FormatInt(until.Unix(), 10)
 				headers = append(headers, "X-Api-Key: "+key)
 				plan.Notices = append(plan.Notices, fmt.Sprintf("%s account login, claude.ai features until %s", p.Account, until.Local().Format("15:04")))
 			}

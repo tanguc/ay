@@ -1,4 +1,4 @@
-// Command tosun starts claude code through a gateway with a named profile
+// Command ay starts claude code through a gateway with a named profile
 // and manages the gateway's account credentials.
 package main
 
@@ -15,10 +15,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/tanguc/tosun/internal/accounts"
-	"github.com/tanguc/tosun/internal/config"
-	"github.com/tanguc/tosun/internal/gateway"
-	"github.com/tanguc/tosun/internal/launch"
+	"github.com/tanguc/ay/internal/accounts"
+	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/gateway"
+	"github.com/tanguc/ay/internal/launch"
 )
 
 // set with -ldflags "-X main.version=... -X main.commit=..."
@@ -27,7 +27,7 @@ var (
 	commit  = ""
 )
 
-const usage = `usage: tosun <command> [args]
+const usage = `usage: ay <command> [args]
 
   run <profile> [claude args...]  start claude code with a profile
   list                            list profiles
@@ -103,7 +103,7 @@ func (a *app) main(args []string) int {
 	if err == nil {
 		return 0
 	}
-	fmt.Fprintf(a.stderr, "tosun: %v\n", err)
+	fmt.Fprintf(a.stderr, "ay: %v\n", err)
 	if config.IsUsage(err) {
 		return 2
 	}
@@ -116,7 +116,7 @@ func (a *app) load() (*config.Config, error) {
 
 func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 	if len(args) == 0 {
-		return nil, config.Usagef("usage: tosun %s <profile> [claude args...]", cmd)
+		return nil, config.Usagef("usage: ay %s <profile> [claude args...]", cmd)
 	}
 	c, err := a.load()
 	if err != nil {
@@ -150,7 +150,7 @@ func (a *app) envCmd(args []string) error {
 
 func (a *app) list(args []string) error {
 	if len(args) > 0 {
-		return config.Usagef("usage: tosun list")
+		return config.Usagef("usage: ay list")
 	}
 	c, err := a.load()
 	if err != nil {
@@ -205,22 +205,22 @@ func (a *app) shellInit(args []string) error {
 	case len(args) == 1 && (args[0] == "zsh" || args[0] == "bash"):
 		shell = args[0]
 	case len(args) > 0:
-		return config.Usagef("usage: tosun shell-init [zsh|bash]")
+		return config.Usagef("usage: ay shell-init [zsh|bash]")
 	}
 	c, err := a.load()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.stdout, "# tosun shell-init %s: eval \"$(tosun shell-init %s)\"\n", shell, shell)
+	fmt.Fprintf(a.stdout, "# ay shell-init %s: eval \"$(ay shell-init %s)\"\n", shell, shell)
 	for _, name := range c.ProfileNames() {
-		fmt.Fprintf(a.stdout, "%s%s() { tosun run %s \"$@\"; }\n", c.Prefix(), name, name)
+		fmt.Fprintf(a.stdout, "%s%s() { ay run %s \"$@\"; }\n", c.Prefix(), name, name)
 	}
 	return nil
 }
 
 func (a *app) login(args []string) error {
 	if len(args) != 1 {
-		return config.Usagef("usage: tosun login <account>")
+		return config.Usagef("usage: ay login <account>")
 	}
 	c, err := a.load()
 	if err != nil {
@@ -266,7 +266,7 @@ func (a *app) fixAliases(args []string) error {
 
 func (a *app) doctor(args []string) error {
 	if len(args) > 0 {
-		return config.Usagef("usage: tosun doctor")
+		return config.Usagef("usage: ay doctor")
 	}
 	c, err := a.load()
 	if err != nil {
@@ -342,5 +342,5 @@ func versionString() string {
 	if c == "" {
 		c = "unknown"
 	}
-	return "tosun " + v + " " + c
+	return "ay " + v + " " + c
 }

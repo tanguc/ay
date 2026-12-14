@@ -1,4 +1,4 @@
-module github.com/tanguc/tosun
+module github.com/tanguc/ay
 
 go 1.26
 

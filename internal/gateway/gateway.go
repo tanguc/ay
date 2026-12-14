@@ -15,7 +15,7 @@ import (
 
 // ReadKey returns the client key: env[keyEnv] when keyEnv is set, else
 // api-keys[0] from the gateway config file. Called on every run so key
-// rotation needs no tosun change.
+// rotation needs no ay change.
 func ReadKey(configPath, keyEnv string, env map[string]string) (string, error) {
 	if keyEnv != "" {
 		return strings.TrimSpace(env[keyEnv]), nil

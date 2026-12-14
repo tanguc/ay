@@ -10,14 +10,14 @@ claude_models:
 gateways:
   main:
     url: http://127.0.0.1:8317
-    config: ~/.config/tosun-gateway/config.yaml
-    binary: ~/.local/bin/tosun-gateway
-    auth_dirs: [~/.config/tosun-gateway/auth]
+    config: ~/.config/ay-gateway/config.yaml
+    binary: ~/.local/bin/ay-gateway
+    auth_dirs: [~/.config/ay-gateway/auth]
   client:
     url: http://127.0.0.1:8320
-    config: ~/.config/tosun-gateway-client/config.yaml
-    binary: ~/.local/bin/tosun-gateway
-    auth_dirs: [~/.config/tosun-gateway-client/auth]
+    config: ~/.config/ay-gateway-client/config.yaml
+    binary: ~/.local/bin/ay-gateway
+    auth_dirs: [~/.config/ay-gateway-client/auth]
     isolated: true
 
 accounts:

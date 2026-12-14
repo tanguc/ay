@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tanguc/tosun/internal/config"
+	"github.com/tanguc/ay/internal/config"
 )
 
 // ErrNotFound means no credential file matched the account.
