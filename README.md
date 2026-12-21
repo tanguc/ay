@@ -5,8 +5,8 @@
 ## AyStack
 
 - **ay-gateway**: the local proxy that holds account logins and serves model requests; `ay` points Claude Code at it.
-- **ay-bulkhead**: companion component, see its own repository.
-- **ay-logbook**: companion component, see its own repository.
+- **ay-bulkhead**: gateway plugin that seals one set of accounts off from another, so a client key only ever reaches the accounts it is pinned to.
+- **ay-logbook**: gateway plugin and helpers that record every request and response to a local spool and ship it to an archive receiver.
 - **aybar**: macOS menu bar app that shows Claude usage limits, read through the gateway.
 - **ay CLI** (this repo): launches Claude Code with a profile and manages the gateway's account credentials.
 

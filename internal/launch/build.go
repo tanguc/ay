@@ -58,6 +58,21 @@ func tierVar(tier, suffix string) string {
 	return "ANTHROPIC_DEFAULT_" + strings.ToUpper(tier) + "_MODEL" + suffix
 }
 
+// isModelSlotVar matches ANTHROPIC_DEFAULT_<SLOT>_MODEL and its _NAME and
+// _DESCRIPTION companions for any slot.
+func isModelSlotVar(k string) bool {
+	rest, ok := strings.CutPrefix(k, "ANTHROPIC_DEFAULT_")
+	if !ok {
+		return false
+	}
+	for _, suffix := range []string{"_MODEL", "_MODEL_NAME", "_MODEL_DESCRIPTION"} {
+		if slot, ok := strings.CutSuffix(rest, suffix); ok && slot != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func init() {
 	for _, t := range config.Tiers {
 		owned = append(owned, tierVar(t, ""), tierVar(t, "_NAME"), tierVar(t, "_DESCRIPTION"))
@@ -217,6 +232,13 @@ func Build(in Input) (*Plan, error) {
 	}
 	for _, k := range owned {
 		delete(child, k)
+	}
+	// model slots ay does not manage (a fable slot set by another wrapper,
+	// or any future one) would otherwise show stale entries in /model
+	for k := range child {
+		if isModelSlotVar(k) {
+			delete(child, k)
+		}
 	}
 	headers := scrubHeaders(in.Env["ANTHROPIC_CUSTOM_HEADERS"])
 
