@@ -2,17 +2,80 @@
 
 `ay` starts Claude Code against a [ay-gateway](https://github.com/tanguc/ay-gateway) with a named profile: which models fill the opus, sonnet and haiku slots, how big the compaction window is, which gateway and which account. It also manages the gateway's account credentials, so logins and model aliases don't need hand-edited JSON.
 
-macOS first. At runtime it needs `claude` on PATH and, for logins, the gateway binary.
+## AyStack
 
-## Install
+- **ay-gateway**: the local proxy that holds account logins and serves model requests; `ay` points Claude Code at it.
+- **ay-bulkhead**: companion component, see its own repository.
+- **ay-logbook**: companion component, see its own repository.
+- **aybar**: macOS menu bar app that shows Claude usage limits, read through the gateway.
+- **ay CLI** (this repo): launches Claude Code with a profile and manages the gateway's account credentials.
+
+## Requirements
+
+- macOS. Verified on macOS 26.7 (Apple silicon). Intel Macs and older macOS releases are not tested; the binary is pure Go (no cgo), so they should build, but that is unconfirmed.
+- Go 1.26 or newer to build (the `go` line in `go.mod`; tested with 1.27.4). `brew install go` works. The first build downloads `gopkg.in/yaml.v3`, so it needs network once.
+- `claude` (Claude Code) on `PATH` at runtime. `ay` finds it with the `PATH` it was started with, and `ay doctor` reports where.
+- A running ay-gateway, with its config file holding at least one entry in `api-keys`. `ay login` also needs the gateway binary. `ay` does not install, start or restart gateways.
+
+## Install on macOS
+
+The repo is not published yet, so build from a checkout. From the repo root:
+
+```sh
+mkdir -p ~/.local/bin
+go build -o ~/.local/bin/ay ./cmd/ay
+```
+
+Add `~/.local/bin` to `PATH` if it is not there already (macOS does not put it there by default). For zsh:
+
+```sh
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+Open a new terminal, or run `export PATH="$HOME/.local/bin:$PATH"` in the current one, then check:
+
+```sh
+ay version
+```
+
+It prints `ay <version> <commit>`. A plain `go build` shows a pseudo-version taken from git; to stamp your own, add `-ldflags "-X main.version=0.1.0 -X main.commit=$(git rev-parse --short HEAD)"`.
+
+Alternative with `go install`, which puts the binary in `$GOBIN` (default `~/go/bin`, add that to `PATH` instead):
+
+```sh
+GOBIN=~/.local/bin go install ./cmd/ay
+```
+
+Once the repo is published, this will also work (it fails today with a GitHub authentication error):
 
 ```sh
 go install github.com/tanguc/ay/cmd/ay@latest
 ```
 
-## Config
+Then write the config (see [Configure](#configure)) and check the setup:
 
-`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are rejected. For one release, `$TOSUN_CONFIG` and `~/.config/tosun/config.yaml` are still read when the new ones are missing. A short example:
+```sh
+ay list
+ay doctor
+```
+
+`ay doctor` prints one `ok` or `FAIL` line each for the config, `claude`, every gateway and every account credential, and exits 1 if any failed.
+
+### Shell functions
+
+`ay shell-init` prints one function per profile, named `<shell_prefix><profile>`, so `cc-glm` runs `ay run glm`. For zsh, add to `~/.zshrc` after the `PATH` line:
+
+```sh
+command -v ay >/dev/null && eval "$(ay shell-init zsh)"
+```
+
+Use `bash` instead of `zsh` in `~/.bashrc`. With no argument it picks the shell from `$SHELL`, bash if that ends in `bash`, else zsh. The functions are regenerated at each shell start, so after adding a profile open a new terminal. If the config is missing or invalid, every new shell prints the error and no functions are defined.
+
+## Configure
+
+`ay` never creates its config. Write `~/.config/ay/config.yaml` (or point `$AY_CONFIG` at another file) before the first command, or every command except `version` and `help` exits 2 with `read config`.
+
+Path rules: `$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are rejected. For one release, `$TOSUN_CONFIG` and `~/.config/tosun/config.yaml` are still read when the new ones are missing. A short example:
 
 ```yaml
 version: 1
@@ -48,6 +111,10 @@ profiles:
 
 [testdata/config.example.yaml](testdata/config.example.yaml) uses every key, and [DESIGN.md](DESIGN.md) describes what each one does and the rules `run` follows when it builds the environment.
 
+`skip_permissions` defaults to on, so every `ay run` passes `--dangerously-skip-permissions` to `claude`. Set `skip_permissions: false` at the top level (or on one profile) to stop that.
+
+The client key is read from the gateway's own config (`api-keys[0]`) at every run, or from the env var named by `key_env`. `ay` never stores it.
+
 ## Commands
 
 | Command | Does |
@@ -55,12 +122,100 @@ profiles:
 | `ay run <profile> [claude args...]` | build the environment, then exec `claude` |
 | `ay list` | profiles with label, main model, window, gateway, account |
 | `ay shell-init [zsh\|bash]` | one shell function per profile, for `eval "$(ay shell-init zsh)"` |
-| `ay env <profile>` | the environment and argv `run` would use, secrets redacted |
+| `ay env <profile> [claude args...]` | the environment and argv `run` would use, secrets redacted |
 | `ay login <account>` | gateway login for the account, then apply its aliases |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay doctor` | check config, `claude`, gateways and credentials |
 | `ay version` | version and commit |
+| `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
+
+Running `ay` with no arguments prints the same list to stderr and exits 2.
 
 Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 `AY_ACCOUNT_LOGIN=0` turns off the account login token for one run.
+
+## Update
+
+Bring the checkout up to date (`git pull` once a remote exists), then rebuild with the same command as the install. The binary is replaced in place; the config and credentials are not touched.
+
+```sh
+go build -o ~/.local/bin/ay ./cmd/ay
+ay version
+```
+
+After changing `claude_models`, accounts or pools in the config, run `ay fix-aliases` so the credentials match.
+
+If you still have `~/.config/tosun/config.yaml` (or `$TOSUN_CONFIG`) from before the rename, `ay` reads it only while `~/.config/ay/config.yaml` does not exist, and that fallback is for one release. Move it now:
+
+```sh
+mkdir -p ~/.config/ay
+mv ~/.config/tosun/config.yaml ~/.config/ay/config.yaml
+```
+
+## Uninstall
+
+What `ay` puts on the machine:
+
+| Where | What | Written by |
+|---|---|---|
+| `~/.local/bin/ay` (or `$GOBIN/ay`) | the binary | you, at install |
+| `~/.config/ay/config.yaml` | the config | you; `ay` only reads it |
+| `~/.zshrc` / `~/.bashrc` | the `PATH` and `eval "$(ay shell-init ...)"` lines | you, at install; `ay` never edits rc files |
+| each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |
+| `.ay-*.tmp` next to a credential | temporary copy, renamed over the credential or deleted within the same run | `ay fix-aliases`; only a crash can leave one |
+
+`ay` creates no other files, caches or background jobs, and does no telemetry. The only network call it makes itself is the `GET /v1/models` that `ay doctor` sends to each configured gateway URL.
+
+To remove it:
+
+```sh
+rm ~/.local/bin/ay
+rm -r ~/.config/ay
+```
+
+Delete the `ay shell-init` line from your rc file (and the `PATH` line if nothing else needs it), then open a new terminal.
+
+Credentials: the files themselves belong to the gateway, and deleting them logs the account out, so leave them unless that is what you want. To take out only what `ay` added, for each credential it touched:
+
+```sh
+for f in ~/.config/ay-gateway/auth/claude-*.json; do
+  jq 'del(.priority, .weight, .model_aliases, ."model-aliases")' "$f" > "$f.tmp" \
+    && chmod 600 "$f.tmp" && mv "$f.tmp" "$f"
+done
+```
+
+Adjust the directory and file prefix to your `auth_dirs` (`copilot-*.json` for Copilot accounts). `jq` ships with recent macOS (`/usr/bin/jq` on macOS 26). `ay` replaced any `priority` or `weight` that was already on the file, and that earlier value is not recoverable from `ay`; set it again by hand if you had one. The gateway may need a restart to drop the aliases.
+
+## Permissions and sudo
+
+None. Install, update, run and uninstall all work as your own user, in your home directory, with no `sudo`. `ay` reads and writes only the paths named in your config, and its only network call is to the configured gateway URLs. Credential files are rewritten with mode 0600.
+
+## Troubleshooting
+
+| You see | Cause and fix |
+|---|---|
+| `ay: command not found` | `~/.local/bin` is not on `PATH`. Add the `PATH` line from the install steps and open a new terminal. |
+| `ay: read config: open .../config.yaml: no such file or directory` (exit 2) | No config yet. Write `~/.config/ay/config.yaml`, or set `AY_CONFIG`. `ay` never creates one. |
+| `ay: config: yaml: unmarshal errors: ... field X not found` (exit 2) | Unknown or misspelled key. Unknown keys are rejected. |
+| `ay: unknown profile "x"` (exit 2) | Not in `profiles`. `ay list` shows the names, with the shell prefix. |
+| `ay: claude not found on PATH` (exit 1) | Claude Code is not installed, or its directory is missing from the `PATH` of this shell. `ay doctor` shows what `ay` sees. |
+| `ay: gateway main: read gateway config: open ...` (exit 1) | The gateway's `config:` path in your config does not exist. |
+| `ay: gateway main: empty client key (... api-keys[0])` (exit 1) | The gateway config has no `api-keys` entry. Add one, or use `key_env`. |
+| `FAIL gateway main ...: connection refused` in `ay doctor` | The gateway is not running at that `url`. Start it; `ay` does not. |
+| `warning: work account login unavailable (no credential), using the gateway key` | No credential for that account yet. Run `ay login work`. The run continues on the gateway key without claude.ai features. |
+| `work: no credential found` from `ay fix-aliases`, or `FAIL account work` | No `claude-*.json` with that `email` in the gateway's `auth_dirs`. Check `email:` and `auth_dirs:`, then `ay login work`. |
+| `ay: gateway login: fork/exec ...: no such file or directory` | The gateway's `binary:` path is wrong. |
+| `ay: the new claude credential belongs to an account at @domain ...` | The browser was signed in to a different account. Move that `claude-*.json` out of the auth dir, sign in to the right one, rerun `ay login`. |
+| `go install ...@latest` fails with `could not read Username` | The repo is not published. Build from the checkout. |
+
+## Build and test
+
+```sh
+go vet ./...
+go test -race ./...
+```
+
+The tests run against temp directories and a loopback `httptest` server, with the exec step stubbed: no real `claude`, no real gateway, no network beyond loopback, and they never read your `~/.config`. They take about 20 seconds.
+
+Layout: `cmd/ay` (commands), `internal/config`, `internal/launch`, `internal/accounts`, `internal/gateway`, `testdata/` (an example config using every key). [DESIGN.md](DESIGN.md) is the contract.
