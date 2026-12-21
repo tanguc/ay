@@ -161,6 +161,20 @@ func TestDefaultPathOldFallback(t *testing.T) {
 	}
 }
 
+func TestDefaultPathNewFileBeatsOldEnv(t *testing.T) {
+	h := t.TempDir()
+	newPath := filepath.Join(h, ".config", "ay", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newPath, []byte("version: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := DefaultPath(map[string]string{"TOSUN_CONFIG": "~/o.yaml"}, h); got != newPath {
+		t.Errorf("existing new config must beat TOSUN_CONFIG: %s", got)
+	}
+}
+
 func TestSkipPermsDefaultsOn(t *testing.T) {
 	var c Config
 	if !c.SkipPerms() {

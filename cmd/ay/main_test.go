@@ -153,3 +153,86 @@ func TestFixAliasesCommand(t *testing.T) {
 		t.Errorf("unknown account exit %d", code)
 	}
 }
+
+func TestHelp(t *testing.T) {
+	for _, arg := range []string{"help", "-h", "--help"} {
+		h := newHarness(t, cfg)
+		if code := h.app.main([]string{arg}); code != 0 {
+			t.Errorf("%s: exit %d", arg, code)
+		}
+		if h.out.String() != usage || h.errOut.Len() != 0 {
+			t.Errorf("%s: stdout %q stderr %q", arg, h.out.String(), h.errOut.String())
+		}
+	}
+	for _, cmd := range []string{"run", "list", "shell-init", "env", "login", "fix-aliases", "doctor", "version"} {
+		if !strings.Contains(usage, "  "+cmd+" ") {
+			t.Errorf("usage does not list %s", cmd)
+		}
+	}
+	// no arguments is a usage error: text goes to stderr
+	h := newHarness(t, cfg)
+	if code := h.app.main(nil); code != 2 || h.out.Len() != 0 || !strings.HasPrefix(h.errOut.String(), "usage: ay") {
+		t.Errorf("no args: exit %d stdout %q stderr %q", code, h.out.String(), h.errOut.String())
+	}
+}
+
+func TestRunWithoutClaudeOnPath(t *testing.T) {
+	h := newHarness(t, cfg)
+	h.app.exec = launch.Exec
+	h.app.env["PATH"] = t.TempDir()
+	if code := h.app.main([]string{"run", "glm"}); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if got := h.errOut.String(); got != "ay: claude not found on PATH\n" {
+		t.Errorf("stderr %q", got)
+	}
+}
+
+func TestDoctorWithoutClaudeOnPath(t *testing.T) {
+	h := newHarness(t, cfg)
+	h.app.env["PATH"] = t.TempDir()
+	if code := h.app.main([]string{"doctor"}); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if !strings.Contains(h.out.String(), "FAIL claude: claude not found on PATH") {
+		t.Errorf("doctor output:\n%s", h.out.String())
+	}
+}
+
+func TestConfigLocations(t *testing.T) {
+	src := strings.ReplaceAll(cfg, "DIR", t.TempDir())
+	write := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(home string, env map[string]string) (int, string) {
+		h := newHarness(t, cfg)
+		h.app.home = home
+		h.app.env = env
+		return h.app.main([]string{"list"}), h.errOut.String()
+	}
+
+	home := t.TempDir()
+	if code, errOut := list(home, map[string]string{}); code != 2 || !strings.Contains(errOut, filepath.Join(home, ".config", "ay", "config.yaml")) {
+		t.Errorf("no config: exit %d, stderr %q", code, errOut)
+	}
+
+	write(filepath.Join(home, ".config", "tosun", "config.yaml"))
+	if code, errOut := list(home, map[string]string{}); code != 0 {
+		t.Errorf("old default location: exit %d: %s", code, errOut)
+	}
+
+	other := filepath.Join(t.TempDir(), "elsewhere.yaml")
+	write(other)
+	if code, errOut := list(t.TempDir(), map[string]string{"TOSUN_CONFIG": other}); code != 0 {
+		t.Errorf("TOSUN_CONFIG: exit %d: %s", code, errOut)
+	}
+	if code, errOut := list(t.TempDir(), map[string]string{"AY_CONFIG": other}); code != 0 {
+		t.Errorf("AY_CONFIG: exit %d: %s", code, errOut)
+	}
+}
