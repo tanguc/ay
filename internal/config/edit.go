@@ -176,7 +176,9 @@ func setScalar(m *yaml.Node, key, v string) {
 			if v == "" {
 				m.Content = append(m.Content[:i], m.Content[i+2:]...)
 			} else {
-				*m.Content[i+1] = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
+				// keep a trailing comment on the old value
+				n := m.Content[i+1]
+				*n = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment}
 			}
 			return
 		}

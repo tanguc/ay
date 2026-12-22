@@ -214,6 +214,10 @@ func TestSetDefault(t *testing.T) {
 		t.Errorf("config:\n%s", data)
 	}
 
+	if !strings.Contains(string(data), "default: claude-work # mine") {
+		t.Errorf("line comment lost:\n%s", data)
+	}
+
 	// removed
 	if err := SetDefault(path, "/home/test", ""); err != nil {
 		t.Fatal(err)
