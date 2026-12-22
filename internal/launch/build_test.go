@@ -353,8 +353,9 @@ func TestScrubbing(t *testing.T) {
 		"ANTHROPIC_AUTH_TOKEN":       "sk-main",
 		"HOME":                       "/home/test",
 	})
-	// model slots ay does not own never pass through either
-	p = f.build(t, "glm", map[string]string{
+	// a slot the profile leaves empty never passes through either: codex
+	// has no fable model
+	p = f.build(t, "codex", map[string]string{
 		"ANTHROPIC_DEFAULT_FABLE_MODEL":             "claude-fable-5-2-other",
 		"ANTHROPIC_DEFAULT_FABLE_MODEL_NAME":        "Fable (other wrapper)",
 		"ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION": "stale",

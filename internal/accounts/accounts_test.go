@@ -450,3 +450,29 @@ func TestLoginCodexNoAliases(t *testing.T) {
 		t.Errorf("codex credential changed: %s", data)
 	}
 }
+
+func TestFableAliases(t *testing.T) {
+	c := testConfig(t, t.TempDir())
+	before, _ := Aliases(c, "work", c.Accounts["work"])
+	for _, a := range before {
+		if strings.Contains(a.Name, "fable") {
+			t.Fatalf("fable alias without claude_models.fable: %+v", a)
+		}
+	}
+	c.ClaudeModels.Fable = "claude-fable-5-2"
+	acct := *c.Accounts["work"]
+	acct.ExtraAliases = append(acct.ExtraAliases, config.ExtraAlias{Tier: "fable", Alias: "iterm-fable"})
+	got, _ := Aliases(c, "work", &acct)
+	want := map[string]bool{"claude-fable-5-2-work": true, "iterm-fable": true, "claude-fable-5-2-team": true}
+	for _, a := range got {
+		if a.Name == "claude-fable-5-2" {
+			delete(want, a.Alias)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("missing fable aliases %v in %+v", want, got)
+	}
+	if got[3].Alias != "claude-fable-5-2-work" {
+		t.Errorf("fable alias should follow haiku: %+v", got[3])
+	}
+}

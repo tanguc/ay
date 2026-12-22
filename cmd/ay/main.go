@@ -141,6 +141,10 @@ func (a *app) finish(err error) int {
 		return 0
 	}
 	fmt.Fprintf(a.stderr, "ay: %v\n", err)
+	var pre *launch.PreError
+	if errors.As(err, &pre) {
+		return pre.Code
+	}
 	if config.IsUsage(err) {
 		return 2
 	}
@@ -173,6 +177,9 @@ func (a *app) run(args []string) error {
 func (a *app) start(plan *launch.Plan) error {
 	for _, n := range plan.Notices {
 		fmt.Fprintln(a.stderr, n)
+	}
+	if err := launch.RunPre(plan, a.stdin, a.stdout, a.stderr); err != nil {
+		return err
 	}
 	return a.exec(plan)
 }

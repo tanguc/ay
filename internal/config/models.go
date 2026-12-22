@@ -8,7 +8,7 @@ import (
 
 var placeholderRe = regexp.MustCompile(`\{[^{}]*\}`)
 
-// Expand replaces {opus}, {sonnet} and {haiku} with claude_models ids.
+// Expand replaces {opus}, {sonnet}, {haiku} and {fable} with claude_models ids.
 func (c *Config) Expand(s string) (string, error) {
 	var err error
 	out := placeholderRe.ReplaceAllStringFunc(s, func(m string) string {
@@ -36,13 +36,13 @@ func (c *Config) ResolveModels(p *Profile) (Models, error) {
 		if err != nil {
 			return m, err
 		}
-		return Models{Opus: id, Sonnet: id, Haiku: id, Main: id}, nil
+		return Models{Opus: id, Sonnet: id, Haiku: id, Fable: id, Main: id}, nil
 	case p.AccountModels:
 		suffix := p.Account
 		if p.Pool != "" {
 			suffix = p.Pool
 		}
-		for _, t := range Tiers {
+		for _, t := range RequiredTiers {
 			if c.ClaudeModels.ID(t) == "" {
 				return m, fmt.Errorf("account_models needs claude_models.%s", t)
 			}
@@ -51,6 +51,9 @@ func (c *Config) ResolveModels(p *Profile) (Models, error) {
 			Opus:   c.ClaudeModels.Opus + "-" + suffix,
 			Sonnet: c.ClaudeModels.Sonnet + "-" + suffix,
 			Haiku:  c.ClaudeModels.Haiku + "-" + suffix,
+		}
+		if c.ClaudeModels.Fable != "" {
+			m.Fable = c.ClaudeModels.Fable + "-" + suffix
 		}
 		m.Main = m.Opus
 		return m, nil
@@ -64,7 +67,7 @@ func (c *Config) ResolveModels(p *Profile) (Models, error) {
 			id, err = c.Expand(s)
 			return id
 		}
-		m = Models{Opus: get(p.Models.Opus), Sonnet: get(p.Models.Sonnet), Haiku: get(p.Models.Haiku), Main: get(p.Models.Main)}
+		m = Models{Opus: get(p.Models.Opus), Sonnet: get(p.Models.Sonnet), Haiku: get(p.Models.Haiku), Fable: get(p.Models.Fable), Main: get(p.Models.Main)}
 		if err != nil {
 			return Models{}, err
 		}
@@ -85,6 +88,8 @@ func (m Models) Get(tier string) string {
 		return m.Sonnet
 	case "haiku":
 		return m.Haiku
+	case "fable":
+		return m.Fable
 	case "main":
 		return m.Main
 	}

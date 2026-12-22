@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -169,10 +170,12 @@ func otherScopes(block map[string]any) int {
 // check mirrors the plugin's rules for a new pin, so a pin that would be
 // refused on an already active plugin (which keeps its old config and
 // looks healthy) is caught before writing.
-func (s *state) check(name, glob, sum string) error {
+func (s *state) check(name string, globs []string, sum string) error {
 	block := s.block()
-	if _, err := path.Match(glob, ""); err != nil {
-		return fmt.Errorf("credential glob %q is invalid", glob)
+	for _, glob := range globs {
+		if _, err := path.Match(glob, ""); err != nil || glob == "" || strings.TrimSpace(glob) != glob {
+			return fmt.Errorf("credential glob %q is invalid", glob)
+		}
 	}
 	if def, _ := block["default_scope"].(string); def == name {
 		return fmt.Errorf("pin %s has the name of the default scope", name)
@@ -210,11 +213,14 @@ type Result struct {
 }
 
 // Ensure makes sure pin name exists, lets exactly one client key reach the
-// credentials matching glob, and that account-scope is enabled and
-// required. reuse is the sha256 of a key to keep when the gateway still has
+// credentials matching globs (kept in the order given), and that
+// account-scope is enabled and required. reuse is the sha256 of a key to keep when the gateway still has
 // it (the profile's key_sha256). Keys of an earlier version of the pin are
 // removed. All changes go in one PATCH, guarded by the config's ETag.
-func Ensure(m *gateway.Mgmt, name, glob, reuse string, opt Options) (*Result, error) {
+func Ensure(m *gateway.Mgmt, name string, globs []string, reuse string, opt Options) (*Result, error) {
+	if len(globs) == 0 {
+		return nil, errors.New("a pin needs at least one credential glob")
+	}
 	pl, err := m.Plugin(PluginID)
 	if err != nil {
 		return nil, err
@@ -228,7 +234,7 @@ func Ensure(m *gateway.Mgmt, name, glob, reuse string, opt Options) (*Result, er
 		if err != nil {
 			return nil, err
 		}
-		res, prev, err := ensureOnce(m, s, name, glob, reuse)
+		res, prev, err := ensureOnce(m, s, name, globs, reuse)
 		if errors.Is(err, gateway.ErrConflict) {
 			continue
 		}
@@ -255,7 +261,7 @@ func Ensure(m *gateway.Mgmt, name, glob, reuse string, opt Options) (*Result, er
 	return nil, gateway.ErrConflict
 }
 
-func ensureOnce(m *gateway.Mgmt, s *state, name, glob, reuse string) (*Result, *state, error) {
+func ensureOnce(m *gateway.Mgmt, s *state, name string, globs []string, reuse string) (*Result, *state, error) {
 	block := s.block()
 	old, exists := s.pin(name)
 	require := strs(s.plugins["require"])
@@ -275,10 +281,10 @@ func ensureOnce(m *gateway.Mgmt, s *state, name, glob, reuse string) (*Result, *
 	}
 	if exists && pluginsOn && enabled && has(require, PluginID) && byHash[res.Sum] != "" &&
 		len(old.ClientKeysSHA256) == 1 && has(old.ClientKeysSHA256, res.Sum) &&
-		len(old.Credentials) == 1 && old.Credentials[0] == glob {
+		slices.Equal(old.Credentials, globs) {
 		return res, s, nil
 	}
-	if err := s.check(name, glob, res.Sum); err != nil {
+	if err := s.check(name, globs, res.Sum); err != nil {
 		return nil, nil, err
 	}
 
@@ -300,7 +306,7 @@ func ensureOnce(m *gateway.Mgmt, s *state, name, glob, reuse string) (*Result, *
 	scopeBlock := map[string]any{
 		"enabled": true,
 		"pins": map[string]any{
-			name: map[string]any{"credentials": []string{glob}, "client_keys_sha256": []string{res.Sum}},
+			name: map[string]any{"credentials": globs, "client_keys_sha256": []string{res.Sum}},
 		},
 	}
 	if _, ok := block["priority"]; !ok {
@@ -470,6 +476,17 @@ func (p Pin) Matches(id string) bool {
 		}
 	}
 	return false
+}
+
+// Missing returns the globs of want the pin does not list as is.
+func (p Pin) Missing(want []string) []string {
+	var out []string
+	for _, g := range want {
+		if !slices.Contains(p.Credentials, g) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // Has reports whether the pin lists key hash sum.

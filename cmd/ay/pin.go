@@ -83,7 +83,9 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	if existing != nil {
 		reuse = existing.KeySHA256
 	}
-	res, err := pins.Ensure(m, pin, pins.Glob(cred.Path, gw.AuthDirs), reuse, a.pinOpts)
+	// extra credentials first, the login file last
+	creds := append(append([]string{}, acct.ExtraCredentials...), pins.Glob(cred.Path, gw.AuthDirs))
+	res, err := pins.Ensure(m, pin, creds, reuse, a.pinOpts)
 	if errors.Is(err, pins.ErrPluginMissing) && alone {
 		return unpinned("ay-bulkhead is not installed")
 	}
@@ -120,14 +122,30 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	return nil
 }
 
+// otherAccountProfile reports whether a claude-<account> profile other
+// than pname exists, the kind plain ay falls back to with no default.
+func otherAccountProfile(c *config.Config, pname string) bool {
+	for n, p := range c.Profiles {
+		if n != pname && strings.HasPrefix(n, "claude-") && p.Account != "" && p.AliasOf == "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string) error {
 	pname := config.ProfileName(name)
-	if err := config.PutProfile(c.Path, a.home, pname, config.NewAccountProfile(name, sum, keyEnv)); err != nil {
+	if err := config.PutProfile(c.Path, a.home, pname, config.NewAccountProfile(name, sum, keyEnv, c.ClaudeModels.Fable != "")); err != nil {
 		return fmt.Errorf("write profile %s: %w", pname, err)
 	}
 	fmt.Fprintf(a.stdout, "%s: profile %s written to %s\n", name, pname, c.Path)
-	// the first profile written becomes what plain ay runs
-	if c.Default == "" {
+	// the first account profile becomes what plain ay runs; a later one
+	// never does, so a single-profile user's implicit default stays put
+	switch {
+	case c.Default != "":
+	case otherAccountProfile(c, pname):
+		fmt.Fprintf(a.stdout, "%s: default profile left unset, other account profiles exist; ay default <name> picks what plain ay runs\n", name)
+	default:
 		if err := config.SetDefault(c.Path, a.home, pname); err != nil {
 			return fmt.Errorf("write default: %w", err)
 		}
@@ -290,6 +308,10 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 			}
 			if !st.Pins[pinName].Matches(pins.ID(cred.Path, gw.AuthDirs)) {
 				report(false, "profile %s: pin %s does not match %s's credential %s; run ay login %s", n, pinName, p.Account, filepath.Base(cred.Path), p.Account)
+				continue
+			}
+			if miss := st.Pins[pinName].Missing(acct.ExtraCredentials); len(miss) > 0 {
+				report(false, "profile %s: pin %s lacks extra_credentials %s; run ay login %s", n, pinName, strings.Join(miss, ", "), p.Account)
 				continue
 			}
 			report(true, "profile %s: pin %s matches account %s", n, pinName, p.Account)

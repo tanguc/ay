@@ -259,3 +259,50 @@ func TestDefaultMustNameAProfile(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 }
+
+func TestFableTierRules(t *testing.T) {
+	acct := "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com, extra_aliases: [{tier: fable, alias: x}]}\n"
+	if _, err := Parse([]byte(base+acct), home); err == nil || !strings.Contains(err.Error(), "needs claude_models.fable") {
+		t.Errorf("fable alias without claude_models.fable: %v", err)
+	}
+	withFable := strings.Replace(base, "haiku: claude-haiku-5-5}", "haiku: claude-haiku-5-5, fable: claude-fable-5-2}", 1)
+	src := withFable + acct + "profiles:\n  p: {model: \"{fable}\", names: {fable: {name: F}}}\n"
+	c, err := Parse([]byte(src), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := c.ResolveModels(c.Profiles["p"]); m.Fable != "claude-fable-5-2" {
+		t.Errorf("fable %q", m.Fable)
+	}
+	// claude accounts do not need a fable model
+	if _, err := Parse([]byte(base+"accounts:\n  a: {provider: claude, gateway: main, email: a@example.com}\n"), home); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestExtraCredentialsRules(t *testing.T) {
+	ok := base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com, extra_credentials: [\"claude:apikey:0a1b\", \"claude-api-*\"]}\n"
+	c, err := Parse([]byte(ok), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Accounts["a"].ExtraCredentials; len(got) != 2 || got[0] != "claude:apikey:0a1b" {
+		t.Errorf("extra_credentials %v", got)
+	}
+	for name, src := range map[string]string{
+		"codex":  base + "accounts:\n  a: {provider: codex, gateway: main, extra_credentials: [x]}\n",
+		"glob":   base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com, extra_credentials: [\"[x\"]}\n",
+		"padded": base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com, extra_credentials: [\" x\"]}\n",
+	} {
+		if _, err := Parse([]byte(src), home); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestExpandArgsNoRecursion(t *testing.T) {
+	c := &Config{ArgMacros: map[string][]string{"--a": {"--b"}, "--b": {"--c"}}}
+	if got := strings.Join(c.ExpandArgs([]string{"--a", "x--a", "--b"}), " "); got != "--b x--a --c" {
+		t.Errorf("got %q", got)
+	}
+}

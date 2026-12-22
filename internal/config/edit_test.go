@@ -28,7 +28,7 @@ func TestPutProfileKeepsComments(t *testing.T) {
 	path := filepath.Join(dir, "config.yaml")
 	os.WriteFile(path, []byte(editSrc), 0o640)
 	sum := strings.Repeat("ab", 32)
-	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", sum, "")); err != nil {
+	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", sum, "", false)); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
@@ -51,7 +51,7 @@ func TestPutProfileKeepsComments(t *testing.T) {
 
 	// replace in place, then delete
 	other := strings.Repeat("cd", 32)
-	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", other, "AY_KEY_WORK")); err != nil {
+	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", other, "AY_KEY_WORK", false)); err != nil {
 		t.Fatal(err)
 	}
 	c, _ = Load(path, "/home/test")
@@ -80,7 +80,7 @@ func TestPutProfileNoProfilesKeyAndSymlink(t *testing.T) {
 	src := strings.Split(editSrc, "profiles:")[0]
 	os.WriteFile(real, []byte(src), 0o600)
 	os.Symlink(real, link)
-	if err := PutProfile(link, "/home/test", "claude-work", NewAccountProfile("work", "", "")); err != nil {
+	if err := PutProfile(link, "/home/test", "claude-work", NewAccountProfile("work", "", "", false)); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := os.Lstat(link); st.Mode()&os.ModeSymlink == 0 {
@@ -95,7 +95,7 @@ func TestPutProfileNoProfilesKeyAndSymlink(t *testing.T) {
 func TestPutProfileRefusesInvalidResult(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	os.WriteFile(path, []byte(editSrc), 0o600)
-	err := PutProfile(path, "/home/test", "claude-nobody", NewAccountProfile("nobody", "", ""))
+	err := PutProfile(path, "/home/test", "claude-nobody", NewAccountProfile("nobody", "", "", false))
 	if err == nil || !strings.Contains(err.Error(), "would not load") {
 		t.Fatalf("err %v", err)
 	}
@@ -203,7 +203,7 @@ func TestSetDefault(t *testing.T) {
 		t.Errorf("failed write changed the file:\n%s", data)
 	}
 	os.WriteFile(path, []byte(strings.Replace(string(data), "default: glm", "default: glm # mine", 1)), 0o640)
-	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", "")); err != nil {
+	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", "", false)); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetDefault(path, "/home/test", "claude-work"); err != nil {
@@ -234,7 +234,7 @@ func TestSetDefault(t *testing.T) {
 func TestRemoveProfileClearsItsDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	os.WriteFile(path, []byte(editSrc), 0o600)
-	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", "")); err != nil {
+	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", "", false)); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetDefault(path, "/home/test", "claude-work"); err != nil {
@@ -249,7 +249,7 @@ func TestRemoveProfileClearsItsDefault(t *testing.T) {
 	}
 
 	// another profile's removal leaves the default alone
-	PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", ""))
+	PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", "", false))
 	SetDefault(path, "/home/test", "glm")
 	if ok, _ := RemoveProfile(path, "/home/test", "claude-work"); !ok {
 		t.Fatal("not removed")

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -16,8 +17,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Tiers are the claude code model slots, in output order.
-var Tiers = []string{"opus", "sonnet", "haiku"}
+// Tiers are the claude code model slots, in output order. fable is
+// optional: a slot with no model is left unset.
+var Tiers = []string{"opus", "sonnet", "haiku", "fable"}
+
+// RequiredTiers must have a model in claude_models for claude accounts
+// and in every profile.
+var RequiredTiers = []string{"opus", "sonnet", "haiku"}
 
 type Config struct {
 	Version         int                 `yaml:"version"`
@@ -29,6 +35,12 @@ type Config struct {
 	Accounts        map[string]*Account `yaml:"accounts"`
 	Profiles        map[string]*Profile `yaml:"profiles"`
 
+	// Env, Pre and ArgMacros apply to every profile; a profile's own env
+	// wins per variable and its pre commands run after these
+	Env       Env                 `yaml:"env"`
+	Pre       []Command           `yaml:"pre"`
+	ArgMacros map[string][]string `yaml:"arg_macros"`
+
 	// Path is where the config was loaded from
 	Path string `yaml:"-"`
 }
@@ -37,6 +49,7 @@ type ClaudeModels struct {
 	Opus   string `yaml:"opus"`
 	Sonnet string `yaml:"sonnet"`
 	Haiku  string `yaml:"haiku"`
+	Fable  string `yaml:"fable"`
 }
 
 // ID returns the claude model id for a tier, empty when unknown.
@@ -48,6 +61,8 @@ func (m ClaudeModels) ID(tier string) string {
 		return m.Sonnet
 	case "haiku":
 		return m.Haiku
+	case "fable":
+		return m.Fable
 	}
 	return ""
 }
@@ -89,6 +104,11 @@ type Account struct {
 	Pools        []string       `yaml:"pools"`
 	Host         string         `yaml:"host"`
 	Aliases      []CopilotAlias `yaml:"aliases"`
+
+	// ExtraCredentials are account-scope credential ids or globs (a
+	// Console API key entry, for example) the account's pin also lists,
+	// before its login file
+	ExtraCredentials []string `yaml:"extra_credentials"`
 }
 
 // CopilotHost is the account's github host, github.com by default.
@@ -103,6 +123,7 @@ type Models struct {
 	Opus   string `yaml:"opus"`
 	Sonnet string `yaml:"sonnet"`
 	Haiku  string `yaml:"haiku"`
+	Fable  string `yaml:"fable,omitempty"`
 	Main   string `yaml:"main"`
 }
 
@@ -149,6 +170,9 @@ type Profile struct {
 	DisallowedTools    []string `yaml:"disallowed_tools"`
 	RequireFiles       []string `yaml:"require_files"`
 	Banner             string   `yaml:"banner"`
+
+	Env Env       `yaml:"env"`
+	Pre []Command `yaml:"pre"`
 }
 
 // UsageError marks bad usage or invalid config (exit code 2).
@@ -329,10 +353,12 @@ func (c *Config) expand(home string) {
 			g.AuthDirs[i] = ExpandHome(g.AuthDirs[i], home)
 		}
 	}
+	expandPre(c.Pre, home)
 	for _, p := range c.Profiles {
 		if p == nil {
 			continue
 		}
+		expandPre(p.Pre, home)
 		p.MCPConfig = ExpandHome(p.MCPConfig, home)
 		for i := range p.PluginDirs {
 			p.PluginDirs[i] = ExpandHome(p.PluginDirs[i], home)
@@ -391,6 +417,20 @@ func (c *Config) Validate() error {
 	if c.Default != "" && c.Profiles[c.Default] == nil {
 		return fmt.Errorf("default: unknown profile %q", c.Default)
 	}
+	if err := c.Env.validate(); err != nil {
+		return fmt.Errorf("env: %w", err)
+	}
+	if err := validatePre(c.Pre); err != nil {
+		return err
+	}
+	for _, name := range sortedKeys(c.ArgMacros) {
+		if !strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t\n=") {
+			return fmt.Errorf("arg_macros.%s: a macro name starts with - and has no space or =", name)
+		}
+		if len(c.ArgMacros[name]) == 0 {
+			return fmt.Errorf("arg_macros.%s: empty expansion", name)
+		}
+	}
 	return nil
 }
 
@@ -441,18 +481,31 @@ func (c *Config) validateAccount(name string, a *Account) error {
 		}
 	}
 	if claude {
-		for _, t := range Tiers {
+		for _, t := range RequiredTiers {
 			if c.ClaudeModels.ID(t) == "" {
 				return fmt.Errorf("claude_models.%s is required for claude accounts", t)
 			}
 		}
+	} else if len(a.ExtraCredentials) > 0 {
+		return errors.New("extra_credentials is only for provider claude")
 	}
 	for i, x := range a.ExtraAliases {
 		if !isTier(x.Tier) {
-			return fmt.Errorf("extra_aliases[%d]: tier must be opus, sonnet or haiku", i)
+			return fmt.Errorf("extra_aliases[%d]: tier must be opus, sonnet, haiku or fable", i)
+		}
+		if c.ClaudeModels.ID(x.Tier) == "" {
+			return fmt.Errorf("extra_aliases[%d]: tier %s needs claude_models.%s", i, x.Tier, x.Tier)
 		}
 		if x.Alias == "" {
 			return fmt.Errorf("extra_aliases[%d]: alias is required", i)
+		}
+	}
+	for i, g := range a.ExtraCredentials {
+		if strings.TrimSpace(g) != g || g == "" {
+			return fmt.Errorf("extra_credentials[%d]: empty or padded", i)
+		}
+		if _, err := path.Match(g, ""); err != nil {
+			return fmt.Errorf("extra_credentials[%d]: invalid glob %q", i, g)
 		}
 	}
 	for i, x := range a.Aliases {
@@ -566,10 +619,13 @@ func (c *Config) validateProfile(name string, p *Profile) error {
 	}
 	for t := range p.Names {
 		if !isTier(t) {
-			return fmt.Errorf("names.%s: tier must be opus, sonnet or haiku", t)
+			return fmt.Errorf("names.%s: tier must be opus, sonnet, haiku or fable", t)
 		}
 	}
-	return nil
+	if err := p.Env.validate(); err != nil {
+		return fmt.Errorf("env: %w", err)
+	}
+	return validatePre(p.Pre)
 }
 
 func contains(xs []string, s string) bool {

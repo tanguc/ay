@@ -1,12 +1,17 @@
 package launch
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
+
+	"github.com/tanguc/ay/internal/config"
 )
 
 // LookPath finds name on the PATH from env.
@@ -42,6 +47,74 @@ func Exec(plan *Plan) error {
 	}
 	err = syscall.Exec(path, plan.Argv, EnvList(plan.Env))
 	return fmt.Errorf("exec %s: %w", path, err)
+}
+
+// PreError is a pre command that failed: ay exits with Code and does not
+// start claude.
+type PreError struct {
+	Code int
+	Cmd  string
+	Err  error
+}
+
+func (e *PreError) Error() string {
+	cmd, _, multi := strings.Cut(strings.TrimSpace(e.Cmd), "\n")
+	if multi {
+		cmd += " ..."
+	}
+	return fmt.Sprintf("pre command failed (%v), claude not started: %s", e.Err, cmd)
+}
+
+func (e *PreError) Unwrap() error { return e.Err }
+
+// RunPre runs the plan's pre commands in order, attached to the given
+// terminal, with the child environment plus AY_GATEWAY_URL. It stops at
+// the first failure.
+func RunPre(plan *Plan, stdin io.Reader, stdout, stderr io.Writer) error {
+	if len(plan.Pre) == 0 {
+		return nil
+	}
+	env := make(map[string]string, len(plan.Env)+1)
+	for k, v := range plan.Env {
+		env[k] = v
+	}
+	env["AY_GATEWAY_URL"] = plan.GatewayURL
+	list := EnvList(env)
+	for _, c := range plan.Pre {
+		var cmd *exec.Cmd
+		if c.Argv == nil {
+			cmd = exec.Command("/bin/sh", "-c", c.Shell)
+		} else {
+			path := c.Argv[0]
+			if !strings.Contains(path, "/") {
+				var err error
+				if path, err = LookPath(path, env); err != nil {
+					return &PreError{Code: 127, Cmd: c.String(), Err: err}
+				}
+			}
+			cmd = &exec.Cmd{Path: path, Args: c.Argv}
+		}
+		cmd.Env = list
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+		if err := cmd.Run(); err != nil {
+			code := 1
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
+				code = ee.ExitCode()
+				if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+					code = 128 + int(ws.Signal())
+					err = fmt.Errorf("killed by %v", ws.Signal())
+				} else {
+					err = fmt.Errorf("exit %d", code)
+				}
+			}
+			if code <= 0 {
+				code = 1
+			}
+			return &PreError{Code: code, Cmd: c.String(), Err: err}
+		}
+	}
+	return nil
 }
 
 var secretVars = map[string]bool{
@@ -98,12 +171,10 @@ func Format(plan *Plan, inherited map[string]string) string {
 		q[i] = shellQuote(a)
 	}
 	fmt.Fprintf(&b, "argv: %s\n", strings.Join(q, " "))
+	for _, c := range plan.Pre {
+		fmt.Fprintf(&b, "pre: %s\n", c.String())
+	}
 	return b.String()
 }
 
-func shellQuote(s string) string {
-	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=@,+%") == "" {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
+func shellQuote(s string) string { return config.ShellQuote(s) }

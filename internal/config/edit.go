@@ -22,14 +22,14 @@ type AccountProfile struct {
 // ProfileName is the profile ay login writes for an account.
 func ProfileName(account string) string { return "claude-" + account }
 
-// NewAccountProfile builds the profile for account.
-func NewAccountProfile(account, sum, keyEnv string) AccountProfile {
-	return AccountProfile{
-		Account:   account,
-		Models:    &Models{Opus: "{opus}", Sonnet: "{sonnet}", Haiku: "{haiku}", Main: "{opus}"},
-		KeySHA256: sum,
-		KeyEnv:    keyEnv,
+// NewAccountProfile builds the profile for account. fable adds the fable
+// slot, for a config with claude_models.fable.
+func NewAccountProfile(account, sum, keyEnv string, fable bool) AccountProfile {
+	m := &Models{Opus: "{opus}", Sonnet: "{sonnet}", Haiku: "{haiku}", Main: "{opus}"}
+	if fable {
+		m.Fable = "{fable}"
 	}
+	return AccountProfile{Account: account, Models: m, KeySHA256: sum, KeyEnv: keyEnv}
 }
 
 // PutProfile adds or replaces profiles.<name> in the config file at

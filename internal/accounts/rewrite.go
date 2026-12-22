@@ -27,16 +27,19 @@ func Aliases(c *config.Config, name string, a *config.Account) ([]Alias, bool) {
 	case "claude":
 		var out []Alias
 		for _, t := range config.Tiers {
-			id := c.ClaudeModels.ID(t)
-			out = append(out, Alias{Name: id, Alias: id + "-" + name, Fork: a.Fork})
+			// fable is optional
+			if id := c.ClaudeModels.ID(t); id != "" {
+				out = append(out, Alias{Name: id, Alias: id + "-" + name, Fork: a.Fork})
+			}
 		}
 		for _, x := range a.ExtraAliases {
 			out = append(out, Alias{Name: c.ClaudeModels.ID(x.Tier), Alias: x.Alias, Fork: x.Fork})
 		}
 		for _, p := range a.Pools {
 			for _, t := range config.Tiers {
-				id := c.ClaudeModels.ID(t)
-				out = append(out, Alias{Name: id, Alias: id + "-" + p})
+				if id := c.ClaudeModels.ID(t); id != "" {
+					out = append(out, Alias{Name: id, Alias: id + "-" + p})
+				}
 			}
 		}
 		return out, true

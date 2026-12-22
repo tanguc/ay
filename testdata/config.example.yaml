@@ -7,6 +7,15 @@ claude_models:
   opus: claude-opus-5-5
   sonnet: claude-sonnet-5-5
   haiku: claude-haiku-5-5
+  fable: claude-fable-5-2
+
+env:                       # every profile; a profile's env wins, null unsets
+  DISABLE_TELEMETRY: "1"
+  NODE_OPTIONS: null
+pre:                       # run before claude, top level first; a failure stops the launch
+  - ~/bin/mark-terminal.sh
+arg_macros:                # ay work --no-mem
+  --no-mem: [--settings, '{"enabledPlugins":{"mem@example":false}}']
 
 gateways:
   main:
@@ -34,6 +43,7 @@ accounts:
     extra_aliases:
       - {tier: opus, alias: iterm-opus, fork: false}
     pools: [team-pool]
+    extra_credentials: ["claude:apikey:0123abcd"]   # also in the pin, before the login file
   copilot-client:
     provider: copilot
     gateway: client
@@ -54,6 +64,9 @@ profiles:
     account: work
     account_models: true
     label: Work
+    env: {TEAM: work}
+    pre:
+      - [~/bin/ensure-model-server, --wait]
     key_sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     key_env: AY_KEY_WORK
   glm:
@@ -64,11 +77,12 @@ profiles:
     description: Z.ai flagship, 1M context
   codex:
     gateway_url: http://127.0.0.1:8319
-    models: {opus: gpt-5.6-terra, sonnet: gpt-6-luna, haiku: gpt-5.6-luna, main: gpt-6-luna}
+    models: {opus: gpt-5.6-terra, sonnet: gpt-6-luna, haiku: gpt-5.6-luna, fable: gpt-6-luna, main: gpt-6-luna}
     window: 250000
     autocompact_pct: 90
     names:
       opus: {name: GPT-5.6 Terra, description: "Codex, 272K context"}
+      fable: {name: GPT-6 Luna}
   client-sonnet:
     gateway: client
     model: client-sonnet

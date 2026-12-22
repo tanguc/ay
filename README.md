@@ -1,6 +1,6 @@
 # ay
 
-`ay` starts Claude Code against a [ay-gateway](https://github.com/tanguc/ay-gateway) with a named profile: which models fill the opus, sonnet and haiku slots, how big the compaction window is, which gateway and which account. It also manages the gateway's account credentials, so logins and model aliases don't need hand-edited JSON.
+`ay` starts Claude Code against a [ay-gateway](https://github.com/tanguc/ay-gateway) with a named profile: which models fill the opus, sonnet, haiku and fable slots, how big the compaction window is, which gateway and which account. It also manages the gateway's account credentials, so logins and model aliases don't need hand-edited JSON.
 
 ## AyStack
 
@@ -160,6 +160,43 @@ profiles:
 
 [testdata/config.example.yaml](testdata/config.example.yaml) uses every key, and [DESIGN.md](DESIGN.md) describes what each one does and the rules `run` follows when it builds the environment.
 
+### Environment, pre commands and argument shortcuts
+
+Three top-level keys cover what shell wrappers usually add around `claude`. `env` and `pre` can also go on a profile.
+
+```yaml
+env:                     # set for claude; a profile's env wins per variable
+  DISABLE_TELEMETRY: "1"
+  NODE_OPTIONS: null     # null unsets an inherited variable
+pre:                     # run in order before claude starts, top level first
+  - ~/bin/mark-terminal.sh               # a string runs with /bin/sh -c
+  - [~/bin/ensure-model-server, --wait]  # a list runs as is
+arg_macros:              # ay work --no-mem
+  --no-mem: [--settings, '{"enabledPlugins":{"mem@example":false}}']
+
+profiles:
+  work:
+    account: work
+    account_models: true
+    env: {TEAM: acme}
+```
+
+`env` is applied after ay drops the variables it manages, and may not name them (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, the model slots, `AY_*` and the like): the config refuses to load and names the profile key to use instead. Every run also exports `AY_PROFILE` (the profile name) and `AY_LABEL` (its `label`, when set).
+
+`pre` commands get the terminal, the same environment as `claude`, and `AY_GATEWAY_URL` set to the profile's gateway URL. The first one that exits non-zero stops the launch: `ay` prints one line and exits with that command's code. ay knows nothing about what they do.
+
+A macro name must start with `-`. An argument that is exactly a macro name is replaced by its expansion; arguments that only contain it, expansions themselves, and everything after a bare `--` stay as typed. Only the arguments you type are expanded, not `claude_args`.
+
+`ay env <profile> [args...]` prints all of it without starting anything: the variables `run` would change (env, `AY_*`), the argv with macros expanded, and the `pre` commands it would run.
+
+### Fable
+
+`claude_models.fable` adds a fourth slot, `ANTHROPIC_DEFAULT_FABLE_MODEL` (with `_NAME` and `_DESCRIPTION`). It is optional: without it the slot stays unset and claude accounts get no fable aliases. With it, `{fable}` works in model ids, `account_models` profiles and `ay login` profiles get the slot, `ay fix-aliases` writes `<fable id>-<account>`, and `extra_aliases` and `names` take `fable` as a tier. `model:` fills every slot, fable included.
+
+### Picker names
+
+A profile with an `account` gets `/model` picker names built from each model id and the profile's `label` (else the account name): `Opus 5.6 (Acme)` for `claude-opus-5-6` with `label: Acme`. `names.<tier>` replaces one of them.
+
 `skip_permissions` defaults to on, so every `ay run` passes `--dangerously-skip-permissions` to `claude`. Set `skip_permissions: false` at the top level (or on one profile) to stop that.
 
 The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. `ay` never stores a key, only its hash.
@@ -181,13 +218,15 @@ For a Claude account the whole run is:
 1. Runs the gateway login and reads the email from the new credential. For an account already in the config, the credential must belong to its email. A new account is written into your config (`provider`, `gateway`, `email`), keeping its comments.
 2. Writes the `<model>-<account>` aliases on the credential, for clients that cannot send a key (iTerm, for example).
 3. Makes a pin: a new random client key in the gateway's `access.api-keys`, and an ay-bulkhead pin named after the account that lets that key reach only the account's credential file. It enables `account-scope` and adds it to `plugins.require` if needed. All of that goes to the gateway in one management API call, guarded by the config's ETag, so a running gateway picks it up without a restart.
-4. Writes profile `claude-<account>` into your config, so `ay <account>` runs Claude Code with the pin key. When the config has no `default:` yet, the new profile becomes the default. Your config's comments are kept. If that profile already exists for the account, only its `key_sha256` is set.
+4. Writes profile `claude-<account>` into your config, so `ay <account>` runs Claude Code with the pin key. When the config has no `default:` and no other `claude-<account>` profile yet, the new profile becomes the default; otherwise the default is left as it is. Your config's comments are kept. If that profile already exists for the account, only its `key_sha256` is set.
 
 It ends with a short summary: the account, the email and the command to run, `run: ay` when the account's profile is the default, else `run: ay <account>`.
 
 `ay login <name>` does the same for a name of your choice: an account already in the config logs in again as before, a new one skips the name question (and still asks the provider unless `--provider` is given). For scripts and installers, `ay login --provider claude [--name N] [--yes]` asks nothing: without a terminal the proposed name is taken, and on a terminal `--yes` takes it. Without a terminal and without `--provider`, `ay login` stops with exit 2 before any login. `--gateway` picks the gateway when the config has several (default: `main`), and `--no-browser` makes the gateway print the URL instead of opening it.
 
 Codex, Copilot and Antigravity accounts get the account entry (Copilot accounts without an email: ay tells them apart by host) and, for Copilot, the `aliases` you list under the account (run `ay fix-aliases <account>` after adding them). They get no pin and no profile: account-scope pins and `claude-<account>` profiles are for Claude accounts.
+
+An account can list `extra_credentials:`, credential ids or globs that ay-bulkhead matches (a Console API key entry such as `claude:apikey:<hash>`, for example). `ay login` puts them in the pin before the account's login file, so the pin key reaches them too. The pin order does not decide which credential serves a request: the gateway picks by `priority` among the credentials the pin lets through, so give the entry you want tried first the higher priority in the gateway config. After changing the list, run `ay login <account>` again; `ay doctor` fails a pin that misses one.
 
 Running `ay login` again reuses the key and changes nothing when everything is in place. The unpinned first key (`access.api-keys[0]`) is never touched and keeps reaching every account, as the bare `claude` profile expects.
 
@@ -230,7 +269,7 @@ The same key goes into the gateway config as `management.secret-key` (the gatewa
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
 
-Plain `ay` runs the profile named by `default:` in the config. Without it, `ay` runs the only `claude-<account>` profile when there is exactly one. Otherwise it prints the profile list and a hint, and exits 2. Without a config it fails with `read config`, as every command does. `ay login` sets `default:` to the first `claude-<account>` profile it writes when none is set, and `ay logout` clears it when it pointed at the profile it removes. `ay default <name>` changes it by hand and keeps the comments in the file.
+Plain `ay` runs the profile named by `default:` in the config. Without it, `ay` runs the only `claude-<account>` profile when there is exactly one. Otherwise it prints the profile list and a hint, and exits 2. Without a config it fails with `read config`, as every command does. `ay login` sets `default:` to the `claude-<account>` profile it writes only when none is set and no other `claude-<account>` profile exists, and `ay logout` clears it when it pointed at the profile it removes. `ay default <name>` changes it by hand and keeps the comments in the file.
 
 Account names cannot be a command name (`run`, `list`, `shell-init`, `env`, `login`, `logout`, `fix-aliases`, `doctor`, `version`, `help`, `default`), since `ay <name>` would run the command instead. `ay login` refuses such a name and proposes `<name>-2` instead.
 

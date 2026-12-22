@@ -33,6 +33,11 @@ type Plan struct {
 	Env     map[string]string
 	Argv    []string
 	Notices []string // stderr lines, in order
+
+	// Pre runs before exec: the top-level commands, then the profile's.
+	// They get Env plus AY_GATEWAY_URL set to GatewayURL.
+	Pre        []config.Command
+	GatewayURL string
 }
 
 // owned vars never pass through from the parent: ay sets them from
@@ -48,6 +53,8 @@ var owned = []string{
 	"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
 	"AY_ACCOUNT",
 	"AY_LOGIN_UNTIL",
+	"AY_PROFILE",
+	"AY_LABEL",
 	// TODO(remove after one release): pre-rename names, scrubbed so stale
 	// values from old shells never reach the child
 	"TOSUN_ACCOUNT",
@@ -56,21 +63,6 @@ var owned = []string{
 
 func tierVar(tier, suffix string) string {
 	return "ANTHROPIC_DEFAULT_" + strings.ToUpper(tier) + "_MODEL" + suffix
-}
-
-// isModelSlotVar matches ANTHROPIC_DEFAULT_<SLOT>_MODEL and its _NAME and
-// _DESCRIPTION companions for any slot.
-func isModelSlotVar(k string) bool {
-	rest, ok := strings.CutPrefix(k, "ANTHROPIC_DEFAULT_")
-	if !ok {
-		return false
-	}
-	for _, suffix := range []string{"_MODEL", "_MODEL_NAME", "_MODEL_DESCRIPTION"} {
-		if slot, ok := strings.CutSuffix(rest, suffix); ok && slot != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func init() {
@@ -233,11 +225,19 @@ func Build(in Input) (*Plan, error) {
 	for _, k := range owned {
 		delete(child, k)
 	}
-	// model slots ay does not manage (a fable slot set by another wrapper,
-	// or any future one) would otherwise show stale entries in /model
+	// a slot this profile leaves empty (fable without a model, or one ay
+	// does not know) would otherwise show a stale entry in /model
 	for k := range child {
-		if isModelSlotVar(k) {
+		if config.IsModelSlotVar(k) {
 			delete(child, k)
+		}
+	}
+	// env: comes after the scrub; it cannot name a variable ay sets
+	for k, v := range config.MergeEnv(c.Env, p.Env) {
+		if v == nil {
+			delete(child, k)
+		} else {
+			child[k] = *v
 		}
 	}
 	headers := scrubHeaders(in.Env["ANTHROPIC_CUSTOM_HEADERS"])
@@ -264,8 +264,16 @@ func Build(in Input) (*Plan, error) {
 	}
 
 	child["ANTHROPIC_BASE_URL"] = url
+	child["AY_PROFILE"] = name
+	if p.Label != "" {
+		child["AY_LABEL"] = p.Label
+	}
 	for _, t := range append(config.Tiers, "main") {
-		id := with1M(models.Get(t), window)
+		id := models.Get(t)
+		if id == "" {
+			continue // fable without a model
+		}
+		id = with1M(id, window)
 		if t == "main" {
 			child["ANTHROPIC_MODEL"] = id
 		} else {
@@ -287,7 +295,7 @@ func Build(in Input) (*Plan, error) {
 		child["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(window)
 		child["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = strconv.Itoa(pct)
 	}
-	setNames(c, p, child)
+	setNames(c, p, models, child)
 
 	loginOK := false
 	if p.Account != "" {
@@ -315,7 +323,9 @@ func Build(in Input) (*Plan, error) {
 	}
 
 	plan.Env = child
-	plan.Argv = argv(c, p, in.Args)
+	plan.Argv = argv(c, p, c.ExpandArgs(in.Args))
+	plan.Pre = append(append([]config.Command{}, c.Pre...), p.Pre...)
+	plan.GatewayURL = url
 	if p.Banner != "" {
 		plan.Notices = append(plan.Notices, p.Banner)
 	}
@@ -373,10 +383,17 @@ func loginToken(a *config.Account, gw *config.Gateway, now time.Time) (string, t
 	return accounts.LoginToken(cred, now)
 }
 
-func setNames(c *config.Config, p *config.Profile, env map[string]string) {
+// setNames fills the /model picker labels. A profile with an account gets
+// "Opus 5.5 (<label>)" per slot, from the model id and its label (else the
+// account or pool name); others get the label as is. names: wins.
+func setNames(c *config.Config, p *config.Profile, models config.Models, env map[string]string) {
 	for _, t := range config.Tiers {
+		id := models.Get(t)
+		if id == "" {
+			continue
+		}
 		name, desc := p.Label, p.Description
-		if p.AccountModels {
+		if p.Account != "" {
 			label := p.Label
 			if label == "" {
 				label = p.Account
@@ -384,7 +401,11 @@ func setNames(c *config.Config, p *config.Profile, env map[string]string) {
 					label = p.Pool
 				}
 			}
-			name = fmt.Sprintf("%s (%s)", config.PrettyName(c.ClaudeModels.ID(t)), label)
+			if p.AccountModels {
+				// the resolved id carries the -<account> alias suffix
+				id = c.ClaudeModels.ID(t)
+			}
+			name = fmt.Sprintf("%s (%s)", config.PrettyName(strings.TrimSuffix(id, "[1m]")), label)
 		}
 		if n, ok := p.Names[t]; ok {
 			if n.Name != "" {
