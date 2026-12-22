@@ -16,6 +16,7 @@
 - Go 1.26 or newer to build (the `go` line in `go.mod`; tested with 1.27.4). `brew install go` works. The first build downloads `gopkg.in/yaml.v3`, so it needs network once.
 - `claude` (Claude Code) on `PATH` at runtime. `ay` finds it with the `PATH` it was started with, and `ay doctor` reports where.
 - A running ay-gateway, with its config file holding at least one client key (`access.api-keys`, or the top-level `api-keys` list of an older config). `ay login` also needs the gateway binary. `ay` does not install, start or restart gateways.
+- For a pin key per Claude account (see [Accounts and pins](#accounts-and-pins)): the gateway's management key in a file `ay` can read, and ay-bulkhead 0.2.0 or later on the gateway. Earlier ay-bulkhead releases refuse a config that has pins and no other scope.
 
 ## Install on macOS
 
@@ -71,7 +72,7 @@ ay list
 ay doctor
 ```
 
-`ay doctor` prints one `ok` or `FAIL` line each for the config, `claude`, every gateway and every account credential, and exits 1 if any failed.
+`ay doctor` prints one `ok` or `FAIL` line each for the config, `claude`, every gateway, every account credential and every pinned profile (its key is in the gateway, a pin lists it, the pin matches the account's credential, no pin is left without a profile), and exits 1 if any failed.
 
 ### Shell functions
 
@@ -85,7 +86,7 @@ Use `bash` instead of `zsh` in `~/.bashrc`. With no argument it picks the shell 
 
 ## Configure
 
-`ay` never creates its config. Write `~/.config/ay/config.yaml` (or point `$AY_CONFIG` at another file) before the first command, or every command except `version` and `help` exits 2 with `read config`.
+`ay` never creates its config; `ay login` and `ay logout` only add or remove account profiles in it. Write `~/.config/ay/config.yaml` (or point `$AY_CONFIG` at another file) before the first command, or every command except `version` and `help` exits 2 with `read config`.
 
 Path rules: `$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are rejected. For one release, `$TOSUN_CONFIG` and `~/.config/tosun/config.yaml` are still read when the new ones are missing. A short example:
 
@@ -104,6 +105,7 @@ gateways:
     config: ~/.config/ay-gateway/config.yaml
     binary: ~/.local/bin/ay-gateway
     auth_dirs: [~/.config/ay-gateway/auth]
+    management_key_file: ~/.config/ay/main.management-key
 
 accounts:
   work:
@@ -125,7 +127,39 @@ profiles:
 
 `skip_permissions` defaults to on, so every `ay run` passes `--dangerously-skip-permissions` to `claude`. Set `skip_permissions: false` at the top level (or on one profile) to stop that.
 
-The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. `ay` never stores it.
+The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. `ay` never stores a key, only its hash.
+
+### Accounts and pins
+
+Declare each Claude account first (name, `provider: claude`, `gateway`, `email`), then run `ay login <account>`. It does the whole setup:
+
+1. Runs the gateway login and checks that the new credential belongs to that email.
+2. Writes the `<model>-<account>` aliases on the credential, for clients that cannot send a key (iTerm, for example).
+3. Makes a pin: a new random client key in the gateway's `access.api-keys`, and an ay-bulkhead pin named after the account that lets that key reach only the account's credential file. It enables `account-scope` and adds it to `plugins.require` if needed. All of that goes to the gateway in one management API call, guarded by the config's ETag, so a running gateway picks it up without a restart.
+4. Writes profile `claude-<account>` into your config, so `cc-claude-<account>` runs Claude Code with the pin key. Your config's comments are kept. If that profile already exists for the account, only its `key_sha256` is set.
+
+Running `ay login` again reuses the key and changes nothing when everything is in place. The unpinned first key (`access.api-keys[0]`) is never touched and keeps reaching every account, as the bare `cc-claude` profile expects.
+
+Every Claude account gets a pin, the first one too. Otherwise the first account's profile would start reaching the second account as soon as it is added. The one exception: if the account is the only Claude account on its gateway and the gateway has no management key or no ay-bulkhead, `ay login` skips the pin, says so, and writes the profile on the gateway key. From the second account on, both are required.
+
+If ay-bulkhead does not come up with the new config (an ay-bulkhead release that predates pins-only configs), `ay login` puts the gateway config back the way it was and tells you to upgrade ay-bulkhead.
+
+`ay logout <account>` undoes steps 2 to 4: it removes the key, then the pin, then the profile and the aliases. When no pin and no scope is left, it takes `account-scope` out of `plugins.require` and disables it, so the gateway does not refuse to start. It leaves the credential and the `accounts.<account>` entry; delete the credential file to sign the account out of the gateway. A `claude-<account>` profile with keys of your own (a label, for example) is kept, without its `key_sha256`.
+
+For a gateway with no local `config:` file (a remote gateway on `key_env`), the profile also gets `key_env: AY_KEY_<ACCOUNT>`: export the gateway's `access.api-keys` entry whose SHA-256 starts with the prefix `ay login` prints.
+
+### Management key file
+
+`ay login`, `ay logout` and `ay doctor` talk to the gateway's management API (`/v8/management/config` and `/v0/management/plugins`) with its management key. The gateway stores only a bcrypt hash of that key, so `ay` reads the plain key from a file:
+
+| | |
+|---|---|
+| where | `management_key_file:` on the gateway in your config, for example `~/.config/ay/main.management-key` (one file per gateway) |
+| mode | `0600`. `ay` refuses the file if group or others have any permission bit |
+| content | the plain management key on the first line, a trailing newline allowed. Anything after the first line is ignored |
+| override | `AY_GATEWAY_MANAGEMENT_KEY` in the environment wins over the file, for every gateway |
+
+The same key goes into the gateway config as `management.secret-key` (the gateway replaces it with its hash at start). The ay-shipyard installer generates it and writes both.
 
 ## Commands
 
@@ -135,9 +169,10 @@ The client key is read from the gateway's own config (the first entry of `access
 | `ay list` | profiles with label, main model, window, gateway, account |
 | `ay shell-init [zsh\|bash]` | one shell function per profile, for `eval "$(ay shell-init zsh)"` |
 | `ay env <profile> [claude args...]` | the environment and argv `run` would use, secrets redacted |
-| `ay login <account>` | gateway login for the account, then apply its aliases |
+| `ay login <account>` | gateway login, aliases, pin key and `claude-<account>` profile for the account |
+| `ay logout <account>` | remove the account's pin key, pin, profile and aliases (the credential stays) |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
-| `ay doctor` | check config, `claude`, gateways and credentials |
+| `ay doctor` | check config, `claude`, gateways, credentials and pins |
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
 
@@ -172,12 +207,14 @@ What `ay` puts on the machine:
 | Where | What | Written by |
 |---|---|---|
 | `~/.local/bin/ay` (or `$GOBIN/ay`) | the binary | you, at install |
-| `~/.config/ay/config.yaml` | the config | you; `ay` only reads it |
+| `~/.config/ay/config.yaml` | the config | you; `ay login` and `ay logout` add and remove `claude-<account>` profiles |
+| `~/.config/ay/<gateway>.management-key` | the gateway management key | the installer, or you; `ay` only reads it |
+| gateway config, through its management API | one client key and one `account-scope` pin per account, `account-scope` enabled and required | `ay login`; `ay logout` removes them |
 | `~/.zshrc` / `~/.bashrc` | the `PATH` and `eval "$(ay shell-init ...)"` lines | you, at install; `ay` never edits rc files |
 | each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |
 | `.ay-*.tmp` next to a credential | temporary copy, renamed over the credential or deleted within the same run | `ay fix-aliases`; only a crash can leave one |
 
-`ay` creates no other files, caches or background jobs, and does no telemetry. The only network call it makes itself is the `GET /v1/models` that `ay doctor` sends to each configured gateway URL.
+`ay` creates no other files, caches or background jobs, and does no telemetry. Its only network calls go to the configured gateway URLs: the `GET /v1/models` that `ay doctor` sends, and the management API calls of `ay login`, `ay logout` and `ay doctor`.
 
 To remove it:
 
@@ -187,6 +224,8 @@ rm -r ~/.config/ay
 ```
 
 Delete the `ay shell-init` line from your rc file (and the `PATH` line if nothing else needs it), then open a new terminal.
+
+Run `ay logout <account>` for each account first, while `ay` is still installed: it removes the pin keys and pins from the gateway and turns `account-scope` off when nothing is left.
 
 Credentials: the files themselves belong to the gateway, and deleting them logs the account out, so leave them unless that is what you want. To take out only what `ay` added, for each credential it touched:
 
@@ -201,7 +240,7 @@ Adjust the directory and file prefix to your `auth_dirs` (`copilot-*.json` for C
 
 ## Permissions and sudo
 
-None. Install, update, run and uninstall all work as your own user, in your home directory, with no `sudo`. `ay` reads and writes only the paths named in your config, and its only network call is to the configured gateway URLs. Credential files are rewritten with mode 0600.
+None. Install, update, run and uninstall all work as your own user, in your home directory, with no `sudo`. `ay` reads and writes only the paths named in your config, and its only network calls go to the configured gateway URLs. Credential files are rewritten with mode 0600.
 
 ## Troubleshooting
 
@@ -219,6 +258,13 @@ None. Install, update, run and uninstall all work as your own user, in your home
 | `work: no credential found` from `ay fix-aliases`, or `FAIL account work` | No `claude-*.json` with that `email` in the gateway's `auth_dirs`. Check `email:` and `auth_dirs:`, then `ay login work`. |
 | `ay: gateway login: fork/exec ...: no such file or directory` | The gateway's `binary:` path is wrong. |
 | `ay: the new claude credential belongs to an account at @domain ...` | The browser was signed in to a different account. Move that `claude-*.json` out of the auth dir, sign in to the right one, rerun `ay login`. |
+| `ay: gateway main: no management key (set management_key_file ...)` | A second Claude account needs a pin, and the gateway has no management key `ay` can read. Write it to a 0600 file and set `management_key_file:` (see [Management key file](#management-key-file)). |
+| `management key file ... is mode 0644, want 0600` | `chmod 600` the file. |
+| `management API refused the key (401 Unauthorized)` | The key in the file is not the gateway's `management.secret-key`. Five wrong tries ban the address for 30 minutes. |
+| `ay-bulkhead (plugin account-scope) is not installed on this gateway` | A second Claude account needs ay-bulkhead. Install it (ay-shipyard `--components bulkhead`), then rerun `ay login`. |
+| `account-scope did not become active with the pin, the change was rolled back` | Usually an ay-bulkhead release that predates pins-only configs. Upgrade it, restart the gateway, rerun `ay login`. `grep account-scope` in the gateway log has the reason. |
+| `profile claude-work exists and is not for account work` | You have a profile by that name for something else. Rename it, then rerun `ay login`. |
+| `profile claude-work: no client key with key_sha256 ...` | The pin key is gone from the gateway config. Rerun `ay login work`. |
 | `go install ...@latest` fails with `could not read Username` | The repo is private. Set `GOPRIVATE=github.com/tanguc/ay` with Git access to it, or use a release or a checkout. |
 
 ## Build and test
@@ -228,6 +274,6 @@ go vet ./...
 go test -race ./...
 ```
 
-The tests run against temp directories and a loopback `httptest` server, with the exec step stubbed: no real `claude`, no real gateway, no network beyond loopback, and they never read your `~/.config`. They take about 20 seconds.
+The tests run against temp directories and loopback `httptest` servers (one fakes the gateway's management API), with the exec step stubbed: no real `claude`, no real gateway, no network beyond loopback, and they never read your `~/.config`. They take about 20 seconds.
 
-Layout: `cmd/ay` (commands), `internal/config`, `internal/launch`, `internal/accounts`, `internal/gateway`, `testdata/` (an example config using every key). [DESIGN.md](DESIGN.md) is the contract.
+Layout: `cmd/ay` (commands), `internal/config`, `internal/launch`, `internal/accounts`, `internal/gateway`, `internal/pins`, `internal/testmgmt` (the fake management API), `testdata/` (an example config using every key). [DESIGN.md](DESIGN.md) is the contract.

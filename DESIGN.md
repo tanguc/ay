@@ -12,16 +12,17 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 | `ay list` | profiles with label, main model, window, gateway, account |
 | `ay shell-init [zsh\|bash]` | prints one shell function per profile, `<prefix><name>() { ay run <name> "$@"; }` |
 | `ay env <profile>` | prints the environment and argv `run` would use, secrets redacted; for debugging and tests |
-| `ay login <account>` | runs the gateway's login flow for that account, checks the new credential belongs to it, then applies its aliases |
+| `ay login <account>` | runs the gateway's login flow for that account, checks the new credential belongs to it, applies its aliases, then for a claude account sets up its pin key, pin and `claude-<account>` profile |
+| `ay logout <account>` | removes the account's pin key, pin, `claude-<account>` profile and aliases; the credential and the account entry stay |
 | `ay fix-aliases [account...]` | rewrites model aliases, priority and weight on the accounts' credentials (all accounts when none given) |
-| `ay doctor` | config valid, `claude` found, each gateway answers `/v1/models` with its key, each account has a live credential |
+| `ay doctor` | config valid, `claude` found, each gateway answers `/v1/models` with its key, each account has a live credential, pins and pinned profiles agree |
 | `ay version` | version and commit |
 
 Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 ## Config
 
-`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are an error. `~` is expanded in every path.
+`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are an error. `~` is expanded in every path. `ay` never creates the file. `ay login` and `ay logout` are the only commands that write it, and only `profiles.claude-<account>`: through the YAML node tree so comments stay, checked to load before the write, replaced atomically (a symlinked config stays a symlink), and refused if the file changed meanwhile.
 
 ```yaml
 version: 1
@@ -40,6 +41,7 @@ gateways:
     # key_env: AY_MAIN_KEY                     # alternative to config: key from an env var
     binary: ~/.local/bin/ay-gateway            # used by login
     auth_dirs: [~/.config/ay-gateway/auth]     # where its credential files live
+    management_key_file: ~/.config/ay/main.management-key  # plain key, first line, mode 0600; login/logout/doctor
   client:
     url: http://127.0.0.1:8320
     config: ~/.config/ay-gateway-client/config.yaml
@@ -79,6 +81,8 @@ profiles:
     account: work
     account_models: true     # models become {tier}-<account> (or -<pool> with pool: x)
     label: Work
+    key_sha256: 0123...cdef  # 64 hex: use the gateway client key with this sha256 (the account's pin key)
+    # key_env: AY_KEY_WORK   # read the key from this env var instead (remote gateway); must match key_sha256
   glm:
     model: zai/glm-5.2       # single model on every slot
     max_window: 950000       # highest window the model takes
@@ -116,7 +120,7 @@ Ported from the zsh wrappers, each covered by a test.
 2. **Window.** `window` is the default; `window_env` names an env var that overrides it. The value must be digits; above `max_window` it is clamped with a warning; below `window_min` or above `max_window` with `window_min` set it is an error. Sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (`autocompact_pct`, default 80). No window configured: neither is set.
 3. **[1m].** When the window is above 180000, every model id that lacks `[1m]` gets it (Claude Code caps unknown models near 180K otherwise). At or below, ids are left as written.
 4. **Picker labels.** `label`/`description` fill every slot's `ANTHROPIC_DEFAULT_<TIER>_MODEL_NAME` and `_DESCRIPTION`; `names.<tier>` overrides per slot. `account_models` profiles default to `Opus 5.5 (<label>)` style names built from `claude_models`.
-5. **Gateway and key.** URL = profile `gateway_url`, else its gateway's `url`. The key is read at every run (rotation needs nothing). An empty key is an error before exec, never a later 401.
+5. **Gateway and key.** URL = profile `gateway_url`, else its gateway's `url`. The key is the profile's `key_env` (checked against `key_sha256` when both are set), else the gateway client key whose SHA-256 is `key_sha256`, else the gateway's `key_env`, else its first client key (`access.api-keys[0]`, legacy `api-keys[0]`). It is read at every run (rotation needs nothing). An empty or missing key is an error before exec, never a later 401.
 6. **Isolation.** A profile on a non-isolated gateway ignores inherited `AY_GATEWAY_URL`/`AY_GATEWAY_CONFIG` that point at an isolated gateway, with a warning.
 7. **Scrubbing.** The child env drops `ANTHROPIC_API_KEY`, `AY_ACCOUNT`, inherited `X-Api-Key` lines in `ANTHROPIC_CUSTOM_HEADERS` (other header lines stay), `ANTHROPIC_SMALL_FAST_MODEL` unless the profile sets `small_fast`, and `CLAUDE_CODE_OAUTH_TOKEN`/`AY_LOGIN_UNTIL` unless this run sets them, and every inherited `ANTHROPIC_DEFAULT_<SLOT>_MODEL` (with `_NAME`, `_DESCRIPTION`) for a slot the profile does not set, such as a Fable slot exported by another wrapper. The account always comes from the profile, never the environment.
 8. **Account login token.** When the profile names an account with `login_token: true` and `AY_ACCOUNT_LOGIN` is not `0`: find the credential, read `access_token` and `expired` (RFC 3339). Valid and in the future: set `CLAUDE_CODE_OAUTH_TOKEN`, `AY_LOGIN_UNTIL` (epoch), put the gateway key in `ANTHROPIC_CUSTOM_HEADERS` as `X-Api-Key: <key>`, and unset `ANTHROPIC_AUTH_TOKEN`; print `<account> account login, claude.ai features until HH:MM` to stderr. Missing or expired: warn and fall back. Fallback and no-account: `ANTHROPIC_AUTH_TOKEN=<key>`.
@@ -127,7 +131,21 @@ Ported from the zsh wrappers, each covered by a test.
 - **Finding a claude credential:** newest by mtime among `claude-*.json` in the gateway's `auth_dirs` whose `.email` matches case-insensitively. Copilot: newest `copilot-*.json` with matching `.github_host` (default `github.com`). Codex/antigravity: newest `<provider>-*.json`.
 - **Alias rewrite (claude):** remove `priority`, `weight`, `model-aliases`; set `priority` when non-zero, `weight` when > 0; `model_aliases` = for each of opus/sonnet/haiku `{name: <id>, alias: <id>-<account>, fork}`, then `extra_aliases` (tier resolved to its id, fork default false), then `<id>-<pool>` for each pool (fork false). Copilot: `priority`, and `model_aliases` = `aliases` as written. Output key is snake case `model_aliases`.
 - **Safe rewrite:** stamp = mtime + SHA-256 of `refresh_token`. Write the new JSON to a temp file in the same directory, mode 0600; rename over the original only if the stamp is unchanged, else retry once from the new file, else give up with an error naming the file. Other keys are preserved byte-for-byte in meaning (unknown fields kept).
-- **Login:** marker time = now; run `<binary> -config <gateway config> <flag> -no-browser` (`-claude-login`, `-codex-login`, `-antigravity-login`, `-copilot-login -copilot-host <host>`), stdin/stdout/stderr attached. Then the account's credential must be newer than the marker. A fresh claude credential for another email: error naming its domain only (and the account tag if configured), telling the user to move that file out and retry. Success: apply aliases. An isolated gateway whose watcher drops rewritten files is out of scope for v0.1: print a hint to restart it.
+- **Login:** marker time = now; run `<binary> -config <gateway config> <flag> -no-browser` (`-claude-login`, `-codex-login`, `-antigravity-login`, `-copilot-login -copilot-host <host>`), stdin/stdout/stderr attached. Then the account's credential must be newer than the marker. A fresh claude credential for another email: error naming its domain only (and the account tag if configured), telling the user to move that file out and retry. Success: apply aliases, then the pin (see Pins). An isolated gateway whose watcher drops rewritten files is out of scope for v0.1: print a hint to restart it.
+
+## Pins
+
+Every claude account gets its own client key and an ay-bulkhead pin, so its profile can only reach that account whatever model id Claude Code sends. ay changes the gateway only through its management API, authenticated with the plain management key: `$AY_GATEWAY_MANAGEMENT_KEY`, else the first line of the gateway's `management_key_file` (refused unless the mode allows the owner only). The gateway keeps only a bcrypt hash, so the key cannot be read back from its config.
+
+- **Pin name:** the account name lower-cased, dots as dashes; it must fit account-scope's name rule and not be a scope name.
+- **Glob:** the credential's path relative to its auth dir, glob characters escaped, so the pin matches that one file.
+- **Key:** 24 random bytes, hex. Stored only in the gateway's `access.api-keys`; the profile holds its SHA-256.
+- **Login, after aliases:** read `access/api-keys` (its ETag) then `plugins` from `/v8/management/config/...`. Reuse the profile's key when the gateway still has it; if the pin already lists exactly that key and glob, and account-scope is enabled and required, change nothing. Otherwise check the pin against account-scope's rules (name clashes, a key hash listed twice), then one `PATCH /v8/management/config` with `If-Match`: the key appended to `access.api-keys` (keys of an older version of this pin removed, `api-keys[0]` never), `plugins.enabled: true`, `account-scope` added to `plugins.require`, and `plugins.configs.account-scope` merged with `enabled: true`, the pin, and `priority: 1` / `default_scope: personal` when missing. A 412 retries from the reads, three times at most.
+- **Activation:** when account-scope was not active before, poll `GET /v0/management/plugins` for 10 seconds until it is registered and effective. If it does not come up (an ay-bulkhead older than 0.2.0 refuses pins with no other scope), PUT the old `plugins` and `access/api-keys` back and fail with a hint to upgrade. A plugin that was already active keeps reporting active even when it refuses a reconfigure, which is why the rules are checked before the write.
+- **Profile:** `claude-<account>` with `account`, `models` `{opus}`/`{sonnet}`/`{haiku}` (main `{opus}`), `key_sha256`, and `key_env: AY_KEY_<ACCOUNT>` when the gateway has no local `config`. An existing profile for the account only gets `key_sha256` (and `key_env`); a profile by that name for another account stops the login.
+- **First account:** pinned like the others. When it is the only claude account on the gateway and the gateway has no management key or no account-scope library, the pin is skipped with a notice and the profile runs on the gateway key.
+- **Logout:** `PUT access/api-keys` without the pin's keys (first, so the key cannot outlive its pin unpinned), then, when no pin and no scope is left, `PUT plugins/require` without account-scope, then `PUT plugins/configs/account-scope` without the pin (and `enabled: false` when empty). Each write carries the ETag of the previous one. Then the profile goes (only if it holds nothing but the generated keys, else it loses `key_sha256`/`key_env`), then the aliases.
+- **Doctor:** each profile's key resolves; per gateway with a management key: account-scope installed and active when pins or pinned profiles exist, each pinned profile's hash is in a pin whose glob matches the account's credential, and every pin named after an account has a profile.
 
 ## Repo layout
 
@@ -136,7 +154,9 @@ cmd/ay/            main, subcommand dispatch
 internal/config/      load, validate, defaults, path expansion
 internal/launch/      env + argv building (pure), exec
 internal/accounts/    credential lookup, token, alias rewrite, login
-internal/gateway/     key reading, /v1/models probe
+internal/gateway/     key reading, /v1/models probe, management API client
+internal/pins/        account-scope pins: set up, remove, inspect
+internal/testmgmt/    fake management API for tests
 testdata/             sample config and credentials (fake values only)
 ```
 
