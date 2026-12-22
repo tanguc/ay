@@ -26,13 +26,17 @@ type Input struct {
 	Env     map[string]string // inherited environment
 	Now     time.Time
 	Home    string
+
+	// PickedFrom is the chooser profile that resolved to Profile
+	PickedFrom string
 }
 
 type Plan struct {
-	Profile string // after alias_of
-	Env     map[string]string
-	Argv    []string
-	Notices []string // stderr lines, in order
+	Profile    string // after alias_of
+	PickedFrom string // the chooser profile that named it, empty when none
+	Env        map[string]string
+	Argv       []string
+	Notices    []string // stderr lines, in order
 
 	// Pre runs before exec: the top-level commands, then the profile's.
 	// They get Env plus AY_GATEWAY_URL set to GatewayURL.
@@ -54,6 +58,7 @@ var owned = []string{
 	"AY_ACCOUNT",
 	"AY_LOGIN_UNTIL",
 	"AY_PROFILE",
+	"AY_PICKED_FROM",
 	"AY_LABEL",
 	// TODO(remove after one release): pre-rename names, scrubbed so stale
 	// values from old shells never reach the child
@@ -201,7 +206,10 @@ func Build(in Input) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &Plan{Profile: name}
+	if p.Pick != nil {
+		return nil, config.Usagef("profile %s only picks a profile at launch, it cannot be built", name)
+	}
+	plan := &Plan{Profile: name, PickedFrom: in.PickedFrom}
 	if aliasNotice != "" {
 		plan.Notices = append(plan.Notices, aliasNotice)
 	}
@@ -265,6 +273,9 @@ func Build(in Input) (*Plan, error) {
 
 	child["ANTHROPIC_BASE_URL"] = url
 	child["AY_PROFILE"] = name
+	if in.PickedFrom != "" {
+		child["AY_PICKED_FROM"] = in.PickedFrom
+	}
 	if p.Label != "" {
 		child["AY_LABEL"] = p.Label
 	}

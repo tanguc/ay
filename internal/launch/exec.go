@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -49,12 +50,13 @@ func Exec(plan *Plan) error {
 	return fmt.Errorf("exec %s: %w", path, err)
 }
 
-// PreError is a pre command that failed: ay exits with Code and does not
-// start claude.
+// PreError is a pre or pick command that failed: ay exits with Code and
+// does not start claude.
 type PreError struct {
 	Code int
 	Cmd  string
 	Err  error
+	Pick bool
 }
 
 func (e *PreError) Error() string {
@@ -62,10 +64,53 @@ func (e *PreError) Error() string {
 	if multi {
 		cmd += " ..."
 	}
-	return fmt.Sprintf("pre command failed (%v), claude not started: %s", e.Err, cmd)
+	kind := "pre"
+	if e.Pick {
+		kind = "pick"
+	}
+	return fmt.Sprintf("%s command failed (%v), claude not started: %s", kind, e.Err, cmd)
 }
 
 func (e *PreError) Unwrap() error { return e.Err }
+
+// runCommand runs c with the given environment and terminal. A failure is
+// a *PreError.
+func runCommand(c config.Command, env map[string]string, stdin io.Reader, stdout, stderr io.Writer, pick bool) error {
+	var cmd *exec.Cmd
+	if c.Argv == nil {
+		cmd = exec.Command("/bin/sh", "-c", c.Shell)
+	} else {
+		path := c.Argv[0]
+		if !strings.Contains(path, "/") {
+			var err error
+			if path, err = LookPath(path, env); err != nil {
+				return &PreError{Code: 127, Cmd: c.String(), Err: err, Pick: pick}
+			}
+		}
+		cmd = &exec.Cmd{Path: path, Args: c.Argv}
+	}
+	cmd.Env = EnvList(env)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	code := 1
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code = ee.ExitCode()
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			code = 128 + int(ws.Signal())
+			err = fmt.Errorf("killed by %v", ws.Signal())
+		} else {
+			err = fmt.Errorf("exit %d", code)
+		}
+	}
+	if code <= 0 {
+		code = 1
+	}
+	return &PreError{Code: code, Cmd: c.String(), Err: err, Pick: pick}
+}
 
 // RunPre runs the plan's pre commands in order, attached to the given
 // terminal, with the child environment plus AY_GATEWAY_URL. It stops at
@@ -79,42 +124,22 @@ func RunPre(plan *Plan, stdin io.Reader, stdout, stderr io.Writer) error {
 		env[k] = v
 	}
 	env["AY_GATEWAY_URL"] = plan.GatewayURL
-	list := EnvList(env)
 	for _, c := range plan.Pre {
-		var cmd *exec.Cmd
-		if c.Argv == nil {
-			cmd = exec.Command("/bin/sh", "-c", c.Shell)
-		} else {
-			path := c.Argv[0]
-			if !strings.Contains(path, "/") {
-				var err error
-				if path, err = LookPath(path, env); err != nil {
-					return &PreError{Code: 127, Cmd: c.String(), Err: err}
-				}
-			}
-			cmd = &exec.Cmd{Path: path, Args: c.Argv}
-		}
-		cmd.Env = list
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-		if err := cmd.Run(); err != nil {
-			code := 1
-			var ee *exec.ExitError
-			if errors.As(err, &ee) {
-				code = ee.ExitCode()
-				if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-					code = 128 + int(ws.Signal())
-					err = fmt.Errorf("killed by %v", ws.Signal())
-				} else {
-					err = fmt.Errorf("exit %d", code)
-				}
-			}
-			if code <= 0 {
-				code = 1
-			}
-			return &PreError{Code: code, Cmd: c.String(), Err: err}
+		if err := runCommand(c, env, stdin, stdout, stderr, false); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// RunPick runs a pick command with the terminal on stdin and stderr and
+// returns its stdout, trimmed.
+func RunPick(c config.Command, env map[string]string, stdin io.Reader, stderr io.Writer) (string, error) {
+	var out bytes.Buffer
+	if err := runCommand(c, env, stdin, &out, stderr, true); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.String()), nil
 }
 
 var secretVars = map[string]bool{
@@ -144,6 +169,9 @@ func redact(k, v string) string {
 // with secrets redacted.
 func Format(plan *Plan, inherited map[string]string) string {
 	var b strings.Builder
+	if plan.PickedFrom != "" {
+		fmt.Fprintf(&b, "# %s picked %s\n", plan.PickedFrom, plan.Profile)
+	}
 	keys := make([]string, 0, len(plan.Env))
 	for k := range plan.Env {
 		keys = append(keys, k)

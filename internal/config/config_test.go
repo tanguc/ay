@@ -306,3 +306,31 @@ func TestExpandArgsNoRecursion(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestPickProfileRules(t *testing.T) {
+	const head = "version: 1\ngateways:\n  main: {url: 'http://x', config: /x}\nprofiles:\n  a: {model: m}\n"
+	ok := []string{
+		"  p: {pick: 'echo a'}\n",
+		"  p: {pick: [sh, -c, 'echo a'], label: L, description: D}\n",
+	}
+	for _, y := range ok {
+		if _, err := Parse([]byte(head+y), "/h"); err != nil {
+			t.Errorf("%q: %v", y, err)
+		}
+	}
+	bad := map[string]string{
+		"  p: {pick: 'echo a', model: m}\n":      "pick only chooses",
+		"  p: {pick: 'echo a', env: {X: y}}\n":   "pick only chooses",
+		"  p: {pick: 'echo a', pre: ['true']}\n": "pick only chooses",
+		"  p: {pick: 'echo a', window: 100}\n":   "pick only chooses",
+		"  p: {pick: '  '}\n":                    "pick: empty command",
+		"  p: {pick: []}\n":                      "pick: empty argv",
+		"  p: {pick: 'echo a', alias_of: a}\n":   "alias_of cannot be combined",
+	}
+	for y, want := range bad {
+		_, err := Parse([]byte(head+y), "/h")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err %v, want %q", y, err, want)
+		}
+	}
+}

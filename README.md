@@ -189,6 +189,23 @@ A macro name must start with `-`. An argument that is exactly a macro name is re
 
 `ay env <profile> [args...]` prints all of it without starting anything: the variables `run` would change (env, `AY_*`), the argv with macros expanded, and the `pre` commands it would run.
 
+### Picking a profile at launch
+
+A profile with `pick` is a chooser. `ay local` runs the command first, with the terminal on stdin and stderr and stdout captured. What it prints, trimmed, must be the name of another profile, and ay runs that profile as if you had typed its name: its own env, `pre` and models, and your claude arguments.
+
+```yaml
+profiles:
+  local:
+    label: Local
+    pick: ~/bin/which-model-server    # a string runs with /bin/sh -c, a list runs as is
+  big: {model: ...}
+  small: {model: ...}
+```
+
+The command may ask questions or probe something, ay does not care how it decides. The picked profile sets `AY_PROFILE`, and `AY_PICKED_FROM` holds the chooser's name. The top-level `pre` runs once, after the pick, with the picked profile. A chooser takes `label` and `description` and nothing else, and the profile it names cannot have `pick` itself. A non-zero exit stops the launch with that code; empty or unknown output is a one-line error with exit 2.
+
+`ay list` marks the chooser "(picks at launch)". `ay env local` runs the pick too (it should only choose, not change anything), then prints the picked profile's environment under a `# local picked big` line.
+
 ### Fable
 
 `claude_models.fable` adds a fourth slot, `ANTHROPIC_DEFAULT_FABLE_MODEL` (with `_NAME` and `_DESCRIPTION`). It is optional: without it the slot stays unset and claude accounts get no fable aliases. With it, `{fable}` works in model ids, `account_models` profiles and `ay login` profiles get the slot, `ay fix-aliases` writes `<fable id>-<account>`, and `extra_aliases` and `names` take `fable` as a tier. `model:` fills every slot, fable included.

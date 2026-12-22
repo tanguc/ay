@@ -122,12 +122,19 @@ func (c Command) String() string {
 
 func validatePre(cmds []Command) error {
 	for i, c := range cmds {
-		if c.Argv == nil && strings.TrimSpace(c.Shell) == "" {
-			return fmt.Errorf("pre[%d]: empty command", i)
+		if err := validateCommand(fmt.Sprintf("pre[%d]", i), c); err != nil {
+			return err
 		}
-		if c.Argv != nil && (len(c.Argv) == 0 || c.Argv[0] == "") {
-			return fmt.Errorf("pre[%d]: empty argv", i)
-		}
+	}
+	return nil
+}
+
+func validateCommand(what string, c Command) error {
+	if c.Argv == nil && strings.TrimSpace(c.Shell) == "" {
+		return fmt.Errorf("%s: empty command", what)
+	}
+	if c.Argv != nil && (len(c.Argv) == 0 || c.Argv[0] == "") {
+		return fmt.Errorf("%s: empty argv", what)
 	}
 	return nil
 }

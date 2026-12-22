@@ -100,3 +100,6 @@ profiles:
     banner: "Free router: variable upstream"
   old-name:
     alias_of: glm
+  local:
+    label: Local
+    pick: ~/bin/which-model-server   # prints "glm" or "free"; ay runs that profile. only label and description go with it

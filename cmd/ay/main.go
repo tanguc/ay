@@ -184,8 +184,46 @@ func (a *app) start(plan *launch.Plan) error {
 	return a.exec(plan)
 }
 
+// build plans a profile. A profile with pick: runs its command first and
+// plans the profile it prints, as if that name had been typed.
 func (a *app) build(c *config.Config, profile string, args []string) (*launch.Plan, error) {
-	return launch.Build(launch.Input{Config: c, Profile: profile, Args: args, Env: a.env, Now: a.now(), Home: a.home})
+	in := launch.Input{Config: c, Profile: profile, Args: args, Env: a.env, Now: a.now(), Home: a.home}
+	name, p, notice, err := launch.Profile(c, profile)
+	if err != nil {
+		return nil, err
+	}
+	if p.Pick != nil {
+		if notice != "" {
+			fmt.Fprintln(a.stderr, notice)
+		}
+		picked, err := a.pick(c, name, p)
+		if err != nil {
+			return nil, err
+		}
+		in.Profile, in.PickedFrom = picked, name
+	}
+	return launch.Build(in)
+}
+
+func (a *app) pick(c *config.Config, name string, p *config.Profile) (string, error) {
+	out, err := launch.RunPick(*p.Pick, a.env, a.stdin, a.stderr)
+	if err != nil {
+		return "", err
+	}
+	if out == "" {
+		return "", config.Usagef("profile %s: pick printed nothing", name)
+	}
+	target := c.Profiles[out]
+	if target == nil {
+		if len(out) > 40 {
+			out = out[:40] + "..."
+		}
+		return "", config.Usagef("profile %s: pick printed %q, which is not a profile (profiles: %s)", name, out, profileList(c))
+	}
+	if _, tp, _, _ := launch.Profile(c, out); tp != nil && tp.Pick != nil {
+		return "", config.Usagef("profile %s: pick printed %q, which picks too; a pick must name a profile that runs", name, out)
+	}
+	return out, nil
 }
 
 // runNamed is ay <name> [claude args...]: a profile, or claude-<name>.
@@ -296,6 +334,14 @@ func (a *app) writeList(c *config.Config) error {
 		}
 		if p.AliasOf != "" {
 			fmt.Fprintf(w, "%s\t-> %s\t\t\t\t\n", shown, p.AliasOf)
+			continue
+		}
+		if p.Pick != nil {
+			label := p.Label
+			if label == "" {
+				label = "-"
+			}
+			fmt.Fprintf(w, "%s\t%s\t(picks at launch)\t-\t-\t-\n", shown, label)
 			continue
 		}
 		m, err := c.ResolveModels(p)

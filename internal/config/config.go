@@ -173,6 +173,10 @@ type Profile struct {
 
 	Env Env       `yaml:"env"`
 	Pre []Command `yaml:"pre"`
+
+	// Pick turns the profile into a chooser: ay runs it and launches the
+	// profile it prints instead
+	Pick *Command `yaml:"pick"`
 }
 
 // UsageError marks bad usage or invalid config (exit code 2).
@@ -359,6 +363,9 @@ func (c *Config) expand(home string) {
 			continue
 		}
 		expandPre(p.Pre, home)
+		if p.Pick != nil {
+			expandPre([]Command{*p.Pick}, home)
+		}
 		p.MCPConfig = ExpandHome(p.MCPConfig, home)
 		for i := range p.PluginDirs {
 			p.PluginDirs[i] = ExpandHome(p.PluginDirs[i], home)
@@ -542,6 +549,15 @@ func (c *Config) validateProfile(name string, p *Profile) error {
 			return fmt.Errorf("alias_of: %q is itself an alias", p.AliasOf)
 		}
 		return nil
+	}
+
+	if p.Pick != nil {
+		rest := *p
+		rest.Pick, rest.Label, rest.Description = nil, "", ""
+		if !reflect.DeepEqual(rest, Profile{}) {
+			return errors.New("pick only chooses another profile, it takes no key besides label and description")
+		}
+		return validateCommand("pick", *p.Pick)
 	}
 
 	if p.Account != "" {

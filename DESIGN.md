@@ -14,7 +14,7 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 | `ay default [name]` | prints `default`; with a name (profile, else `claude-<name>`) writes it |
 | `ay list` | profiles (plain names, the default marked) with label, main model, window, gateway, account |
 | `ay shell-init [zsh\|bash]` | optional: prints one shell function per profile, `<prefix><name>() { ay run <name> "$@"; }` |
-| `ay env <profile> [claude args...]` | prints what `run` would change in the environment (env:, `AY_*` included), the argv with macros expanded and the pre commands, secrets redacted; runs nothing |
+| `ay env <profile> [claude args...]` | prints what `run` would change in the environment (env:, `AY_*` included), the argv with macros expanded and the pre commands, secrets redacted; runs nothing, except the `pick` of a chooser profile |
 | `ay login [account] [--provider p] [--name n] [--gateway g] [--yes] [--no-browser]` | runs the gateway's login flow; for an account not in the config, asks the provider, names the account from the credential's email and writes it to the config; checks a declared account's credential belongs to it; applies its aliases, then for a claude account sets up its pin key, pin and `claude-<account>` profile |
 | `ay logout <account>` | removes the account's pin key, pin, `claude-<account>` profile and aliases; the credential and the account entry stay |
 | `ay fix-aliases [account...]` | rewrites model aliases, priority and weight on the accounts' credentials (all accounts when none given) |
@@ -127,6 +127,9 @@ profiles:
     disallowed_tools: [WebSearch]
     require_files: [~/path/plugin/hooks/hooks.json]   # refuse to start when missing
     banner: "Free router: variable upstream"           # printed to stderr before exec
+  local:
+    label: Local
+    pick: ~/bin/which-model-server   # prints a profile name; ay runs that one. only label and description go with it
   old-name:
     alias_of: glm            # old profile name: prints "old-name is now glm", then runs glm
 ```
@@ -145,6 +148,7 @@ Ported from the zsh wrappers, each covered by a test.
 8. **Account login token.** When the profile names an account with `login_token: true` and `AY_ACCOUNT_LOGIN` is not `0`: find the credential, read `access_token` and `expired` (RFC 3339). Valid and in the future: set `CLAUDE_CODE_OAUTH_TOKEN`, `AY_LOGIN_UNTIL` (epoch), put the gateway key in `ANTHROPIC_CUSTOM_HEADERS` as `X-Api-Key: <key>`, and unset `ANTHROPIC_AUTH_TOKEN`; print `<account> account login, claude.ai features until HH:MM` to stderr. Missing or expired: warn and fall back. Fallback and no-account: `ANTHROPIC_AUTH_TOKEN=<key>`.
 9. **Args.** `[--dangerously-skip-permissions] [--plugin-dir d]... [--mcp-config f] [--disallowedTools=t1,t2] [--append-system-prompt p] [claude_args...] [user args...]`. A user arg equal to an `arg_macros` name (which must start with `-`) is replaced by its expansion; no re-expansion, no partial match, nothing after a bare `--`, `claude_args` untouched.
 10. **Pre.** After the notices and before exec, the top-level `pre` then the profile's run in order with ay's stdin, stdout and stderr, the child env plus `AY_GATEWAY_URL` (the URL `ANTHROPIC_BASE_URL` gets). `AY_GATEWAY_URL` is not added to claude's env. The first non-zero exit stops the launch with one line on stderr and that exit code (127 when an argv command is not on `PATH`, 128+n for a signal). `ay env` lists them without running them.
+11. **Pick.** A profile with `pick` (a string for `/bin/sh -c`, or an argv list, run like `pre`) is a chooser and may only carry `label` and `description`. `run`, `ay <name>`, plain `ay` and `env` first run the command with ay's stdin and stderr, its stdout captured, and the inherited env. The trimmed stdout must be the exact name of a profile (`alias_of` is followed) that has no `pick` itself: then ay builds that profile with the user's args as if its name had been typed, sets `AY_PICKED_FROM` to the chooser's name (an inherited one is scrubbed otherwise) and `AY_PROFILE` to the picked profile, and runs the top-level and profile `pre` once, after the pick. A non-zero exit of the command stops the launch with that code (127, 128+n as for `pre`); empty or unknown output, or a pick that names a chooser, is a usage error (exit 2). `ay env` prints `# <chooser> picked <profile>` first; `ay list` shows `(picks at launch)` in place of the model.
 
 ## Accounts
 
