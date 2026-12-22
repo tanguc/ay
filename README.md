@@ -15,7 +15,7 @@
 - macOS. Verified on macOS 26.7 (Apple silicon). Intel Macs and older macOS releases are not tested; the binary is pure Go (no cgo), so they should build, but that is unconfirmed.
 - Go 1.26 or newer to build (the `go` line in `go.mod`; tested with 1.27.4). `brew install go` works. The first build downloads `gopkg.in/yaml.v3`, so it needs network once.
 - `claude` (Claude Code) on `PATH` at runtime. `ay` finds it with the `PATH` it was started with, and `ay doctor` reports where.
-- A running ay-gateway, with its config file holding at least one entry in `api-keys`. `ay login` also needs the gateway binary. `ay` does not install, start or restart gateways.
+- A running ay-gateway, with its config file holding at least one client key (`access.api-keys`, or the top-level `api-keys` list of an older config). `ay login` also needs the gateway binary. `ay` does not install, start or restart gateways.
 
 ## Install on macOS
 
@@ -125,7 +125,7 @@ profiles:
 
 `skip_permissions` defaults to on, so every `ay run` passes `--dangerously-skip-permissions` to `claude`. Set `skip_permissions: false` at the top level (or on one profile) to stop that.
 
-The client key is read from the gateway's own config (`api-keys[0]`) at every run, or from the env var named by `key_env`. `ay` never stores it.
+The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. `ay` never stores it.
 
 ## Commands
 
@@ -213,7 +213,7 @@ None. Install, update, run and uninstall all work as your own user, in your home
 | `ay: unknown profile "x"` (exit 2) | Not in `profiles`. `ay list` shows the names, with the shell prefix. |
 | `ay: claude not found on PATH` (exit 1) | Claude Code is not installed, or its directory is missing from the `PATH` of this shell. `ay doctor` shows what `ay` sees. |
 | `ay: gateway main: read gateway config: open ...` (exit 1) | The gateway's `config:` path in your config does not exist. |
-| `ay: gateway main: empty client key (... api-keys[0])` (exit 1) | The gateway config has no `api-keys` entry. Add one, or use `key_env`. |
+| `ay: gateway main: empty client key (... access.api-keys)` (exit 1) | The gateway config has no client key under `access.api-keys`. Add one, or use `key_env`. |
 | `FAIL gateway main ...: connection refused` in `ay doctor` | The gateway is not running at that `url`. Start it; `ay` does not. |
 | `warning: work account login unavailable (no credential), using the gateway key` | No credential for that account yet. Run `ay login work`. The run continues on the gateway key without claude.ai features. |
 | `work: no credential found` from `ay fix-aliases`, or `FAIL account work` | No `claude-*.json` with that `email` in the gateway's `auth_dirs`. Check `email:` and `auth_dirs:`, then `ay login work`. |

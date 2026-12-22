@@ -36,7 +36,7 @@ claude_models:               # versions used by account profiles and alias rewri
 gateways:
   main:                      # the default gateway is the one named "main"
     url: http://127.0.0.1:8317
-    config: ~/.config/ay-gateway/config.yaml   # client key = api-keys[0], read at every run
+    config: ~/.config/ay-gateway/config.yaml   # client key = access.api-keys[0] (legacy: api-keys[0]), read at every run
     # key_env: AY_MAIN_KEY                     # alternative to config: key from an env var
     binary: ~/.local/bin/ay-gateway            # used by login
     auth_dirs: [~/.config/ay-gateway/auth]     # where its credential files live

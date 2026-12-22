@@ -50,3 +50,30 @@ func TestProbe(t *testing.T) {
 		t.Error("bad key accepted")
 	}
 }
+
+func TestReadKeyV8Access(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	body := `config-version: 8
+access:
+  api-keys:
+    - "sk-v8"
+api-keys:
+  openai-compatibility:
+    - name: up
+      keys: [{api-key: up-key}]
+`
+	os.WriteFile(p, []byte(body), 0o600)
+	key, err := ReadKey(p, "", nil)
+	if err != nil || key != "sk-v8" {
+		t.Fatalf("key %q err %v", key, err)
+	}
+}
+
+func TestReadKeyV8UpstreamMapOnly(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(p, []byte("config-version: 8\napi-keys:\n  openai-compatibility: []\n"), 0o600)
+	key, err := ReadKey(p, "", nil)
+	if err != nil || key != "" {
+		t.Fatalf("key %q err %v", key, err)
+	}
+}

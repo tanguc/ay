@@ -14,8 +14,8 @@ import (
 )
 
 // ReadKey returns the client key: env[keyEnv] when keyEnv is set, else
-// api-keys[0] from the gateway config file. Called on every run so key
-// rotation needs no ay change.
+// the first client key in the gateway config file. Called on every run so
+// key rotation needs no ay change.
 func ReadKey(configPath, keyEnv string, env map[string]string) (string, error) {
 	if keyEnv != "" {
 		return strings.TrimSpace(env[keyEnv]), nil
@@ -24,16 +24,40 @@ func ReadKey(configPath, keyEnv string, env map[string]string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read gateway config: %w", err)
 	}
-	var gc struct {
-		APIKeys []string `yaml:"api-keys"`
-	}
-	if err := yaml.Unmarshal(data, &gc); err != nil {
+	keys, err := ClientKeys(data)
+	if err != nil {
 		return "", fmt.Errorf("parse gateway config %s: %w", configPath, err)
 	}
-	if len(gc.APIKeys) == 0 {
+	if len(keys) == 0 {
 		return "", nil
 	}
-	return strings.TrimSpace(gc.APIKeys[0]), nil
+	return strings.TrimSpace(keys[0]), nil
+}
+
+// ClientKeys lists the gateway's client keys: access.api-keys in a v8
+// config, else the legacy top-level api-keys list. In v8 the top-level
+// api-keys is a map of upstream keys, never client keys.
+func ClientKeys(data []byte) ([]string, error) {
+	var gc struct {
+		Access struct {
+			APIKeys []string `yaml:"api-keys"`
+		} `yaml:"access"`
+		APIKeys yaml.Node `yaml:"api-keys"`
+	}
+	if err := yaml.Unmarshal(data, &gc); err != nil {
+		return nil, err
+	}
+	if len(gc.Access.APIKeys) > 0 {
+		return gc.Access.APIKeys, nil
+	}
+	if gc.APIKeys.Kind != yaml.SequenceNode {
+		return nil, nil
+	}
+	var keys []string
+	if err := gc.APIKeys.Decode(&keys); err != nil {
+		return nil, err
+	}
+	return keys, nil
 }
 
 // Probe checks that url answers /v1/models with key.

@@ -253,7 +253,7 @@ func Build(in Input) (*Plan, error) {
 		return nil, fmt.Errorf("gateway %s: %w", gwName, err)
 	}
 	if key == "" {
-		src := cfgPath + " api-keys[0]"
+		src := cfgPath + " access.api-keys"
 		if gw.KeyEnv != "" {
 			src = "$" + gw.KeyEnv
 		}
