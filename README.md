@@ -19,12 +19,28 @@
 
 ## Install on macOS
 
-The repo is not published yet, so build from a checkout. From the repo root:
+The repo is private for now: both ways below need a GitHub account with access to it.
+
+From a release (`ay_<version>_darwin_<arch>.tar.gz`, arch `aarch64` or `amd64`, with a `checksums.txt`), using an authenticated `gh`:
+
+```sh
+mkdir -p ~/.local/bin && cd "$(mktemp -d)"
+arch=$(uname -m); [ "$arch" = arm64 ] && arch=aarch64; [ "$arch" = x86_64 ] && arch=amd64
+gh release download -R tanguc/ay -p "ay_*_darwin_${arch}.tar.gz" -p checksums.txt
+shasum -a 256 -c checksums.txt --ignore-missing
+tar -xzf ay_*_darwin_${arch}.tar.gz && mv ay ~/.local/bin/ay
+```
+
+The binaries are ad-hoc signed, not notarized. `gh` downloads carry no quarantine flag, so macOS does not ask; if you downloaded the archive with a browser and macOS blocks `ay`, allow it in System Settings > Privacy & Security > Open Anyway.
+
+Or build from a checkout. From the repo root:
 
 ```sh
 mkdir -p ~/.local/bin
 go build -o ~/.local/bin/ay ./cmd/ay
 ```
+
+The ay-shipyard installer does either for you (`--components ay`).
 
 Add `~/.local/bin` to `PATH` if it is not there already (macOS does not put it there by default). For zsh:
 
@@ -46,11 +62,7 @@ Alternative with `go install`, which puts the binary in `$GOBIN` (default `~/go/
 GOBIN=~/.local/bin go install ./cmd/ay
 ```
 
-Once the repo is published, this will also work (it fails today with a GitHub authentication error):
-
-```sh
-go install github.com/tanguc/ay/cmd/ay@latest
-```
+`go install github.com/tanguc/ay/cmd/ay@latest` works only with Git access to the private repo (`GOPRIVATE=github.com/tanguc/ay`).
 
 Then write the config (see [Configure](#configure)) and check the setup:
 
@@ -137,7 +149,7 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 ## Update
 
-Bring the checkout up to date (`git pull` once a remote exists), then rebuild with the same command as the install. The binary is replaced in place; the config and credentials are not touched.
+Download the latest release the same way as the install, or `git pull` the checkout and rebuild with the same command. The binary is replaced in place; the config and credentials are not touched.
 
 ```sh
 go build -o ~/.local/bin/ay ./cmd/ay
@@ -207,7 +219,7 @@ None. Install, update, run and uninstall all work as your own user, in your home
 | `work: no credential found` from `ay fix-aliases`, or `FAIL account work` | No `claude-*.json` with that `email` in the gateway's `auth_dirs`. Check `email:` and `auth_dirs:`, then `ay login work`. |
 | `ay: gateway login: fork/exec ...: no such file or directory` | The gateway's `binary:` path is wrong. |
 | `ay: the new claude credential belongs to an account at @domain ...` | The browser was signed in to a different account. Move that `claude-*.json` out of the auth dir, sign in to the right one, rerun `ay login`. |
-| `go install ...@latest` fails with `could not read Username` | The repo is not published. Build from the checkout. |
+| `go install ...@latest` fails with `could not read Username` | The repo is private. Set `GOPRIVATE=github.com/tanguc/ay` with Git access to it, or use a release or a checkout. |
 
 ## Build and test
 
