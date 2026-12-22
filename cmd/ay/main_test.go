@@ -39,6 +39,9 @@ func newHarness(t *testing.T, src string) *harness {
 	path := filepath.Join(dir, "config.yaml")
 	os.WriteFile(path, []byte(strings.ReplaceAll(src, "DIR", dir)), 0o600)
 	os.WriteFile(filepath.Join(dir, "gw.yaml"), []byte("api-keys: [sk-test]\n"), 0o600)
+	// the binary ay links puts commands next to
+	os.MkdirAll(filepath.Join(dir, "bin"), 0o755)
+	os.WriteFile(filepath.Join(dir, "bin", "ay"), []byte("#!/bin/sh\n"), 0o755)
 	h := &harness{dir: dir}
 	h.app = &app{
 		env:    map[string]string{"AY_CONFIG": path, "PATH": "/nonexistent"},
@@ -46,6 +49,7 @@ func newHarness(t *testing.T, src string) *harness {
 		stdout: &h.out,
 		stderr: &h.errOut,
 		now:    time.Now,
+		exe:    filepath.Join(dir, "bin", "ay"),
 		exec: func(p *launch.Plan) error {
 			h.plan = p
 			return nil

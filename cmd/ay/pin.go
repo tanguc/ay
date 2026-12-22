@@ -228,6 +228,7 @@ func (a *app) logout(args []string) error {
 		}
 		if deleted {
 			fmt.Fprintf(a.stdout, "%s: profile %s removed\n", name, pname)
+			a.unlinkProfile(c, name, pname)
 			if c.Default == pname {
 				fmt.Fprintf(a.stdout, "%s: default profile cleared\n", name)
 			}

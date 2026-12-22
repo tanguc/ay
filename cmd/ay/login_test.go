@@ -351,7 +351,7 @@ func TestLoginSetsDefaultOnlyWhenUnset(t *testing.T) {
 	if d := p.config(t).Default; d != "claude-work" {
 		t.Errorf("default moved to %q", d)
 	}
-	if !strings.Contains(p.out.String(), "\nrun: ay home\n") || strings.Contains(p.out.String(), "default profile set") {
+	if !strings.Contains(p.out.String(), "\nrun: ay-home\n") || strings.Contains(p.out.String(), "default profile set") {
 		t.Errorf("second account:\n%s", p.out.String())
 	}
 
@@ -377,7 +377,7 @@ func TestLoginKeepsAnExistingDefault(t *testing.T) {
 	if d := p.config(t).Default; d != "glm" {
 		t.Errorf("default %q", d)
 	}
-	if !strings.Contains(p.out.String(), "\nrun: ay work\n") {
+	if !strings.Contains(p.out.String(), "\nrun: ay-work\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 }

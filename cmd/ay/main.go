@@ -20,6 +20,7 @@ import (
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/gateway"
 	"github.com/tanguc/ay/internal/launch"
+	"github.com/tanguc/ay/internal/links"
 	"github.com/tanguc/ay/internal/pins"
 )
 
@@ -37,10 +38,13 @@ const usage = `usage: ay [profile [claude args...]]
   run <profile> [claude args...]  same, the profile name must be exact
   default [profile]               show the default profile, or set it
   list                            list profiles
+  links [--dry-run] [--remove]    make an ay-<name> command per profile next to ay
   shell-init [zsh|bash]           print one shell function per profile
-  env <profile> [claude args...]  print the environment and argv run would use
+  env <profile> [claude args...]  print the environment and argv run would use;
+                                  acme also finds claude-acme
   login [account] [flags]         sign in, name the account, then set up its aliases and,
-                                  for claude, a pin key and a claude-<account> profile
+                                  for claude, a pin key, a claude-<account> profile
+                                  and its ay-<account> command
                                   flags: --provider p, --name n, --gateway g, --yes, --no-browser
   logout <account>                remove the account's pin, key, profile and aliases
   fix-aliases [account...]        rewrite model aliases on account credentials
@@ -59,11 +63,13 @@ type app struct {
 	exec   func(*launch.Plan) error
 
 	http    *http.Client // management API calls, nil = default
+	exe     string       // the running binary, for ay links
 	pinOpts pins.Options
 }
 
 func main() {
 	home, _ := os.UserHomeDir()
+	exe, _ := os.Executable()
 	a := &app{
 		env:    environ(),
 		home:   home,
@@ -73,8 +79,9 @@ func main() {
 		stderr: os.Stderr,
 		now:    time.Now,
 		exec:   launch.Exec,
+		exe:    exe,
 	}
-	os.Exit(a.main(os.Args[1:]))
+	os.Exit(a.dispatch(os.Args[0], os.Args[1:]))
 }
 
 func stdinIsTTY() bool {
@@ -94,7 +101,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so ay login does not give them to an account.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -112,6 +119,8 @@ func (a *app) main(args []string) int {
 		err = a.list(rest)
 	case "shell-init":
 		err = a.shellInit(rest)
+	case "links":
+		err = a.linksCmd(rest)
 	case "login":
 		err = a.login(rest)
 	case "logout":
@@ -155,6 +164,8 @@ func (a *app) load() (*config.Config, error) {
 	return config.Load(config.DefaultPath(a.env, a.home), a.home)
 }
 
+// plan builds a profile for run (exact name) or env (claude-<name> too,
+// like ay <name>).
 func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 	if len(args) == 0 {
 		return nil, config.Usagef("usage: ay %s <profile> [claude args...]", cmd)
@@ -163,7 +174,13 @@ func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.build(c, args[0], args[1:])
+	profile := args[0]
+	if cmd == "env" {
+		if p, ok := c.ResolveProfile(profile); ok {
+			profile = p
+		}
+	}
+	return a.build(c, profile, args[1:])
 }
 
 func (a *app) run(args []string) error {
@@ -324,14 +341,20 @@ func (a *app) list(args []string) error {
 // marked; with none set, the one plain ay would pick is.
 func (a *app) writeList(c *config.Config) error {
 	def, _ := c.DefaultProfile()
+	cmds := links.Commands(c, reserved).Cmd
 	w := tabwriter.NewWriter(a.stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "PROFILE\tLABEL\tMAIN MODEL\tWINDOW\tGATEWAY\tACCOUNT")
+	fmt.Fprintln(w, "PROFILE\tCOMMAND\tLABEL\tMAIN MODEL\tWINDOW\tGATEWAY\tACCOUNT")
 	for _, name := range c.ProfileNames() {
 		p := c.Profiles[name]
 		shown := name
 		if name == def {
 			shown += " (default)"
 		}
+		cmd := cmds[name]
+		if cmd == "" {
+			cmd = "-"
+		}
+		shown += "\t" + cmd
 		if p.AliasOf != "" {
 			fmt.Fprintf(w, "%s\t-> %s\t\t\t\t\n", shown, p.AliasOf)
 			continue
@@ -490,6 +513,7 @@ func (a *app) doctor(args []string) error {
 		report(true, "account %s: credential updated %s%s", n, cred.ModTime.Local().Format("2006-01-02 15:04"), note)
 	}
 	a.doctorPins(c, report)
+	a.doctorLinks(c)
 	if bad > 0 {
 		return fmt.Errorf("doctor found %d problem(s)", bad)
 	}

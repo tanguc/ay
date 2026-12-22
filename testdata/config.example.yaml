@@ -1,5 +1,6 @@
 version: 1
 shell_prefix: cc-
+# links_dir: ~/.local/bin  # where ay links puts the ay-<name> commands; default: next to the ay binary
 skip_permissions: true
 default: claude-work       # what plain ay runs; ay default <name> changes it
 

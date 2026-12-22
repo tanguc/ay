@@ -41,6 +41,10 @@ type Config struct {
 	Pre       []Command           `yaml:"pre"`
 	ArgMacros map[string][]string `yaml:"arg_macros"`
 
+	// LinksDir is where ay links puts the ay-<name> commands; unset, the
+	// directory of the ay binary
+	LinksDir string `yaml:"links_dir"`
+
 	// Path is where the config was loaded from
 	Path string `yaml:"-"`
 }
@@ -350,6 +354,7 @@ func (c *Config) GatewayFor(p *Profile) string {
 }
 
 func (c *Config) expand(home string) {
+	c.LinksDir = ExpandHome(c.LinksDir, home)
 	for _, g := range c.Gateways {
 		if g == nil {
 			continue
@@ -424,6 +429,9 @@ func (c *Config) Validate() error {
 		if err := c.validateProfile(name, c.Profiles[name]); err != nil {
 			return fmt.Errorf("profile %s: %w", name, err)
 		}
+	}
+	if c.LinksDir != "" && !filepath.IsAbs(c.LinksDir) {
+		return fmt.Errorf("links_dir must be an absolute path or start with ~/, got %q", c.LinksDir)
 	}
 	if c.Default != "" && c.Profiles[c.Default] == nil {
 		return fmt.Errorf("default: unknown profile %q", c.Default)

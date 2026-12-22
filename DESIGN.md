@@ -13,8 +13,9 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 | `ay run <profile> [claude args...]` | build the environment, then exec `claude` (replaces the ay process) |
 | `ay default [name]` | prints `default`; with a name (profile, else `claude-<name>`) writes it |
 | `ay list` | profiles (plain names, the default marked) with label, main model, window, gateway, account |
+| `ay links [--dry-run] [--remove] [--strict]` | one `ay-<name>` symlink to ay per profile in the links dir (see Links) |
 | `ay shell-init [zsh\|bash]` | optional: prints one shell function per profile, `<prefix><name>() { ay run <name> "$@"; }` |
-| `ay env <profile> [claude args...]` | prints what `run` would change in the environment (env:, `AY_*` included), the argv with macros expanded and the pre commands, secrets redacted; runs nothing, except the `pick` of a chooser profile |
+| `ay env <name> [claude args...]` | resolves `<name>` like `ay <name>`, then prints what `run` would change in the environment (env:, `AY_*` included), the argv with macros expanded and the pre commands, secrets redacted; runs nothing, except the `pick` of a chooser profile |
 | `ay login [account] [--provider p] [--name n] [--gateway g] [--yes] [--no-browser]` | runs the gateway's login flow; for an account not in the config, asks the provider, names the account from the credential's email and writes it to the config; checks a declared account's credential belongs to it; applies its aliases, then for a claude account sets up its pin key, pin and `claude-<account>` profile |
 | `ay logout <account>` | removes the account's pin key, pin, `claude-<account>` profile and aliases; the credential and the account entry stay |
 | `ay fix-aliases [account...]` | rewrites model aliases, priority and weight on the accounts' credentials (all accounts when none given) |
@@ -25,7 +26,7 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 **Default profile.** Plain `ay` runs `default`; unset, the only profile named `claude-*` that has an `account` and is not an `alias_of`; with none or several it prints `ay list` to stdout and `no default profile; ...` to stderr and exits 2. A dash-leading first argument is an unknown flag, not a profile. `ay <name>` with a name that is neither a profile nor `claude-<name>` exits 2 and lists the profiles. A profile with the name of a command is only reachable through `ay run`.
 
-**Reserved names:** `run list shell-init env login logout fix-aliases doctor version help default`. An account name, typed or proposed, may not be one of them (a proposal gets `-2`, like any clash), so `ay <account>` always means the account.
+**Reserved names:** `run list shell-init env login logout fix-aliases doctor version help default links`. An account name, typed or proposed, may not be one of them (a proposal gets `-2`, like any clash), so `ay <account>` always means the account.
 
 ## Config
 
@@ -34,6 +35,7 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 ```yaml
 version: 1
 shell_prefix: cc-            # shell-init function names: cc-<profile>
+links_dir: ~/.local/bin      # optional: where ay links puts ay-<name>; default: next to the ay binary
 default: claude-work         # profile plain ay runs, must exist; ay login and ay default write it
 skip_permissions: true       # default true: adds --dangerously-skip-permissions; per-profile override
 
@@ -151,6 +153,20 @@ Ported from the zsh wrappers, each covered by a test.
 10. **Pre.** After the notices and before exec, the top-level `pre` then the profile's run in order with ay's stdin, stdout and stderr, the child env plus `AY_GATEWAY_URL` (the URL `ANTHROPIC_BASE_URL` gets). `AY_GATEWAY_URL` is not added to claude's env. The first non-zero exit stops the launch with one line on stderr and that exit code (127 when an argv command is not on `PATH`, 128+n for a signal). `ay env` lists them without running them.
 11. **Pick.** A profile with `pick` (a string for `/bin/sh -c`, or an argv list, run like `pre`) is a chooser and may only carry `label` and `description`. `run`, `ay <name>`, plain `ay` and `env` first run the command with ay's stdin and stderr, its stdout captured, and the inherited env. The trimmed stdout must be the exact name of a profile (`alias_of` is followed) that has no `pick` itself: then ay builds that profile with the user's args as if its name had been typed, sets `AY_PICKED_FROM` to the chooser's name (an inherited one is scrubbed otherwise) and `AY_PROFILE` to the picked profile, and runs the top-level and profile `pre` once, after the pick. A non-zero exit of the command stops the launch with that code (127, 128+n as for `pre`); empty or unknown output, or a pick that names a chooser, is a usage error (exit 2). `ay env` prints `# <chooser> picked <profile>` first; `ay list` shows `(picks at launch)` in place of the model.
 
+## Links
+
+A profile's command is a symlink named `ay-<name>` to the ay binary. `main` looks at the basename of `argv[0]`: `ay-<name>` runs `ay <name> <args...>` (profile `<name>`, else `claude-<name>`; pick, pre and env as usual), never a subcommand. `ay` and any other basename is the usual command line.
+
+| Profile | Command |
+|---|---|
+| `claude-<x>` with `account` | `ay-<x>` |
+| any other (`codex`, `home`, the bare `claude`) | `ay-<profile>` |
+
+- **Clashes:** names are compared without case (macOS file names). The profile whose name is not shortened wins; a shortened one falls back to `ay-claude-<x>`, repeated until no two profiles share a command. A reserved name is never a command: `ay-list` is not made for a profile `list`, and `claude-list` falls back to `ay-claude-list`. `ay links` prints a `note` for each.
+- **Dir:** `links_dir` (absolute or `~/`), else the directory of the running binary as started (`os.Executable`, the final symlink not followed, so a Homebrew `bin/ay` symlink keeps the commands in `bin`). A link points to `ay` relative when that dir holds this binary as `ay`, else to its absolute path.
+- **Ours:** a symlink whose target's basename is `ay`, or that resolves to the running binary or to a file named `ay`. Only those are created, replaced (temp link, then rename) or removed, each checked again right before. A regular file, a directory or a link elsewhere is a conflict: skipped with a warning on stderr, exit 0, exit 1 with `--strict`. A wanted name with a non-ay file of that name in another `PATH` dir is a conflict too.
+- **Sync:** `ay links` creates missing links, retargets ours, removes ours that no profile maps to; `--remove` removes all of ours; `--dry-run` prints the plan. `ay login` links the account profile's command only (a conflict is a note, not an error), `ay logout` removes it when it removed the profile. `ay list` has a `COMMAND` column (`-` for none). `ay doctor` prints `note links:` lines for missing, stale and blocked commands and never fails on them.
+
 ## Accounts
 
 - **Finding a claude credential:** newest by mtime among `claude-*.json` in the gateway's `auth_dirs` whose `.email` matches case-insensitively. Copilot: newest `copilot-*.json` with matching `.github_host` (default `github.com`). Codex/antigravity: newest `<provider>-*.json` with a matching `.email` when the account has one, else the newest.
@@ -160,7 +176,7 @@ Ported from the zsh wrappers, each covered by a test.
 
 - **New account:** `ay login` with no account, or with a name the config does not have. Provider from `--provider` (`claude`, `codex`, `copilot`, `antigravity`; `chatgpt`, `gemini`, `github` accepted), else a numbered menu on a terminal, else exit 2 before any login. Gateway from `--gateway`, else the only one, else `main`. The name, when given, is checked before the login. After the login the newest fresh `<provider>-*.json` is the account (copilot: on github.com); its `.email` (copilot: `.username`) is who signed in. If a declared account of that provider on that gateway has that email (copilot: any github.com copilot account), that account is set up again, and a different `--name` is an error. Otherwise the name is `--name`, else the proposal, asked as `Signed in as <email>. Account name [<proposal>]:` on a terminal without `--yes`, else taken as is. The entry `{provider, gateway, email}` (no email for copilot) goes into `accounts:` (a missing block is added before `profiles:`), the config is reloaded, and the declared-account steps follow: aliases, then for claude the pin and profile. A failure after the write leaves the entry, and `ay login <account>` finishes the job.
 - **Name proposal:** domain = text after `@`; its organization label drops the TLD and a second-level `co`/`com`/`org`/`net`/`ac`/`edu`/`gov`/`ne`/`or` label under it and takes the last label left (`acme` for `acme.example`, `eu.acme.example`, `acme.co.uk`). When that label is a webmail provider (gmail, googlemail, outlook, hotmail, live, msn, icloud, me, mac, proton, protonmail, pm, yahoo, ymail, aol, gmx, mail, yandex, zoho, fastmail, hey, tuta, tutanota), the name comes from the local part without its `+tag`: its first word split on `.`, `_`, `-`, or all of it when that word is shorter than 2 characters. Otherwise it is the organization label. A copilot user name is used as is. Then lower case, every run of characters outside `a-z0-9` becomes one `-`, trimmed, cut at 40; empty falls back to the provider. While the name is an account, shares a pin name with one, or (claude) has a `claude-<name>` profile, `-2`, `-3`... is appended. Typed names must match `^[a-z0-9][a-z0-9-]{0,39}$` and pass the same checks.
-- **Summary:** account, provider, gateway, who signed in, and for claude a last line `run: ay` when `claude-<account>` is what plain ay runs, else `run: ay <account>`. It says nothing about shell setup.
+- **Summary:** account, provider, gateway, who signed in, and for claude a last line `run: ay` when `claude-<account>` is what plain ay runs, else `run: ay-<account>` (the command it linked), or `run: ay <account>` when the link could not be made. It says nothing about shell setup.
 
 ## Pins
 

@@ -116,7 +116,7 @@ func TestLoginKeepsImplicitDefault(t *testing.T) {
 		t.Fatalf("default %q profiles %v", c.Default, c.ProfileNames())
 	}
 	out := p.out.String()
-	if strings.Contains(out, "default profile set") || !strings.Contains(out, "home: default stays claude-work; change it with ay default\n") || !strings.Contains(out, "\nrun: ay home\n") {
+	if strings.Contains(out, "default profile set") || !strings.Contains(out, "home: default stays claude-work; change it with ay default\n") || !strings.Contains(out, "\nrun: ay-home\n") {
 		t.Errorf("out:\n%s", out)
 	}
 	if code := p.app.main(nil); code != 0 || p.plan.Profile != "claude-work" {

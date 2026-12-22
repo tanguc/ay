@@ -364,6 +364,26 @@ func knownAccount(c *config.Config, gw, provider, ident string) string {
 func (a *app) loginSummary(c *config.Config, name, ident string) {
 	acct := c.Accounts[name]
 	w := a.stdout
+	run := ""
+	if acct.Provider == "claude" {
+		// setup wrote the profile and maybe the default after c was loaded
+		if fresh, err := a.load(); err == nil {
+			c = fresh
+		}
+		pname := config.ProfileName(name)
+		cmd := ""
+		if c.Profiles[pname] != nil {
+			cmd = a.linkProfile(c, name, pname)
+		}
+		switch d, _ := c.DefaultProfile(); {
+		case d == pname:
+			run = "ay"
+		case cmd != "":
+			run = cmd
+		default:
+			run = "ay " + name
+		}
+	}
 	fmt.Fprintf(w, "\nDone.\n  account    %s (%s, gateway %s)\n", name, acct.Provider, acct.Gateway)
 	if ident != "" {
 		fmt.Fprintf(w, "  signed in  %s\n", ident)
@@ -375,13 +395,5 @@ func (a *app) loginSummary(c *config.Config, name, ident string) {
 		}
 		return
 	}
-	// setup wrote the profile and maybe the default after c was loaded
-	if fresh, err := a.load(); err == nil {
-		c = fresh
-	}
-	if d, _ := c.DefaultProfile(); d == config.ProfileName(name) {
-		fmt.Fprintf(w, "\nrun: ay\n")
-		return
-	}
-	fmt.Fprintf(w, "\nrun: ay %s\n", name)
+	fmt.Fprintf(w, "\nrun: %s\n", run)
 }
