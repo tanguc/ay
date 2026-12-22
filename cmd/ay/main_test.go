@@ -164,7 +164,7 @@ func TestHelp(t *testing.T) {
 			t.Errorf("%s: stdout %q stderr %q", arg, h.out.String(), h.errOut.String())
 		}
 	}
-	for _, cmd := range []string{"run", "list", "shell-init", "env", "login", "fix-aliases", "doctor", "version"} {
+	for _, cmd := range []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version"} {
 		if !strings.Contains(usage, "  "+cmd+" ") {
 			t.Errorf("usage does not list %s", cmd)
 		}

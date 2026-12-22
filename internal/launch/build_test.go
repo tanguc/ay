@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/gateway"
 )
 
 var now = time.Date(2030, 1, 2, 10, 0, 0, 0, time.UTC)
@@ -506,5 +507,44 @@ func TestLookPath(t *testing.T) {
 	}
 	if _, err := LookPath("claude", map[string]string{"PATH": "/nonexistent"}); err == nil {
 		t.Error("found claude on empty PATH")
+	}
+}
+
+func TestPinKey(t *testing.T) {
+	f := setup(t)
+	os.WriteFile(filepath.Join(f.dir, "main.yaml"), []byte("config-version: 8\naccess:\n  api-keys:\n    - sk-main\n    - sk-pin\n"), 0o600)
+	sum := gateway.KeySum("sk-pin")
+	f.cfg.Profiles["pinned"] = &config.Profile{Account: "plain", Model: "m", KeySHA256: sum}
+	expectEnv(t, f.build(t, "pinned", nil), map[string]string{"ANTHROPIC_AUTH_TOKEN": "sk-pin"})
+
+	// login token profiles send the pin key as X-Api-Key
+	f.cred(t, "me@example.com", "2030-01-02T11:00:00Z")
+	f.cfg.Profiles["pinned-login"] = &config.Profile{Account: "work", Model: "m", KeySHA256: sum}
+	p := f.build(t, "pinned-login", nil)
+	if p.Env["ANTHROPIC_CUSTOM_HEADERS"] != "X-Api-Key: sk-pin" {
+		t.Errorf("headers %q", p.Env["ANTHROPIC_CUSTOM_HEADERS"])
+	}
+
+	f.cfg.Profiles["gone"] = &config.Profile{Account: "plain", Model: "m", KeySHA256: gateway.KeySum("sk-removed")}
+	if _, err := f.try("gone", nil); err == nil || !strings.Contains(err.Error(), "run ay login plain") {
+		t.Errorf("err %v", err)
+	}
+}
+
+func TestPinKeyFromEnv(t *testing.T) {
+	f := setup(t)
+	sum := gateway.KeySum("sk-remote-pin")
+	f.cfg.Profiles["remote"] = &config.Profile{Gateway: "envkey", Model: "m", KeySHA256: sum, KeyEnv: "AY_KEY_REMOTE"}
+	p := f.build(t, "remote", map[string]string{"AY_KEY_REMOTE": "sk-remote-pin", "ENV_KEY": "sk-gw"})
+	expectEnv(t, p, map[string]string{"ANTHROPIC_AUTH_TOKEN": "sk-remote-pin"})
+	if _, err := f.try("remote", map[string]string{"AY_KEY_REMOTE": "sk-other"}); err == nil || !strings.Contains(err.Error(), "does not match key_sha256") {
+		t.Errorf("err %v", err)
+	}
+	if _, err := f.try("remote", nil); err == nil || !strings.Contains(err.Error(), "$AY_KEY_REMOTE") {
+		t.Errorf("err %v", err)
+	}
+	f.cfg.Profiles["nofile"] = &config.Profile{Gateway: "envkey", Model: "m", KeySHA256: sum}
+	if _, err := f.try("nofile", map[string]string{"ENV_KEY": "sk-gw"}); err == nil || !strings.Contains(err.Error(), "set key_env") {
+		t.Errorf("err %v", err)
 	}
 }

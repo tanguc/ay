@@ -26,6 +26,9 @@ func TestExampleConfigLoads(t *testing.T) {
 	if c.Prefix() != "cc-" {
 		t.Errorf("prefix %q", c.Prefix())
 	}
+	if got := c.Gateways["main"].ManagementKeyFile; got != home+"/.config/ay/main.management-key" {
+		t.Errorf("management key file not expanded: %s", got)
+	}
 }
 
 const base = `

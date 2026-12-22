@@ -2,10 +2,12 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +77,40 @@ func TestReadKeyV8UpstreamMapOnly(t *testing.T) {
 	key, err := ReadKey(p, "", nil)
 	if err != nil || key != "" {
 		t.Fatalf("key %q err %v", key, err)
+	}
+}
+
+func TestManagementKey(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "main.management-key")
+	os.WriteFile(p, []byte("mgmt-secret\nignored\n"), 0o600)
+	if k, err := ManagementKey(p, nil); err != nil || k != "mgmt-secret" {
+		t.Fatalf("key %q err %v", k, err)
+	}
+	if k, _ := ManagementKey(p, map[string]string{ManagementKeyEnv: "from-env"}); k != "from-env" {
+		t.Errorf("env did not override: %q", k)
+	}
+	os.Chmod(p, 0o644)
+	if _, err := ManagementKey(p, nil); err == nil || !strings.Contains(err.Error(), "0600") {
+		t.Errorf("loose mode accepted: %v", err)
+	}
+	empty := filepath.Join(dir, "empty")
+	os.WriteFile(empty, []byte("\n"), 0o600)
+	if _, err := ManagementKey(empty, nil); err == nil {
+		t.Error("empty file accepted")
+	}
+	if _, err := ManagementKey("", nil); !errors.Is(err, ErrNoManagementKey) {
+		t.Errorf("err %v", err)
+	}
+}
+
+func TestKeyBySum(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(p, []byte("access:\n  api-keys: [sk-a, sk-b]\n"), 0o600)
+	if k, err := KeyBySum(p, KeySum("sk-b")); err != nil || k != "sk-b" {
+		t.Fatalf("key %q err %v", k, err)
+	}
+	if k, _ := KeyBySum(p, KeySum("sk-c")); k != "" {
+		t.Errorf("matched %q", k)
 	}
 }

@@ -13,6 +13,7 @@ gateways:
     config: ~/.config/ay-gateway/config.yaml
     binary: ~/.local/bin/ay-gateway
     auth_dirs: [~/.config/ay-gateway/auth]
+    management_key_file: ~/.config/ay/main.management-key
   client:
     url: http://127.0.0.1:8320
     config: ~/.config/ay-gateway-client/config.yaml
@@ -52,6 +53,8 @@ profiles:
     account: work
     account_models: true
     label: Work
+    key_sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    key_env: AY_KEY_WORK
   glm:
     model: zai/glm-5.2
     max_window: 950000
