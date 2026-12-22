@@ -381,10 +381,11 @@ func (c *Config) validateAccount(name string, a *Account) error {
 	if claude && a.Email == "" {
 		return errors.New("email is required for provider claude")
 	}
+	if a.Provider == "copilot" && a.Email != "" {
+		return errors.New("email is not used for provider copilot, a copilot account is told apart by host")
+	}
 	if !claude {
 		switch {
-		case a.Email != "":
-			return errors.New("email is only for provider claude")
 		case a.LoginToken:
 			return errors.New("login_token is only for provider claude")
 		case len(a.ExtraAliases) > 0:

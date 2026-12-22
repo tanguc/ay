@@ -12,7 +12,7 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 | `ay list` | profiles with label, main model, window, gateway, account |
 | `ay shell-init [zsh\|bash]` | prints one shell function per profile, `<prefix><name>() { ay run <name> "$@"; }` |
 | `ay env <profile>` | prints the environment and argv `run` would use, secrets redacted; for debugging and tests |
-| `ay login <account>` | runs the gateway's login flow for that account, checks the new credential belongs to it, applies its aliases, then for a claude account sets up its pin key, pin and `claude-<account>` profile |
+| `ay login [account] [--provider p] [--name n] [--gateway g] [--yes] [--no-browser]` | runs the gateway's login flow; for an account not in the config, asks the provider, names the account from the credential's email and writes it to the config; checks a declared account's credential belongs to it; applies its aliases, then for a claude account sets up its pin key, pin and `claude-<account>` profile |
 | `ay logout <account>` | removes the account's pin key, pin, `claude-<account>` profile and aliases; the credential and the account entry stay |
 | `ay fix-aliases [account...]` | rewrites model aliases, priority and weight on the accounts' credentials (all accounts when none given) |
 | `ay doctor` | config valid, `claude` found, each gateway answers `/v1/models` with its key, each account has a live credential, pins and pinned profiles agree |
@@ -22,7 +22,7 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 ## Config
 
-`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are an error. `~` is expanded in every path. `ay` never creates the file. `ay login` and `ay logout` are the only commands that write it, and only `profiles.claude-<account>`: through the YAML node tree so comments stay, checked to load before the write, replaced atomically (a symlinked config stays a symlink), and refused if the file changed meanwhile.
+`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are an error. `~` is expanded in every path. `ay` never creates the file (the installer writes the starter one: `claude_models`, gateways, the bare `claude` profile). Accounts and account profiles are written by `ay` itself: `ay login` adds `accounts.<account>` for a new sign-in and `profiles.claude-<account>`, `ay logout` removes the profile. Those two commands are the only writers: through the YAML node tree so comments stay, checked to load before the write, replaced atomically (a symlinked config stays a symlink), and refused if the file changed meanwhile.
 
 ```yaml
 version: 1
@@ -49,11 +49,11 @@ gateways:
     auth_dirs: [~/.config/ay-gateway-client/auth]
     isolated: true           # only profiles that name it may use it; its url/config never leak into others
 
-accounts:
+accounts:                    # ay login writes provider, gateway and email; the rest is by hand
   work:
     provider: claude         # claude | copilot | codex | antigravity
     gateway: main
-    email: me@example.com    # claude: credential is the newest claude-*.json with this email
+    email: me@example.com    # claude, codex, antigravity: credential is the newest <provider>-*.json with this email (codex and antigravity without one: the newest)
     fork: true               # alias fork flag: also serve the bare ids
     priority: 0
     weight: 0                # weighted round robin inside a priority tier, 0 = unset
@@ -128,10 +128,14 @@ Ported from the zsh wrappers, each covered by a test.
 
 ## Accounts
 
-- **Finding a claude credential:** newest by mtime among `claude-*.json` in the gateway's `auth_dirs` whose `.email` matches case-insensitively. Copilot: newest `copilot-*.json` with matching `.github_host` (default `github.com`). Codex/antigravity: newest `<provider>-*.json`.
+- **Finding a claude credential:** newest by mtime among `claude-*.json` in the gateway's `auth_dirs` whose `.email` matches case-insensitively. Copilot: newest `copilot-*.json` with matching `.github_host` (default `github.com`). Codex/antigravity: newest `<provider>-*.json` with a matching `.email` when the account has one, else the newest.
 - **Alias rewrite (claude):** remove `priority`, `weight`, `model-aliases`; set `priority` when non-zero, `weight` when > 0; `model_aliases` = for each of opus/sonnet/haiku `{name: <id>, alias: <id>-<account>, fork}`, then `extra_aliases` (tier resolved to its id, fork default false), then `<id>-<pool>` for each pool (fork false). Copilot: `priority`, and `model_aliases` = `aliases` as written. Output key is snake case `model_aliases`.
 - **Safe rewrite:** stamp = mtime + SHA-256 of `refresh_token`. Write the new JSON to a temp file in the same directory, mode 0600; rename over the original only if the stamp is unchanged, else retry once from the new file, else give up with an error naming the file. Other keys are preserved byte-for-byte in meaning (unknown fields kept).
-- **Login:** marker time = now; run `<binary> -config <gateway config> <flag> -no-browser` (`-claude-login`, `-codex-login`, `-antigravity-login`, `-copilot-login -copilot-host <host>`), stdin/stdout/stderr attached. Then the account's credential must be newer than the marker. A fresh claude credential for another email: error naming its domain only (and the account tag if configured), telling the user to move that file out and retry. Success: apply aliases, then the pin (see Pins). An isolated gateway whose watcher drops rewritten files is out of scope for v0.1: print a hint to restart it.
+- **Login:** marker time = now; run `<binary> -config <gateway config> <flag>` (`-claude-login`, `-codex-login`, `-antigravity-login`, `-copilot-login -copilot-host <host>`, plus `-no-browser` with `--no-browser`), stdin/stdout/stderr attached, so the gateway opens the browser. Then the account's credential must be newer than the marker. A fresh claude credential for another email: error naming its domain only (and the account tag if configured), telling the user to move that file out and retry. Success: apply aliases, then the pin (see Pins). An isolated gateway whose watcher drops rewritten files is out of scope for v0.1: print a hint to restart it.
+
+- **New account:** `ay login` with no account, or with a name the config does not have. Provider from `--provider` (`claude`, `codex`, `copilot`, `antigravity`; `chatgpt`, `gemini`, `github` accepted), else a numbered menu on a terminal, else exit 2 before any login. Gateway from `--gateway`, else the only one, else `main`. The name, when given, is checked before the login. After the login the newest fresh `<provider>-*.json` is the account (copilot: on github.com); its `.email` (copilot: `.username`) is who signed in. If a declared account of that provider on that gateway has that email (copilot: any github.com copilot account), that account is set up again, and a different `--name` is an error. Otherwise the name is `--name`, else the proposal, asked as `Signed in as <email>. Account name [<proposal>]:` on a terminal without `--yes`, else taken as is. The entry `{provider, gateway, email}` (no email for copilot) goes into `accounts:` (a missing block is added before `profiles:`), the config is reloaded, and the declared-account steps follow: aliases, then for claude the pin and profile. A failure after the write leaves the entry, and `ay login <account>` finishes the job.
+- **Name proposal:** domain = text after `@`; its organization label drops the TLD and a second-level `co`/`com`/`org`/`net`/`ac`/`edu`/`gov`/`ne`/`or` label under it and takes the last label left (`acme` for `acme.example`, `eu.acme.example`, `acme.co.uk`). When that label is a webmail provider (gmail, googlemail, outlook, hotmail, live, msn, icloud, me, mac, proton, protonmail, pm, yahoo, ymail, aol, gmx, mail, yandex, zoho, fastmail, hey, tuta, tutanota), the name comes from the local part without its `+tag`: its first word split on `.`, `_`, `-`, or all of it when that word is shorter than 2 characters. Otherwise it is the organization label. A copilot user name is used as is. Then lower case, every run of characters outside `a-z0-9` becomes one `-`, trimmed, cut at 40; empty falls back to the provider. While the name is an account, shares a pin name with one, or (claude) has a `claude-<name>` profile, `-2`, `-3`... is appended. Typed names must match `^[a-z0-9][a-z0-9-]{0,39}$` and pass the same checks.
+- **Summary:** account, provider, gateway, who signed in, and for claude the command `<prefix>claude-<account>`. `ay shell-init` exports `AY_SHELL_INIT=1`; when it is not set, the summary prints the `eval "$(ay shell-init <shell>)"` line to add to the rc file.
 
 ## Pins
 

@@ -131,3 +131,49 @@ func TestCustomProfileKeepsItsKeys(t *testing.T) {
 		t.Errorf("profile %+v", p)
 	}
 }
+
+func TestPutAccountKeepsComments(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	os.WriteFile(path, []byte(editSrc), 0o600)
+	if err := PutAccount(path, "/home/test", "acme", NewAccount{Provider: "claude", Gateway: "main", Email: "jane@acme.example"}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	for _, want := range []string{"# my ay config", "# local gateway", "# keep me", "# written by ay login\n"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("missing %q in:\n%s", want, data)
+		}
+	}
+	c, err := Load(path, "/home/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := c.Accounts["acme"]; a == nil || a.Email != "jane@acme.example" || c.Accounts["work"] == nil {
+		t.Fatalf("accounts %+v", c.Accounts)
+	}
+	if err := PutAccount(path, "/home/test", "acme", NewAccount{Provider: "codex", Gateway: "main"}); err == nil {
+		t.Error("existing account replaced")
+	}
+}
+
+func TestPutAccountAddsBlockBeforeProfiles(t *testing.T) {
+	for name, src := range map[string]string{
+		"missing": strings.Replace(editSrc, "accounts:\n  work: {provider: claude, gateway: main, email: me@example.com}\n", "", 1),
+		"empty":   strings.Replace(editSrc, "  work: {provider: claude, gateway: main, email: me@example.com}\n", "", 1),
+	} {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		os.WriteFile(path, []byte(src), 0o600)
+		if err := PutAccount(path, "/home/test", "cx", NewAccount{Provider: "codex", Gateway: "main", Email: "me@example.com"}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		data, _ := os.ReadFile(path)
+		a, p := strings.Index(string(data), "accounts:"), strings.Index(string(data), "profiles:")
+		if a < 0 || a > p || !strings.Contains(string(data), "# keep me") {
+			t.Errorf("%s:\n%s", name, data)
+		}
+		if c, err := Load(path, "/home/test"); err != nil || c.Accounts["cx"].Email != "me@example.com" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

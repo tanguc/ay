@@ -61,6 +61,7 @@ func TestShellInit(t *testing.T) {
 			t.Fatalf("%s: exit %d: %s", shell, code, h.errOut.String())
 		}
 		want := "# ay shell-init " + shell + ": eval \"$(ay shell-init " + shell + ")\"\n" +
+			"export AY_SHELL_INIT=1\n" +
 			"cc-glm() { ay run glm \"$@\"; }\n" +
 			"cc-old-name() { ay run old-name \"$@\"; }\n" +
 			"cc-work() { ay run work \"$@\"; }\n"

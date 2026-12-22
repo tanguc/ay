@@ -10,6 +10,39 @@
 - **aybar**: macOS menu bar app that shows Claude usage limits, read through the gateway.
 - **ay CLI** (this repo): launches Claude Code with a profile and manages the gateway's account credentials.
 
+## Quick start
+
+With the gateway installed and running (the ay-shipyard installer does both, and writes the `ay` config):
+
+```sh
+ay login
+```
+
+It asks which provider to sign in to, opens the browser, then proposes an account name taken from the email you signed in with:
+
+```text
+Which provider?
+  1) Claude
+  2) ChatGPT / Codex
+  3) GitHub Copilot
+  4) Gemini (Antigravity)
+Provider [1]:
+Signed in as jane@acme.example. Account name [acme]:
+...
+Done.
+  account    acme (claude, gateway main)
+  signed in  jane@acme.example
+  command    cc-claude-acme
+```
+
+Press Enter to keep the name or type another. Then, in a new terminal:
+
+```sh
+cc-claude-acme
+```
+
+The `cc-` functions come from `eval "$(ay shell-init zsh)"` in your `~/.zshrc`; `ay login` prints that line when the current shell does not have it yet (see [Shell functions](#shell-functions)).
+
 ## Requirements
 
 - macOS. Verified on macOS 26.7 (Apple silicon). Intel Macs and older macOS releases are not tested; the binary is pure Go (no cgo), so they should build, but that is unconfirmed.
@@ -65,7 +98,7 @@ GOBIN=~/.local/bin go install ./cmd/ay
 
 `go install github.com/tanguc/ay/cmd/ay@latest` works only with Git access to the private repo (`GOPRIVATE=github.com/tanguc/ay`).
 
-Then write the config (see [Configure](#configure)) and check the setup:
+Then write the config if the installer did not (see [Configure](#configure)), sign in with `ay login`, and check the setup:
 
 ```sh
 ay list
@@ -76,7 +109,7 @@ ay doctor
 
 ### Shell functions
 
-`ay shell-init` prints one function per profile, named `<shell_prefix><profile>`, so `cc-glm` runs `ay run glm`. For zsh, add to `~/.zshrc` after the `PATH` line:
+`ay shell-init` prints one function per profile, named `<shell_prefix><profile>`, so `cc-glm` runs `ay run glm`. It also exports `AY_SHELL_INIT=1`, which is how `ay login` knows the line is already in your rc file. For zsh, add to `~/.zshrc` after the `PATH` line:
 
 ```sh
 command -v ay >/dev/null && eval "$(ay shell-init zsh)"
@@ -86,7 +119,7 @@ Use `bash` instead of `zsh` in `~/.bashrc`. With no argument it picks the shell 
 
 ## Configure
 
-`ay` never creates its config; `ay login` and `ay logout` only add or remove account profiles in it. Write `~/.config/ay/config.yaml` (or point `$AY_CONFIG` at another file) before the first command, or every command except `version` and `help` exits 2 with `read config`.
+`ay` never creates its config file: the ay-shipyard installer writes a starter one with the gateway, or you write `~/.config/ay/config.yaml` (or point `$AY_CONFIG` at another file) yourself. Without it every command except `version` and `help` exits 2 with `read config`. Accounts and their `claude-<account>` profiles need no hand editing: `ay login` adds them, `ay logout` removes the profile.
 
 Path rules: `$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are rejected. For one release, `$TOSUN_CONFIG` and `~/.config/tosun/config.yaml` are still read when the new ones are missing. A short example:
 
@@ -107,7 +140,7 @@ gateways:
     auth_dirs: [~/.config/ay-gateway/auth]
     management_key_file: ~/.config/ay/main.management-key
 
-accounts:
+accounts:            # ay login writes these
   work:
     provider: claude
     gateway: main
@@ -131,12 +164,28 @@ The client key is read from the gateway's own config (the first entry of `access
 
 ### Accounts and pins
 
-Declare each Claude account first (name, `provider: claude`, `gateway`, `email`), then run `ay login <account>`. It does the whole setup:
+`ay login` with no argument asks which provider to sign in to (Claude, ChatGPT/Codex, GitHub Copilot or Gemini through Antigravity, the providers the gateway has a login flag for), runs the gateway login, which opens the browser, and reads who signed in from the new credential. It then proposes an account name and waits for Enter or another name:
 
-1. Runs the gateway login and checks that the new credential belongs to that email.
+| Signed in as | Proposed name |
+|---|---|
+| a company address, `jane@acme.example` | the organization label of the domain: `acme` (also for `eu.acme.example` and `acme.co.uk`) |
+| a webmail address (Gmail, Outlook, Hotmail, iCloud, Proton, Yahoo, GMX and a few others), `jane.doe@gmail.com` | the first word of the local part, `jane`; the whole local part when that word is a single letter (`j.doe` gives `j-doe`), `+tags` dropped |
+| a GitHub user (Copilot), `Octo_Cat` | the user name, `octo-cat` |
+
+Names use lower-case letters, digits and dashes, 40 characters at most. A name already used by an account (or, for Claude, by a `claude-<name>` profile) gets `-2`, `-3` and so on. A typed name must follow the same rules. If the email already belongs to an account of that provider on that gateway, `ay login` sets that account up again instead of adding a new one.
+
+For a Claude account the whole run is:
+
+1. Runs the gateway login and reads the email from the new credential. For an account already in the config, the credential must belong to its email. A new account is written into your config (`provider`, `gateway`, `email`), keeping its comments.
 2. Writes the `<model>-<account>` aliases on the credential, for clients that cannot send a key (iTerm, for example).
 3. Makes a pin: a new random client key in the gateway's `access.api-keys`, and an ay-bulkhead pin named after the account that lets that key reach only the account's credential file. It enables `account-scope` and adds it to `plugins.require` if needed. All of that goes to the gateway in one management API call, guarded by the config's ETag, so a running gateway picks it up without a restart.
 4. Writes profile `claude-<account>` into your config, so `cc-claude-<account>` runs Claude Code with the pin key. Your config's comments are kept. If that profile already exists for the account, only its `key_sha256` is set.
+
+It ends with a short summary: the account, the email and the command to run, `cc-claude-<account>`.
+
+`ay login <name>` does the same for a name of your choice: an account already in the config logs in again as before, a new one skips the name question (and still asks the provider unless `--provider` is given). For scripts and installers, `ay login --provider claude [--name N] [--yes]` asks nothing: without a terminal the proposed name is taken, and on a terminal `--yes` takes it. Without a terminal and without `--provider`, `ay login` stops with exit 2 before any login. `--gateway` picks the gateway when the config has several (default: `main`), and `--no-browser` makes the gateway print the URL instead of opening it.
+
+Codex, Copilot and Antigravity accounts get the account entry (Copilot accounts without an email: ay tells them apart by host) and, for Copilot, the `aliases` you list under the account (run `ay fix-aliases <account>` after adding them). They get no pin and no profile: account-scope pins and `claude-<account>` profiles are for Claude accounts.
 
 Running `ay login` again reuses the key and changes nothing when everything is in place. The unpinned first key (`access.api-keys[0]`) is never touched and keeps reaching every account, as the bare `cc-claude` profile expects.
 
@@ -169,7 +218,7 @@ The same key goes into the gateway config as `management.secret-key` (the gatewa
 | `ay list` | profiles with label, main model, window, gateway, account |
 | `ay shell-init [zsh\|bash]` | one shell function per profile, for `eval "$(ay shell-init zsh)"` |
 | `ay env <profile> [claude args...]` | the environment and argv `run` would use, secrets redacted |
-| `ay login <account>` | gateway login, aliases, pin key and `claude-<account>` profile for the account |
+| `ay login [account] [--provider p] [--name n] [--gateway g] [--yes] [--no-browser]` | sign in, name the account from its email and write it to the config, then aliases, and for Claude a pin key and a `claude-<account>` profile |
 | `ay logout <account>` | remove the account's pin key, pin, profile and aliases (the credential stays) |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay doctor` | check config, `claude`, gateways, credentials and pins |
@@ -207,7 +256,7 @@ What `ay` puts on the machine:
 | Where | What | Written by |
 |---|---|---|
 | `~/.local/bin/ay` (or `$GOBIN/ay`) | the binary | you, at install |
-| `~/.config/ay/config.yaml` | the config | you; `ay login` and `ay logout` add and remove `claude-<account>` profiles |
+| `~/.config/ay/config.yaml` | the config | the installer or you; `ay login` adds `accounts.<account>` entries and `claude-<account>` profiles, `ay logout` removes the profiles |
 | `~/.config/ay/<gateway>.management-key` | the gateway management key | the installer, or you; `ay` only reads it |
 | gateway config, through its management API | one client key and one `account-scope` pin per account, `account-scope` enabled and required | `ay login`; `ay logout` removes them |
 | `~/.zshrc` / `~/.bashrc` | the `PATH` and `eval "$(ay shell-init ...)"` lines | you, at install; `ay` never edits rc files |
@@ -257,6 +306,8 @@ None. Install, update, run and uninstall all work as your own user, in your home
 | `warning: work account login unavailable (no credential), using the gateway key` | No credential for that account yet. Run `ay login work`. The run continues on the gateway key without claude.ai features. |
 | `work: no credential found` from `ay fix-aliases`, or `FAIL account work` | No `claude-*.json` with that `email` in the gateway's `auth_dirs`. Check `email:` and `auth_dirs:`, then `ay login work`. |
 | `ay: gateway login: fork/exec ...: no such file or directory` | The gateway's `binary:` path is wrong. |
+| `ay: ay login asks for the provider on a terminal; without one, pass --provider ...` (exit 2) | `ay login` ran from a script or a pipe. Add `--provider claude` (or `codex`, `copilot`, `antigravity`). |
+| `ay: jane@acme.example is already account acme; run ay login acme` | You asked for a new name, but that sign-in is an account you already have. Run `ay login acme`. |
 | `ay: the new claude credential belongs to an account at @domain ...` | The browser was signed in to a different account. Move that `claude-*.json` out of the auth dir, sign in to the right one, rerun `ay login`. |
 | `ay: gateway main: no management key (set management_key_file ...)` | A second Claude account needs a pin, and the gateway has no management key `ay` can read. Write it to a 0600 file and set `management_key_file:` (see [Management key file](#management-key-file)). |
 | `management key file ... is mode 0644, want 0600` | `chmod 600` the file. |

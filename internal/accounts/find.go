@@ -70,7 +70,10 @@ func matcher(a *config.Account) (string, func(*Credential) bool) {
 			return strings.EqualFold(h, host)
 		}
 	}
-	return a.Provider, func(*Credential) bool { return true }
+	// with no email, the newest file
+	return a.Provider, func(c *Credential) bool {
+		return a.Email == "" || strings.EqualFold(c.str("email"), a.Email)
+	}
 }
 
 func newest(cs []*Credential, keep func(*Credential) bool) *Credential {

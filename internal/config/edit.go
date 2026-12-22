@@ -51,6 +51,47 @@ func PutProfile(path, home, name string, p AccountProfile) error {
 	})
 }
 
+// NewAccount is the account entry ay login writes after signing in.
+type NewAccount struct {
+	Provider string `yaml:"provider"`
+	Gateway  string `yaml:"gateway"`
+	Email    string `yaml:"email,omitempty"`
+}
+
+// PutAccount adds accounts.<name> to the config file at path, keeping the
+// rest of the file and its comments. A missing accounts block goes in
+// before profiles.
+func PutAccount(path, home, name string, a NewAccount) error {
+	var val yaml.Node
+	if err := val.Encode(a); err != nil {
+		return err
+	}
+	return editFile(path, home, func(root *yaml.Node) error {
+		accounts := mapValue(root, "accounts", false)
+		if accounts == nil {
+			accounts = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "accounts"}
+			at := len(root.Content)
+			for i := 0; i+1 < len(root.Content); i += 2 {
+				if root.Content[i].Value == "profiles" {
+					at = i
+					break
+				}
+			}
+			root.Content = append(root.Content[:at], append([]*yaml.Node{key, accounts}, root.Content[at:]...)...)
+		} else if accounts.Kind != yaml.MappingNode {
+			// accounts: with no entries parses as null
+			*accounts = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		}
+		if mapValue(accounts, name, false) != nil {
+			return fmt.Errorf("account %s already exists", name)
+		}
+		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name, HeadComment: "written by ay login"}
+		accounts.Content = append(accounts.Content, key, &val)
+		return nil
+	})
+}
+
 // SetProfileKey sets key_sha256 (removed when sum is empty) and, when
 // keyEnv is set, key_env on an existing profile, keeping its other keys.
 func SetProfileKey(path, home, name, sum, keyEnv string) error {

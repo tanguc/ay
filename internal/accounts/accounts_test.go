@@ -81,6 +81,22 @@ func TestFindNewestMatchingEmail(t *testing.T) {
 	}
 }
 
+func TestFindCodexByEmail(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	write(t, filepath.Join(dir, "codex-a.json"), `{"email":"me@example.com"}`, now.Add(-time.Hour))
+	write(t, filepath.Join(dir, "codex-b.json"), `{"email":"other@example.com"}`, now)
+	cr, err := Find(&config.Account{Provider: "codex", Email: "ME@example.com"}, []string{dir})
+	if err != nil || filepath.Base(cr.Path) != "codex-a.json" {
+		t.Fatalf("%v %v", cr, err)
+	}
+	// no email: the newest
+	cr, err = Find(&config.Account{Provider: "codex"}, []string{dir})
+	if err != nil || filepath.Base(cr.Path) != "codex-b.json" {
+		t.Fatalf("%v %v", cr, err)
+	}
+}
+
 func TestFindCopilotHost(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
@@ -360,11 +376,11 @@ func TestLoginAppliesAliases(t *testing.T) {
 	c := testConfig(t, dir)
 	fakeGateway(t, dir, "claude-new.json", `{"email":"me@example.com","refresh_token":"fake-r","access_token":"fake-a"}`)
 	var out strings.Builder
-	if err := Login(c, "work", time.Now, &out); err != nil {
+	if err := Login(c, "work", time.Now, LoginIO{Stdout: &out}); err != nil {
 		t.Fatal(err)
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
-	if want := "-config " + dir + "/gw.yaml -claude-login -no-browser\n"; string(args) != want {
+	if want := "-config " + dir + "/gw.yaml -claude-login\n"; string(args) != want {
 		t.Errorf("args %q want %q", args, want)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "claude-new.json"))
@@ -380,7 +396,7 @@ func TestLoginAccountMismatch(t *testing.T) {
 	dir := t.TempDir()
 	c := testConfig(t, dir)
 	fakeGateway(t, dir, "claude-someone@other.example.org.json", `{"email":"someone@other.example.org","refresh_token":"fake-r"}`)
-	err := Login(c, "work", time.Now, &strings.Builder{})
+	err := Login(c, "work", time.Now, LoginIO{Stdout: &strings.Builder{}})
 	if err == nil {
 		t.Fatal("mismatch accepted")
 	}
@@ -398,7 +414,7 @@ func TestLoginIgnoresOldCredentials(t *testing.T) {
 	c := testConfig(t, dir)
 	write(t, filepath.Join(dir, "claude-old.json"), `{"email":"me@example.com"}`, time.Now().Add(-time.Hour))
 	fakeGateway(t, dir, "", "")
-	err := Login(c, "work", time.Now, &strings.Builder{})
+	err := Login(c, "work", time.Now, LoginIO{Stdout: &strings.Builder{}})
 	if err == nil || !strings.Contains(err.Error(), "no new claude credential") {
 		t.Fatalf("err %v", err)
 	}
@@ -409,7 +425,7 @@ func TestLoginCopilotIsolatedHint(t *testing.T) {
 	c := testConfig(t, dir)
 	fakeGateway(t, dir, "copilot-new.json", `{"github_host":"github.example.com","access_token":"fake"}`)
 	var out strings.Builder
-	if err := Login(c, "cop", time.Now, &out); err != nil {
+	if err := Login(c, "cop", time.Now, LoginIO{Stdout: &out, NoBrowser: true}); err != nil {
 		t.Fatal(err)
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
@@ -426,7 +442,7 @@ func TestLoginCodexNoAliases(t *testing.T) {
 	c := testConfig(t, dir)
 	body := `{"type":"codex","access_token":"fake"}`
 	fakeGateway(t, dir, "codex-new.json", body)
-	if err := Login(c, "cx", time.Now, &strings.Builder{}); err != nil {
+	if err := Login(c, "cx", time.Now, LoginIO{Stdout: &strings.Builder{}}); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "codex-new.json"))

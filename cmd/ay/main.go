@@ -35,7 +35,9 @@ const usage = `usage: ay <command> [args]
   list                            list profiles
   shell-init [zsh|bash]           print one shell function per profile
   env <profile> [claude args...]  print the environment and argv run would use
-  login <account>                 gateway login, then pin key, profile and aliases for the account
+  login [account] [flags]         sign in, name the account, then set up its aliases and,
+                                  for claude, a pin key and a claude-<account> profile
+                                  flags: --provider p, --name n, --gateway g, --yes, --no-browser
   logout <account>                remove the account's pin, key, profile and aliases
   fix-aliases [account...]        rewrite model aliases on account credentials
   doctor                          check config, claude, gateways and credentials
@@ -45,6 +47,8 @@ const usage = `usage: ay <command> [args]
 type app struct {
 	env    map[string]string
 	home   string
+	stdin  io.Reader
+	isTTY  func() bool
 	stdout io.Writer
 	stderr io.Writer
 	now    func() time.Time
@@ -59,12 +63,19 @@ func main() {
 	a := &app{
 		env:    environ(),
 		home:   home,
+		stdin:  os.Stdin,
+		isTTY:  stdinIsTTY,
 		stdout: os.Stdout,
 		stderr: os.Stderr,
 		now:    time.Now,
 		exec:   launch.Exec,
 	}
 	os.Exit(a.main(os.Args[1:]))
+}
+
+func stdinIsTTY() bool {
+	st, err := os.Stdin.Stat()
+	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
 
 func environ() map[string]string {
@@ -220,24 +231,12 @@ func (a *app) shellInit(args []string) error {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "# ay shell-init %s: eval \"$(ay shell-init %s)\"\n", shell, shell)
+	// tells ay login the functions are loaded
+	fmt.Fprintln(a.stdout, "export AY_SHELL_INIT=1")
 	for _, name := range c.ProfileNames() {
 		fmt.Fprintf(a.stdout, "%s%s() { ay run %s \"$@\"; }\n", c.Prefix(), name, name)
 	}
 	return nil
-}
-
-func (a *app) login(args []string) error {
-	if len(args) != 1 {
-		return config.Usagef("usage: ay login <account>")
-	}
-	c, err := a.load()
-	if err != nil {
-		return err
-	}
-	if err := accounts.Login(c, args[0], a.now, a.stdout); err != nil {
-		return err
-	}
-	return a.setupAccount(c, args[0])
 }
 
 func (a *app) fixAliases(args []string) error {

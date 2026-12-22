@@ -75,6 +75,7 @@ func TestValidationErrors(t *testing.T) {
 		"names tier":       base + "profiles:\n  p: {model: x, names: {main: {name: a}}}\n",
 		"provider":         base + "accounts:\n  a: {provider: gemini, gateway: main}\n",
 		"claude email":     base + "accounts:\n  a: {provider: claude, gateway: main}\n",
+		"copilot email":    base + "accounts:\n  a: {provider: copilot, gateway: main, email: a@example.com}\n",
 		"copilot token":    base + "accounts:\n  a: {provider: copilot, gateway: main, login_token: true}\n",
 		"pool not listed":  base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com}\nprofiles:\n  p: {account: a, account_models: true, pool: x}\n",
 		"no key":           strings.Replace(base, ", key_env: K", "", 1),
@@ -86,6 +87,13 @@ func TestValidationErrors(t *testing.T) {
 		} else if !IsUsage(err) {
 			t.Errorf("%s: want usage error, got %v", name, err)
 		}
+	}
+}
+
+func TestCodexEmailAllowed(t *testing.T) {
+	src := base + "accounts:\n  a: {provider: codex, gateway: main, email: a@example.com}\n  b: {provider: antigravity, gateway: main, email: b@example.com}\n"
+	if _, err := Parse([]byte(src), home); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -37,8 +36,17 @@ func FixAliases(c *config.Config, name string) (changed bool, err error) {
 	})
 }
 
+// LoginIO is what the gateway login process is attached to.
+type LoginIO struct {
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+	// NoBrowser passes -no-browser: the gateway prints the URL instead of
+	// opening it
+	NoBrowser bool
+}
+
 // LoginArgs is the gateway command line for an account's login flow.
-func LoginArgs(gw *config.Gateway, a *config.Account) []string {
+func LoginArgs(gw *config.Gateway, a *config.Account, noBrowser bool) []string {
 	args := []string{"-config", gw.Config}
 	switch a.Provider {
 	case "claude":
@@ -50,39 +58,51 @@ func LoginArgs(gw *config.Gateway, a *config.Account) []string {
 	case "copilot":
 		args = append(args, "-copilot-login", "-copilot-host", a.CopilotHost())
 	}
-	return append(args, "-no-browser")
+	if noBrowser {
+		args = append(args, "-no-browser")
+	}
+	return args
 }
 
-// Login runs the gateway's login flow for an account, checks the fresh
-// credential belongs to it, then applies its aliases.
-func Login(c *config.Config, name string, now func() time.Time, stdout io.Writer) error {
-	a := c.Accounts[name]
-	if a == nil {
-		return config.Usagef("unknown account %q", name)
-	}
-	gw := c.Gateways[a.Gateway]
+// runLogin runs the gateway login for a's provider and returns the
+// credentials of that provider written meanwhile.
+func runLogin(gwName string, gw *config.Gateway, a *config.Account, now func() time.Time, lio LoginIO) ([]*Credential, error) {
 	if gw.Binary == "" {
-		return config.Usagef("gateway %s has no binary for login", a.Gateway)
+		return nil, config.Usagef("gateway %s has no binary for login", gwName)
 	}
 	if gw.Config == "" {
-		return config.Usagef("gateway %s has no config for login", a.Gateway)
+		return nil, config.Usagef("gateway %s has no config for login", gwName)
 	}
-
 	// mtimes can be coarser than the clock
 	marker := now().Truncate(time.Second)
-	cmd := exec.Command(gw.Binary, LoginArgs(gw, a)...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd := exec.Command(gw.Binary, LoginArgs(gw, a, lio.NoBrowser)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = lio.Stdin, lio.Stdout, lio.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("gateway login: %w", err)
+		return nil, fmt.Errorf("gateway login: %w", err)
 	}
-
-	prefix, keep := matcher(a)
+	prefix, _ := matcher(a)
 	var fresh []*Credential
 	for _, cr := range candidates(gw.AuthDirs, prefix) {
 		if !cr.ModTime.Before(marker) {
 			fresh = append(fresh, cr)
 		}
 	}
+	return fresh, nil
+}
+
+// Login runs the gateway's login flow for a declared account, checks the
+// fresh credential belongs to it, then applies its aliases.
+func Login(c *config.Config, name string, now func() time.Time, lio LoginIO) error {
+	a := c.Accounts[name]
+	if a == nil {
+		return config.Usagef("unknown account %q", name)
+	}
+	gw := c.Gateways[a.Gateway]
+	fresh, err := runLogin(a.Gateway, gw, a, now, lio)
+	if err != nil {
+		return err
+	}
+	_, keep := matcher(a)
 	if newest(fresh, keep) == nil {
 		if a.Provider == "claude" {
 			if other := newest(fresh, func(*Credential) bool { return true }); other != nil {
@@ -91,7 +111,48 @@ func Login(c *config.Config, name string, now func() time.Time, stdout io.Writer
 		}
 		return fmt.Errorf("login finished but no new %s credential for %s turned up in %s", a.Provider, name, strings.Join(gw.AuthDirs, ", "))
 	}
+	return Finish(c, name, lio.Stdout)
+}
 
+// LoginNew runs the gateway login for an account ay does not know yet and
+// returns the credential it wrote.
+func LoginNew(c *config.Config, gwName, provider string, now func() time.Time, lio LoginIO) (*Credential, error) {
+	gw := c.Gateways[gwName]
+	if gw == nil {
+		return nil, config.Usagef("unknown gateway %q", gwName)
+	}
+	a := &config.Account{Provider: provider, Gateway: gwName}
+	fresh, err := runLogin(gwName, gw, a, now, lio)
+	if err != nil {
+		return nil, err
+	}
+	// any email: the account is named after whoever signed in
+	keep := func(*Credential) bool { return true }
+	if provider == "copilot" {
+		_, keep = matcher(a)
+	}
+	cred := newest(fresh, keep)
+	if cred == nil {
+		return nil, fmt.Errorf("login finished but no new %s credential turned up in %s", provider, strings.Join(gw.AuthDirs, ", "))
+	}
+	return cred, nil
+}
+
+// Identity is who a credential signs in as: the email, or for copilot the
+// GitHub user name. Empty when the file has neither.
+func Identity(provider string, cred *Credential) string {
+	if provider == "copilot" {
+		if u := cred.str("username"); u != "" {
+			return u
+		}
+		return cred.str("login")
+	}
+	return cred.str("email")
+}
+
+// Finish applies an account's aliases after a login.
+func Finish(c *config.Config, name string, stdout io.Writer) error {
+	a := c.Accounts[name]
 	if _, ok := Aliases(c, name, a); ok {
 		changed, err := FixAliases(c, name)
 		if err != nil {
@@ -102,7 +163,7 @@ func Login(c *config.Config, name string, now func() time.Time, stdout io.Writer
 		}
 	}
 	fmt.Fprintf(stdout, "%s: logged in\n", name)
-	if gw.Isolated {
+	if c.Gateways[a.Gateway].Isolated {
 		fmt.Fprintf(stdout, "hint: restart the %s gateway if it does not pick up the rewritten credential\n", a.Gateway)
 	}
 	return nil
