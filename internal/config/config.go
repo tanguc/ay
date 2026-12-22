@@ -58,6 +58,10 @@ type Gateway struct {
 	Binary   string   `yaml:"binary"`
 	AuthDirs []string `yaml:"auth_dirs"`
 	Isolated bool     `yaml:"isolated"`
+
+	// ManagementKeyFile holds the plain management key on its first line,
+	// mode 0600. Used by login and logout to set up pins.
+	ManagementKeyFile string `yaml:"management_key_file"`
 }
 
 type ExtraAlias struct {
@@ -130,6 +134,12 @@ type Profile struct {
 
 	GatewayURL      string `yaml:"gateway_url"`
 	SkipPermissions *bool  `yaml:"skip_permissions"`
+
+	// KeySHA256 picks the client key with this sha256 from the gateway
+	// config instead of the first one. KeyEnv reads it from an env var
+	// (remote gateways); with both set the hash must match.
+	KeySHA256 string `yaml:"key_sha256"`
+	KeyEnv    string `yaml:"key_env"`
 
 	ClaudeArgs         []string `yaml:"claude_args"`
 	AppendSystemPrompt string   `yaml:"append_system_prompt"`
@@ -281,6 +291,7 @@ func (c *Config) expand(home string) {
 		}
 		g.Config = ExpandHome(g.Config, home)
 		g.Binary = ExpandHome(g.Binary, home)
+		g.ManagementKeyFile = ExpandHome(g.ManagementKeyFile, home)
 		for i := range g.AuthDirs {
 			g.AuthDirs[i] = ExpandHome(g.AuthDirs[i], home)
 		}
@@ -300,6 +311,8 @@ func (c *Config) expand(home string) {
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 var providers = map[string]bool{"claude": true, "copilot": true, "codex": true, "antigravity": true}
 
@@ -507,6 +520,9 @@ func (c *Config) validateProfile(name string, p *Profile) error {
 		if p.WindowMin > 0 && p.Window < p.WindowMin {
 			return errors.New("window is below window_min")
 		}
+	}
+	if p.KeySHA256 != "" && !sha256Re.MatchString(p.KeySHA256) {
+		return errors.New("key_sha256 must be 64 lower-case hex characters")
 	}
 	if p.AutocompactPct < 0 || p.AutocompactPct > 100 {
 		return errors.New("autocompact_pct must be between 1 and 100")

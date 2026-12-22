@@ -3,6 +3,8 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -79,4 +81,30 @@ func Probe(ctx context.Context, url, key string) error {
 		return fmt.Errorf("/v1/models answered %s", resp.Status)
 	}
 	return nil
+}
+
+// KeySum is the hex sha256 of a client key, as account-scope lists it.
+func KeySum(key string) string {
+	s := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(s[:])
+}
+
+// KeyBySum returns the client key in the gateway config whose sha256 is
+// sum, or "" when none matches.
+func KeyBySum(configPath, sum string) (string, error) {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return "", fmt.Errorf("read gateway config: %w", err)
+	}
+	keys, err := ClientKeys(data)
+	if err != nil {
+		return "", fmt.Errorf("parse gateway config %s: %w", configPath, err)
+	}
+	for _, k := range keys {
+		k = strings.TrimSpace(k)
+		if k != "" && KeySum(k) == strings.ToLower(sum) {
+			return k, nil
+		}
+	}
+	return "", nil
 }

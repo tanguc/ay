@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -19,6 +20,7 @@ import (
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/gateway"
 	"github.com/tanguc/ay/internal/launch"
+	"github.com/tanguc/ay/internal/pins"
 )
 
 // set with -ldflags "-X main.version=... -X main.commit=..."
@@ -33,7 +35,8 @@ const usage = `usage: ay <command> [args]
   list                            list profiles
   shell-init [zsh|bash]           print one shell function per profile
   env <profile> [claude args...]  print the environment and argv run would use
-  login <account>                 run the gateway login for an account, then apply its aliases
+  login <account>                 gateway login, then pin key, profile and aliases for the account
+  logout <account>                remove the account's pin, key, profile and aliases
   fix-aliases [account...]        rewrite model aliases on account credentials
   doctor                          check config, claude, gateways and credentials
   version                         print version and commit
@@ -46,6 +49,9 @@ type app struct {
 	stderr io.Writer
 	now    func() time.Time
 	exec   func(*launch.Plan) error
+
+	http    *http.Client // management API calls, nil = default
+	pinOpts pins.Options
 }
 
 func main() {
@@ -89,6 +95,8 @@ func (a *app) main(args []string) int {
 		err = a.shellInit(rest)
 	case "login":
 		err = a.login(rest)
+	case "logout":
+		err = a.logout(rest)
 	case "fix-aliases":
 		err = a.fixAliases(rest)
 	case "doctor":
@@ -226,7 +234,10 @@ func (a *app) login(args []string) error {
 	if err != nil {
 		return err
 	}
-	return accounts.Login(c, args[0], a.now, a.stdout)
+	if err := accounts.Login(c, args[0], a.now, a.stdout); err != nil {
+		return err
+	}
+	return a.setupAccount(c, args[0])
 }
 
 func (a *app) fixAliases(args []string) error {
@@ -318,6 +329,7 @@ func (a *app) doctor(args []string) error {
 		}
 		report(true, "account %s: credential updated %s%s", n, cred.ModTime.Local().Format("2006-01-02 15:04"), note)
 	}
+	a.doctorPins(c, report)
 	if bad > 0 {
 		return fmt.Errorf("doctor found %d problem(s)", bad)
 	}

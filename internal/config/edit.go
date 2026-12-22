@@ -1,0 +1,202 @@
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"gopkg.in/yaml.v3"
+)
+
+// AccountProfile is the profile ay login writes for an account: bare
+// claude model ids, bound to the account by its pin key.
+type AccountProfile struct {
+	Account   string  `yaml:"account"`
+	Models    *Models `yaml:"models"`
+	KeySHA256 string  `yaml:"key_sha256,omitempty"`
+	KeyEnv    string  `yaml:"key_env,omitempty"`
+}
+
+// ProfileName is the profile ay login writes for an account.
+func ProfileName(account string) string { return "claude-" + account }
+
+// NewAccountProfile builds the profile for account.
+func NewAccountProfile(account, sum, keyEnv string) AccountProfile {
+	return AccountProfile{
+		Account:   account,
+		Models:    &Models{Opus: "{opus}", Sonnet: "{sonnet}", Haiku: "{haiku}", Main: "{opus}"},
+		KeySHA256: sum,
+		KeyEnv:    keyEnv,
+	}
+}
+
+// PutProfile adds or replaces profiles.<name> in the config file at
+// path, keeping the rest of the file and its comments.
+func PutProfile(path, home, name string, p AccountProfile) error {
+	var val yaml.Node
+	if err := val.Encode(p); err != nil {
+		return err
+	}
+	return editFile(path, home, func(root *yaml.Node) error {
+		profiles := mapValue(root, "profiles", true)
+		if old := mapValue(profiles, name, false); old != nil {
+			*old = val
+			return nil
+		}
+		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name, HeadComment: "written by ay login " + p.Account}
+		profiles.Content = append(profiles.Content, key, &val)
+		return nil
+	})
+}
+
+// SetProfileKey sets key_sha256 (removed when sum is empty) and, when
+// keyEnv is set, key_env on an existing profile, keeping its other keys.
+func SetProfileKey(path, home, name, sum, keyEnv string) error {
+	return editFile(path, home, func(root *yaml.Node) error {
+		p := mapValue(mapValue(root, "profiles", false), name, false)
+		if p == nil || p.Kind != yaml.MappingNode {
+			return fmt.Errorf("profile %s not found", name)
+		}
+		setScalar(p, "key_sha256", sum)
+		if keyEnv != "" {
+			setScalar(p, "key_env", keyEnv)
+		}
+		return nil
+	})
+}
+
+// generated are the keys ay login writes in a profile.
+var generated = map[string]bool{"account": true, "models": true, "key_sha256": true, "key_env": true}
+
+// RemoveProfile deletes profiles.<name> when it holds only keys ay login
+// writes. A profile with other keys stays, without key_sha256 and key_env.
+// It reports whether the profile was deleted.
+func RemoveProfile(path, home, name string) (deleted bool, err error) {
+	err = editFile(path, home, func(root *yaml.Node) error {
+		profiles := mapValue(root, "profiles", false)
+		if profiles == nil {
+			return nil
+		}
+		for i := 0; i+1 < len(profiles.Content); i += 2 {
+			if profiles.Content[i].Value != name {
+				continue
+			}
+			p := profiles.Content[i+1]
+			for j := 0; j+1 < len(p.Content); j += 2 {
+				if !generated[p.Content[j].Value] {
+					setScalar(p, "key_sha256", "")
+					setScalar(p, "key_env", "")
+					return nil
+				}
+			}
+			profiles.Content = append(profiles.Content[:i], profiles.Content[i+2:]...)
+			deleted = true
+			return nil
+		}
+		return nil
+	})
+	return deleted, err
+}
+
+// setScalar sets key to a string in mapping m, or removes it when v is "".
+func setScalar(m *yaml.Node, key, v string) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			if v == "" {
+				m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			} else {
+				*m.Content[i+1] = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
+			}
+			return
+		}
+	}
+	if v != "" {
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v})
+	}
+}
+
+// mapValue returns the value of key in mapping m, adding an empty mapping
+// when create is set.
+func mapValue(m *yaml.Node, key string, create bool) *yaml.Node {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			v := m.Content[i+1]
+			if create && v.Kind != yaml.MappingNode {
+				// profiles: with no entries parses as null
+				*v = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			}
+			return v
+		}
+	}
+	if !create {
+		return nil
+	}
+	v := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
+	return v
+}
+
+// editFile applies fn to the config document, checks the result still
+// loads, and replaces the file only if nobody changed it meanwhile.
+func editFile(path, home string, fn func(root *yaml.Node) error) error {
+	// edit the target, a dotfiles symlink must stay a symlink
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read config: %w", err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(before, &doc); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return errors.New("config: not a YAML mapping")
+	}
+	if err := fn(doc.Content[0]); err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return err
+	}
+	enc.Close()
+	if bytes.Equal(out.Bytes(), before) {
+		return nil
+	}
+	if _, err := Parse(out.Bytes(), home); err != nil {
+		return fmt.Errorf("the edited config would not load: %w", err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".ay-config-*.tmp")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(out.Bytes())
+	cerr := tmp.Chmod(st.Mode().Perm())
+	if err := errors.Join(werr, cerr, tmp.Close()); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	now, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(now, before) {
+		os.Remove(tmp.Name())
+		return fmt.Errorf("%s changed while ay was editing it, run the command again", path)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return nil
+}

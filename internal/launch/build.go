@@ -248,16 +248,9 @@ func Build(in Input) (*Plan, error) {
 	if p.GatewayURL != "" {
 		url = p.GatewayURL
 	}
-	key, err := gateway.ReadKey(cfgPath, gw.KeyEnv, in.Env)
+	key, err := ClientKey(name, p, gwName, gw, cfgPath, in.Env)
 	if err != nil {
-		return nil, fmt.Errorf("gateway %s: %w", gwName, err)
-	}
-	if key == "" {
-		src := cfgPath + " access.api-keys"
-		if gw.KeyEnv != "" {
-			src = "$" + gw.KeyEnv
-		}
-		return nil, fmt.Errorf("gateway %s: empty client key (%s)", gwName, src)
+		return nil, err
 	}
 
 	var missing []string
@@ -327,6 +320,46 @@ func Build(in Input) (*Plan, error) {
 		plan.Notices = append(plan.Notices, p.Banner)
 	}
 	return plan, nil
+}
+
+// ClientKey is the key a profile sends: its key_env, else the gateway
+// client key whose sha256 is key_sha256, else the gateway's first key.
+func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway, cfgPath string, env map[string]string) (string, error) {
+	switch {
+	case p.KeyEnv != "":
+		key := strings.TrimSpace(env[p.KeyEnv])
+		if key == "" {
+			return "", fmt.Errorf("profile %s: empty client key ($%s)", name, p.KeyEnv)
+		}
+		if p.KeySHA256 != "" && gateway.KeySum(key) != p.KeySHA256 {
+			return "", fmt.Errorf("profile %s: $%s does not match key_sha256", name, p.KeyEnv)
+		}
+		return key, nil
+	case p.KeySHA256 != "":
+		if cfgPath == "" {
+			return "", fmt.Errorf("profile %s: key_sha256 needs the gateway config file; gateway %s has none, set key_env on the profile", name, gwName)
+		}
+		key, err := gateway.KeyBySum(cfgPath, p.KeySHA256)
+		if err != nil {
+			return "", fmt.Errorf("gateway %s: %w", gwName, err)
+		}
+		if key == "" {
+			return "", fmt.Errorf("profile %s: no client key with key_sha256 %s... in %s; run ay login %s", name, p.KeySHA256[:8], cfgPath, p.Account)
+		}
+		return key, nil
+	}
+	key, err := gateway.ReadKey(cfgPath, gw.KeyEnv, env)
+	if err != nil {
+		return "", fmt.Errorf("gateway %s: %w", gwName, err)
+	}
+	if key == "" {
+		src := cfgPath + " access.api-keys"
+		if gw.KeyEnv != "" {
+			src = "$" + gw.KeyEnv
+		}
+		return "", fmt.Errorf("gateway %s: empty client key (%s)", gwName, src)
+	}
+	return key, nil
 }
 
 func loginToken(a *config.Account, gw *config.Gateway, now time.Time) (string, time.Time, error) {

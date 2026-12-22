@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -125,4 +126,31 @@ func mismatch(c *config.Config, want string, other *Credential) error {
 	}
 	return fmt.Errorf("the new claude credential belongs to an account at %s%s, not %s; move that claude-*.json out of %s and retry",
 		domain, tag, want, filepath.Dir(other.Path))
+}
+
+// ClearAliases takes model_aliases, priority and weight off the account's
+// newest credential, undoing FixAliases.
+func ClearAliases(c *config.Config, name string) (changed bool, err error) {
+	a := c.Accounts[name]
+	if a == nil {
+		return false, config.Usagef("unknown account %q", name)
+	}
+	cred, err := Find(a, c.Gateways[a.Gateway].AuthDirs)
+	if err != nil {
+		return false, err
+	}
+	return SafeRewrite(cred.Path, func(data []byte) ([]byte, error) {
+		obj, err := parseObject(data)
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range []string{"priority", "weight", "model-aliases", "model_aliases"} {
+			obj = obj.del(k)
+		}
+		out := obj.marshal()
+		if !bytes.HasSuffix(data, []byte("\n")) {
+			out = bytes.TrimSuffix(out, []byte("\n"))
+		}
+		return out, nil
+	})
 }
