@@ -83,9 +83,15 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	if existing != nil {
 		reuse = existing.KeySHA256
 	}
-	// extra credentials first, the login file last
-	creds := append(append([]string{}, acct.ExtraCredentials...), pins.Glob(cred.Path, gw.AuthDirs))
-	res, err := pins.Ensure(m, pin, creds, reuse, a.pinOpts)
+	// extra credentials first, the login file last, or under shared
+	creds := append([]string{}, acct.ExtraCredentials...)
+	var shared []string
+	if acct.Shared {
+		shared = []string{pins.Glob(cred.Path, gw.AuthDirs)}
+	} else {
+		creds = append(creds, pins.Glob(cred.Path, gw.AuthDirs))
+	}
+	res, err := pins.Ensure(m, pin, creds, shared, reuse, a.pinOpts)
 	if errors.Is(err, pins.ErrPluginMissing) && alone {
 		return unpinned("ay-bulkhead is not installed")
 	}
@@ -315,11 +321,16 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 				report(false, "profile %s: pin %s, account %s: %v", n, pinName, p.Account, err)
 				continue
 			}
-			if !st.Pins[pinName].Matches(pins.ID(cred.Path, gw.AuthDirs)) {
+			pin, id := st.Pins[pinName], pins.ID(cred.Path, gw.AuthDirs)
+			if acct.Shared && !pin.SharedMatches(id) {
+				report(false, "profile %s: pin %s does not share %s's credential %s; run ay login %s", n, pinName, p.Account, filepath.Base(cred.Path), p.Account)
+				continue
+			}
+			if !acct.Shared && !pin.Matches(id) {
 				report(false, "profile %s: pin %s does not match %s's credential %s; run ay login %s", n, pinName, p.Account, filepath.Base(cred.Path), p.Account)
 				continue
 			}
-			if miss := st.Pins[pinName].Missing(acct.ExtraCredentials); len(miss) > 0 {
+			if miss := pin.Missing(acct.ExtraCredentials); len(miss) > 0 {
 				report(false, "profile %s: pin %s lacks extra_credentials %s; run ay login %s", n, pinName, strings.Join(miss, ", "), p.Account)
 				continue
 			}

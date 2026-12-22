@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -198,6 +199,32 @@ func (s *state) check(name string, globs []string, sum string) error {
 	return nil
 }
 
+// scopeOf is the one scope besides the default whose globs match every id:
+// where a pin that also lists shared credentials goes.
+func scopeOf(block map[string]any, ids []string) (string, error) {
+	def, _ := block["default_scope"].(string)
+	if len(ids) == 0 {
+		return "", errors.New("shared needs credentials in a scope of their own (extra_credentials)")
+	}
+	var found []string
+	for name, raw := range obj(block, "scopes") {
+		r, _ := raw.(map[string]any)
+		globs := strs(r["credentials"])
+		if name == def || slices.ContainsFunc(ids, func(id string) bool { return !match(globs, id) }) {
+			continue
+		}
+		found = append(found, name)
+	}
+	sort.Strings(found)
+	switch len(found) {
+	case 0:
+		return "", fmt.Errorf("no account-scope scope besides %s holds %s; shared needs them in a scope of their own", def, strings.Join(ids, ", "))
+	case 1:
+		return found[0], nil
+	}
+	return "", fmt.Errorf("%s match several scopes (%s)", strings.Join(ids, ", "), strings.Join(found, ", "))
+}
+
 // Options tune Ensure's wait for the plugin to come up.
 type Options struct {
 	Wait time.Duration // default 10s
@@ -213,11 +240,15 @@ type Result struct {
 }
 
 // Ensure makes sure pin name exists, lets exactly one client key reach the
-// credentials matching globs (kept in the order given), and that
-// account-scope is enabled and required. reuse is the sha256 of a key to keep when the gateway still has
-// it (the profile's key_sha256). Keys of an earlier version of the pin are
-// removed. All changes go in one PATCH, guarded by the config's ETag.
-func Ensure(m *gateway.Mgmt, name string, globs []string, reuse string, opt Options) (*Result, error) {
+// credentials matching globs (kept in the order given) and, when shared is
+// set, the default-scope credentials matching shared, and that
+// account-scope is enabled and required. A pin with shared globs goes in
+// the scope its globs belong to: ay-bulkhead takes shared only on a pin
+// outside the default scope. reuse is the sha256 of a key to keep when the
+// gateway still has it (the profile's key_sha256). Keys of an earlier
+// version of the pin are removed. All changes go in one PATCH, guarded by
+// the config's ETag.
+func Ensure(m *gateway.Mgmt, name string, globs, shared []string, reuse string, opt Options) (*Result, error) {
 	if len(globs) == 0 {
 		return nil, errors.New("a pin needs at least one credential glob")
 	}
@@ -234,7 +265,7 @@ func Ensure(m *gateway.Mgmt, name string, globs []string, reuse string, opt Opti
 		if err != nil {
 			return nil, err
 		}
-		res, prev, err := ensureOnce(m, s, name, globs, reuse)
+		res, prev, err := ensureOnce(m, s, name, globs, shared, reuse)
 		if errors.Is(err, gateway.ErrConflict) {
 			continue
 		}
@@ -261,9 +292,16 @@ func Ensure(m *gateway.Mgmt, name string, globs []string, reuse string, opt Opti
 	return nil, gateway.ErrConflict
 }
 
-func ensureOnce(m *gateway.Mgmt, s *state, name string, globs []string, reuse string) (*Result, *state, error) {
+func ensureOnce(m *gateway.Mgmt, s *state, name string, globs, shared []string, reuse string) (*Result, *state, error) {
 	block := s.block()
 	old, exists := s.pin(name)
+	scope := ""
+	if len(shared) > 0 {
+		var err error
+		if scope, err = scopeOf(block, globs); err != nil {
+			return nil, nil, fmt.Errorf("pin %s: %w", name, err)
+		}
+	}
 	require := strs(s.plugins["require"])
 	enabled, _ := block["enabled"].(bool)
 	pluginsOn, _ := s.plugins["enabled"].(bool)
@@ -281,7 +319,7 @@ func ensureOnce(m *gateway.Mgmt, s *state, name string, globs []string, reuse st
 	}
 	if exists && pluginsOn && enabled && has(require, PluginID) && byHash[res.Sum] != "" &&
 		len(old.ClientKeysSHA256) == 1 && has(old.ClientKeysSHA256, res.Sum) &&
-		slices.Equal(old.Credentials, globs) {
+		slices.Equal(old.Credentials, globs) && old.Scope == scope && slices.Equal(old.Shared, shared) {
 		return res, s, nil
 	}
 	if err := s.check(name, globs, res.Sum); err != nil {
@@ -303,11 +341,17 @@ func ensureOnce(m *gateway.Mgmt, s *state, name string, globs []string, reuse st
 	if !has(require, PluginID) {
 		require = append(require, PluginID)
 	}
+	pin := map[string]any{"credentials": globs, "client_keys_sha256": []string{res.Sum}}
+	// the gateway merges maps key by key: clear what an older version set
+	if scope != "" || old.Scope != "" {
+		pin["scope"] = scope
+	}
+	if len(shared) > 0 || len(old.Shared) > 0 {
+		pin["shared"] = append([]string{}, shared...)
+	}
 	scopeBlock := map[string]any{
 		"enabled": true,
-		"pins": map[string]any{
-			name: map[string]any{"credentials": globs, "client_keys_sha256": []string{res.Sum}},
-		},
+		"pins":    map[string]any{name: pin},
 	}
 	if _, ok := block["priority"]; !ok {
 		scopeBlock["priority"] = 1
@@ -468,15 +512,20 @@ func Inspect(m *gateway.Mgmt) (*Status, error) {
 	return st, nil
 }
 
-// Matches reports whether any of the pin's globs matches credential id.
-func (p Pin) Matches(id string) bool {
-	for _, g := range p.Credentials {
+func match(globs []string, id string) bool {
+	for _, g := range globs {
 		if ok, _ := path.Match(g, id); ok {
 			return true
 		}
 	}
 	return false
 }
+
+// Matches reports whether any of the pin's credential globs matches id.
+func (p Pin) Matches(id string) bool { return match(p.Credentials, id) }
+
+// SharedMatches reports whether any of the pin's shared globs matches id.
+func (p Pin) SharedMatches(id string) bool { return match(p.Shared, id) }
 
 // Missing returns the globs of want the pin does not list as is.
 func (p Pin) Missing(want []string) []string {

@@ -49,7 +49,7 @@ func writes(s *testmgmt.Server) []string {
 
 func TestEnsureFreshInstall(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
-	res, err := Ensure(client(s), "work", []string{"claude-me@example.com.json"}, "", fast)
+	res, err := Ensure(client(s), "work", []string{"claude-me@example.com.json"}, nil, "", fast)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,12 +84,12 @@ func TestEnsureFreshInstall(t *testing.T) {
 func TestEnsureReusesAndIsIdempotent(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	m := client(s)
-	first, err := Ensure(m, "work", []string{"claude-a.json"}, "", fast)
+	first, err := Ensure(m, "work", []string{"claude-a.json"}, nil, "", fast)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.Requests = nil
-	again, err := Ensure(m, "work", []string{"claude-a.json"}, first.Sum, fast)
+	again, err := Ensure(m, "work", []string{"claude-a.json"}, nil, first.Sum, fast)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,9 +104,9 @@ func TestEnsureReusesAndIsIdempotent(t *testing.T) {
 func TestEnsureReplacesStaleKey(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	m := client(s)
-	first, _ := Ensure(m, "work", []string{"claude-a.json"}, "", fast)
+	first, _ := Ensure(m, "work", []string{"claude-a.json"}, nil, "", fast)
 	// the profile lost its hash: a new key replaces the pin's old one
-	second, err := Ensure(m, "work", []string{"claude-a.json"}, "", fast)
+	second, err := Ensure(m, "work", []string{"claude-a.json"}, nil, "", fast)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestEnsureOldPluginRollsBack(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	s.PinsOnly = false
 	before := s.Config()
-	_, err := Ensure(client(s), "work", []string{"claude-a.json"}, "", fast)
+	_, err := Ensure(client(s), "work", []string{"claude-a.json"}, nil, "", fast)
 	if !errors.Is(err, ErrPluginRefused) || !strings.Contains(err.Error(), "upgrade ay-bulkhead") {
 		t.Fatalf("err %v", err)
 	}
@@ -133,7 +133,7 @@ func TestEnsureOldPluginWithScope(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	s.PinsOnly = false
 	s.Set("plugins/configs/account-scope/scopes", map[string]any{"client": map[string]any{"credentials": []any{"claude-*@client.example.json"}}})
-	if _, err := Ensure(client(s), "work", []string{"claude-a.json"}, "", fast); err != nil {
+	if _, err := Ensure(client(s), "work", []string{"claude-a.json"}, nil, "", fast); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -147,7 +147,7 @@ func TestEnsureRetriesOnConflict(t *testing.T) {
 			s.Set("server/port", 1)
 		}
 	}
-	if _, err := Ensure(client(s), "work", []string{"claude-a.json"}, "", fast); err != nil {
+	if _, err := Ensure(client(s), "work", []string{"claude-a.json"}, nil, "", fast); err != nil {
 		t.Fatal(err)
 	}
 	if at(t, s.Config(), "server/port") != 1.0 || n != 2 {
@@ -158,7 +158,7 @@ func TestEnsureRetriesOnConflict(t *testing.T) {
 func TestEnsurePluginMissing(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	s.Installed = false
-	if _, err := Ensure(client(s), "work", []string{"claude-a.json"}, "", fast); !errors.Is(err, ErrPluginMissing) {
+	if _, err := Ensure(client(s), "work", []string{"claude-a.json"}, nil, "", fast); !errors.Is(err, ErrPluginMissing) {
 		t.Fatalf("err %v", err)
 	}
 	if w := writes(s); len(w) != 0 {
@@ -169,7 +169,7 @@ func TestEnsurePluginMissing(t *testing.T) {
 func TestEnsureChecksPluginRules(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	s.Set("plugins/configs/account-scope/scopes", map[string]any{"work": map[string]any{"credentials": []any{"x"}}})
-	_, err := Ensure(client(s), "work", []string{"claude-a.json"}, "", fast)
+	_, err := Ensure(client(s), "work", []string{"claude-a.json"}, nil, "", fast)
 	if err == nil || !strings.Contains(err.Error(), "name of a scope") {
 		t.Fatalf("err %v", err)
 	}
@@ -180,7 +180,7 @@ func TestEnsureChecksPluginRules(t *testing.T) {
 
 func TestEnsureBadManagementKey(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
-	_, err := Ensure(&gateway.Mgmt{URL: s.URL, Key: "wrong"}, "work", []string{"claude-a.json"}, "", fast)
+	_, err := Ensure(&gateway.Mgmt{URL: s.URL, Key: "wrong"}, "work", []string{"claude-a.json"}, nil, "", fast)
 	if err == nil || !strings.Contains(err.Error(), "refused the key") || strings.Contains(err.Error(), "wrong") {
 		t.Fatalf("err %v", err)
 	}
@@ -189,7 +189,7 @@ func TestEnsureBadManagementKey(t *testing.T) {
 func TestRemoveLastPin(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	m := client(s)
-	res, _ := Ensure(m, "work", []string{"claude-a.json"}, "", fast)
+	res, _ := Ensure(m, "work", []string{"claude-a.json"}, nil, "", fast)
 	s.Requests = nil
 	r, err := Remove(m, "work", res.Sum)
 	if err != nil {
@@ -226,8 +226,8 @@ func TestRemoveLastPin(t *testing.T) {
 func TestRemoveKeepsOtherPins(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	m := client(s)
-	work, _ := Ensure(m, "work", []string{"claude-a.json"}, "", fast)
-	home, _ := Ensure(m, "home", []string{"claude-b.json"}, "", fast)
+	work, _ := Ensure(m, "work", []string{"claude-a.json"}, nil, "", fast)
+	home, _ := Ensure(m, "home", []string{"claude-b.json"}, nil, "", fast)
 	r, err := Remove(m, "work", work.Sum)
 	if err != nil || r.Disabled {
 		t.Fatalf("removed %+v err %v", r, err)
@@ -265,5 +265,25 @@ func TestPinName(t *testing.T) {
 	}
 	if _, err := PinName("_x"); err == nil {
 		t.Error("bad name accepted")
+	}
+}
+
+func TestScopeOf(t *testing.T) {
+	block := map[string]any{"default_scope": "personal", "scopes": map[string]any{
+		"personal": map[string]any{"credentials": []any{"*"}},
+		"api":      map[string]any{"credentials": []any{"claude:apikey:*"}},
+		"other":    map[string]any{"credentials": []any{"claude:apikey:aa"}},
+	}}
+	if s, err := scopeOf(block, []string{"claude:apikey:bb"}); err != nil || s != "api" {
+		t.Errorf("scope %q err %v", s, err)
+	}
+	if _, err := scopeOf(block, []string{"claude:apikey:aa"}); err == nil || !strings.Contains(err.Error(), "several scopes (api, other)") {
+		t.Errorf("ambiguous: %v", err)
+	}
+	if _, err := scopeOf(block, []string{"claude:apikey:bb", "codex-x.json"}); err == nil {
+		t.Error("credentials of two scopes accepted")
+	}
+	if _, err := scopeOf(block, nil); err == nil {
+		t.Error("no ids accepted")
 	}
 }

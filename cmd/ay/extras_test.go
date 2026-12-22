@@ -206,3 +206,68 @@ func TestLoginProfileGetsFableSlot(t *testing.T) {
 		t.Errorf("config:\n%s", q.configText(t))
 	}
 }
+
+func TestLoginSharedPinSitsInTheExtrasScope(t *testing.T) {
+	src := strings.Replace(pinCfg, "email: me@example.com}", "email: me@example.com, extra_credentials: [\"claude:apikey:0a1b2c\"], shared: true}", 1)
+	p := newPinHarness(t, src)
+	p.gw.Set("plugins/configs/account-scope/scopes", map[string]any{"api": map[string]any{"credentials": []any{"claude:apikey:0a1b2c", "claude:apikey:9999"}}})
+	if code := p.login(t, "work", "me@example.com"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	pin := p.pins(t)["work"].(map[string]any)
+	if pin["scope"] != "api" || !reflect.DeepEqual(pin["credentials"], []any{"claude:apikey:0a1b2c"}) ||
+		!reflect.DeepEqual(pin["shared"], []any{"claude-me@example.com.json"}) {
+		t.Errorf("pin %v", pin)
+	}
+
+	// a second run changes nothing
+	p.gw.Requests = nil
+	if code := p.login(t, "work", "me@example.com"); code != 0 || !strings.Contains(p.out.String(), "pin work already in place") {
+		t.Fatalf("relogin exit %d:\n%s", code, p.out.String())
+	}
+	for _, r := range p.gw.Requests {
+		if !strings.HasPrefix(r, "GET ") {
+			t.Errorf("relogin wrote %s", r)
+		}
+	}
+	p.out.Reset()
+	p.app.main([]string{"doctor"})
+	if !strings.Contains(p.out.String(), "ok   profile claude-work: pin work matches account work") {
+		t.Errorf("doctor:\n%s", p.out.String())
+	}
+
+	// the login under credentials is not what the account asks for
+	p.gw.Set("plugins/configs/account-scope/pins/work/shared", []any{})
+	p.gw.Set("plugins/configs/account-scope/pins/work/credentials", []any{"claude:apikey:0a1b2c", "claude-me@example.com.json"})
+	p.out.Reset()
+	p.app.main([]string{"doctor"})
+	if !strings.Contains(p.out.String(), "FAIL profile claude-work: pin work does not share work's credential claude-me@example.com.json; run ay login work") {
+		t.Errorf("doctor:\n%s", p.out.String())
+	}
+
+	// shared turned off: the pin leaves the scope and lists the login again
+	path := filepath.Join(p.dir, "config.yaml")
+	data, _ := os.ReadFile(path)
+	os.WriteFile(path, []byte(strings.Replace(string(data), ", shared: true}", "}", 1)), 0o600)
+	if code := p.login(t, "work", "me@example.com"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	pin = p.pins(t)["work"].(map[string]any)
+	if pin["scope"] != "" || !reflect.DeepEqual(pin["shared"], []any{}) ||
+		!reflect.DeepEqual(pin["credentials"], []any{"claude:apikey:0a1b2c", "claude-me@example.com.json"}) {
+		t.Errorf("pin %v", pin)
+	}
+}
+
+func TestLoginSharedNeedsAScopeForTheExtras(t *testing.T) {
+	src := strings.Replace(pinCfg, "email: me@example.com}", "email: me@example.com, extra_credentials: [\"claude:apikey:0a1b2c\"], shared: true}", 1)
+	p := newPinHarness(t, src)
+	if code := p.login(t, "work", "me@example.com"); code == 0 || !strings.Contains(p.errOut.String(), "shared needs them in a scope of their own") {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	for _, r := range p.gw.Requests {
+		if !strings.HasPrefix(r, "GET ") {
+			t.Errorf("wrote %s", r)
+		}
+	}
+}

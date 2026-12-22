@@ -293,6 +293,9 @@ func TestExtraCredentialsRules(t *testing.T) {
 		"codex":  base + "accounts:\n  a: {provider: codex, gateway: main, extra_credentials: [x]}\n",
 		"glob":   base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com, extra_credentials: [\"[x\"]}\n",
 		"padded": base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com, extra_credentials: [\" x\"]}\n",
+		// shared puts the pin in the extras' scope: no extras, no scope
+		"shared-alone": base + "accounts:\n  a: {provider: claude, gateway: main, email: a@example.com, shared: true}\n",
+		"shared-codex": base + "accounts:\n  a: {provider: codex, gateway: main, shared: true}\n",
 	} {
 		if _, err := Parse([]byte(src), home); err == nil {
 			t.Errorf("%s: accepted", name)

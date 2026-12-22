@@ -109,6 +109,10 @@ type Account struct {
 	// Console API key entry, for example) the account's pin also lists,
 	// before its login file
 	ExtraCredentials []string `yaml:"extra_credentials"`
+	// Shared puts the login file under the pin's shared list: the pin then
+	// sits in the scope of its extra_credentials, and the login stays in
+	// the default scope for unpinned keys too
+	Shared bool `yaml:"shared"`
 }
 
 // CopilotHost is the account's github host, github.com by default.
@@ -495,6 +499,11 @@ func (c *Config) validateAccount(name string, a *Account) error {
 		}
 	} else if len(a.ExtraCredentials) > 0 {
 		return errors.New("extra_credentials is only for provider claude")
+	} else if a.Shared {
+		return errors.New("shared is only for provider claude")
+	}
+	if a.Shared && len(a.ExtraCredentials) == 0 {
+		return errors.New("shared needs extra_credentials: the pin sits in their scope and reaches the login through shared")
 	}
 	for i, x := range a.ExtraAliases {
 		if !isTier(x.Tier) {

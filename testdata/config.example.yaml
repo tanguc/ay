@@ -44,6 +44,7 @@ accounts:
       - {tier: opus, alias: iterm-opus, fork: false}
     pools: [team-pool]
     extra_credentials: ["claude:apikey:0123abcd"]   # also in the pin, before the login file
+    shared: true                                    # pin in the extras' scope, login under shared
   copilot-client:
     provider: copilot
     gateway: client
