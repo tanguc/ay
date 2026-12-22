@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - main
+  # manual release, e.g. the first one when history holds no feat or fix commit
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: tag to release (vX.Y.Z); empty = computed from the commits
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -24,13 +31,20 @@ jobs:
           fetch-tags: true
       - name: Work out the next version
         id: next
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           if [ -n "$(git tag --points-at HEAD --list 'v*')" ]; then
             echo "HEAD is already tagged, nothing to release"
             exit 0
           fi
-          tag="$(bash .github/scripts/next-version.sh)"
+          tag="${INPUT_TAG:-}"
+          if [ -n "$tag" ] && ! grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tag"; then
+            echo "bad tag: $tag" >&2
+            exit 1
+          fi
+          [ -n "$tag" ] || tag="$(bash .github/scripts/next-version.sh)"
           if [ -z "$tag" ]; then
             echo "no release-worthy commit since the last tag, build only"
             exit 0
