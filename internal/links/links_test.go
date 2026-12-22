@@ -18,7 +18,7 @@ gateways:
   main: {url: "http://127.0.0.1:1", config: /x/gw.yaml}
 accounts:
   gmail: {provider: claude, gateway: main, email: a@example.com}
-  westep-fable: {provider: claude, gateway: main, email: b@example.com}
+  acme-fable: {provider: claude, gateway: main, email: b@example.com}
   x: {provider: claude, gateway: main, email: c@example.com}
 profiles:
 ` + profiles
@@ -35,7 +35,7 @@ func TestCommandsShortensAccountProfiles(t *testing.T) {
 	c := parse(t, `
   claude: {model: m}
   claude-gmail: {account: gmail, account_models: true}
-  claude-westep-fable: {account: westep-fable, account_models: true}
+  claude-acme-fable: {account: acme-fable, account_models: true}
   claude-plain: {model: m}
   codex: {model: m}
   home: {model: m}
@@ -46,7 +46,7 @@ func TestCommandsShortensAccountProfiles(t *testing.T) {
 	want := map[string]string{
 		"claude":              "ay-claude",
 		"claude-gmail":        "ay-gmail",
-		"claude-westep-fable": "ay-westep-fable",
+		"claude-acme-fable": "ay-acme-fable",
 		"claude-plain":        "ay-claude-plain",
 		"codex":               "ay-codex",
 		"home":                "ay-home",

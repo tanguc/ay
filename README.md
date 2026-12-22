@@ -115,7 +115,7 @@ Every profile can also be a command of its own: `ay links` puts one symlink per 
 | Profile | Command | Same as |
 |---|---|---|
 | `claude-gmail` (an account profile) | `ay-gmail` | `ay gmail` |
-| `claude-westep-fable` (an account profile) | `ay-westep-fable` | `ay westep-fable` |
+| `claude-acme-fable` (an account profile) | `ay-acme-fable` | `ay acme-fable` |
 | `codex` | `ay-codex` | `ay codex` |
 | `claude` (no account) | `ay-claude` | `ay claude` |
 
