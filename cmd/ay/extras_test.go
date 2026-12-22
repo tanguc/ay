@@ -103,7 +103,7 @@ func TestEnvCommandMatchesRun(t *testing.T) {
 	}
 }
 
-func TestLoginLeavesImplicitDefaultAlone(t *testing.T) {
+func TestLoginKeepsImplicitDefault(t *testing.T) {
 	// a profile written before ay set default: plain ay runs it as the
 	// only account profile
 	src := pinCfg + "  claude-work:\n    account: work\n    models: {opus: \"{opus}\", sonnet: \"{sonnet}\", haiku: \"{haiku}\"}\n"
@@ -112,12 +112,27 @@ func TestLoginLeavesImplicitDefaultAlone(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
 	c := p.config(t)
-	if c.Default != "" || c.Profiles["claude-home"] == nil {
+	if c.Default != "claude-work" || c.Profiles["claude-home"] == nil {
 		t.Fatalf("default %q profiles %v", c.Default, c.ProfileNames())
 	}
 	out := p.out.String()
-	if strings.Contains(out, "default profile set") || !strings.Contains(out, "default profile left unset") || !strings.Contains(out, "\nrun: ay home\n") {
+	if strings.Contains(out, "default profile set") || !strings.Contains(out, "home: default stays claude-work; change it with ay default\n") || !strings.Contains(out, "\nrun: ay home\n") {
 		t.Errorf("out:\n%s", out)
+	}
+	if code := p.app.main(nil); code != 0 || p.plan.Profile != "claude-work" {
+		t.Errorf("plain ay: exit %d plan %+v", code, p.plan)
+	}
+}
+
+func TestLoginWithSeveralProfilesAndNoDefault(t *testing.T) {
+	// plain ay was already asking: login does not pick one
+	src := pinCfg + "  claude-work: {account: work, model: \"{opus}\"}\n  claude-other: {account: work, model: \"{opus}\"}\n"
+	p := newPinHarness(t, src)
+	if code := p.login(t, "home", "home@example.com"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "" || !strings.Contains(p.out.String(), "default profile left unset") {
+		t.Errorf("default %q:\n%s", d, p.out.String())
 	}
 }
 

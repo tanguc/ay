@@ -122,15 +122,17 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	return nil
 }
 
-// otherAccountProfile reports whether a claude-<account> profile other
-// than pname exists, the kind plain ay falls back to with no default.
-func otherAccountProfile(c *config.Config, pname string) bool {
-	for n, p := range c.Profiles {
+// otherAccountProfiles are the claude-<account> profiles other than
+// pname, the kind plain ay falls back to with no default.
+func otherAccountProfiles(c *config.Config, pname string) []string {
+	var out []string
+	for _, n := range c.ProfileNames() {
+		p := c.Profiles[n]
 		if n != pname && strings.HasPrefix(n, "claude-") && p.Account != "" && p.AliasOf == "" {
-			return true
+			out = append(out, n)
 		}
 	}
-	return false
+	return out
 }
 
 func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string) error {
@@ -139,11 +141,18 @@ func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string) error {
 		return fmt.Errorf("write profile %s: %w", pname, err)
 	}
 	fmt.Fprintf(a.stdout, "%s: profile %s written to %s\n", name, pname, c.Path)
-	// the first account profile becomes what plain ay runs; a later one
-	// never does, so a single-profile user's implicit default stays put
+	// the first account profile becomes what plain ay runs. A later one
+	// never does: when plain ay was running the only account profile, that
+	// one is written as the default so it stays what plain ay runs
+	others := otherAccountProfiles(c, pname)
 	switch {
 	case c.Default != "":
-	case otherAccountProfile(c, pname):
+	case len(others) == 1:
+		if err := config.SetDefault(c.Path, a.home, others[0]); err != nil {
+			return fmt.Errorf("write default: %w", err)
+		}
+		fmt.Fprintf(a.stdout, "%s: default stays %s; change it with ay default\n", name, others[0])
+	case len(others) > 1:
 		fmt.Fprintf(a.stdout, "%s: default profile left unset, other account profiles exist; ay default <name> picks what plain ay runs\n", name)
 	default:
 		if err := config.SetDefault(c.Path, a.home, pname); err != nil {

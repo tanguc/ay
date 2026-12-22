@@ -218,7 +218,7 @@ For a Claude account the whole run is:
 1. Runs the gateway login and reads the email from the new credential. For an account already in the config, the credential must belong to its email. A new account is written into your config (`provider`, `gateway`, `email`), keeping its comments.
 2. Writes the `<model>-<account>` aliases on the credential, for clients that cannot send a key (iTerm, for example).
 3. Makes a pin: a new random client key in the gateway's `access.api-keys`, and an ay-bulkhead pin named after the account that lets that key reach only the account's credential file. It enables `account-scope` and adds it to `plugins.require` if needed. All of that goes to the gateway in one management API call, guarded by the config's ETag, so a running gateway picks it up without a restart.
-4. Writes profile `claude-<account>` into your config, so `ay <account>` runs Claude Code with the pin key. When the config has no `default:` and no other `claude-<account>` profile yet, the new profile becomes the default; otherwise the default is left as it is. Your config's comments are kept. If that profile already exists for the account, only its `key_sha256` is set.
+4. Writes profile `claude-<account>` into your config, so `ay <account>` runs Claude Code with the pin key. When the config has no `default:` and no other `claude-<account>` profile yet, the new profile becomes the default. When there is no `default:` and exactly one other `claude-<account>` profile (what plain `ay` was running), that one is written as the default, so it stays what plain `ay` runs. Your config's comments are kept. If that profile already exists for the account, only its `key_sha256` is set.
 
 It ends with a short summary: the account, the email and the command to run, `run: ay` when the account's profile is the default, else `run: ay <account>`.
 
@@ -269,7 +269,7 @@ The same key goes into the gateway config as `management.secret-key` (the gatewa
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
 
-Plain `ay` runs the profile named by `default:` in the config. Without it, `ay` runs the only `claude-<account>` profile when there is exactly one. Otherwise it prints the profile list and a hint, and exits 2. Without a config it fails with `read config`, as every command does. `ay login` sets `default:` to the `claude-<account>` profile it writes only when none is set and no other `claude-<account>` profile exists, and `ay logout` clears it when it pointed at the profile it removes. `ay default <name>` changes it by hand and keeps the comments in the file.
+Plain `ay` runs the profile named by `default:` in the config. Without it, `ay` runs the only `claude-<account>` profile when there is exactly one. Otherwise it prints the profile list and a hint, and exits 2. Without a config it fails with `read config`, as every command does. `ay login` sets `default:` to the `claude-<account>` profile it writes only when none is set and no other `claude-<account>` profile exists (with exactly one other, it writes that one, so plain `ay` keeps running it), and `ay logout` clears it when it pointed at the profile it removes. `ay default <name>` changes it by hand and keeps the comments in the file.
 
 Account names cannot be a command name (`run`, `list`, `shell-init`, `env`, `login`, `logout`, `fix-aliases`, `doctor`, `version`, `help`, `default`), since `ay <name>` would run the command instead. `ay login` refuses such a name and proposes `<name>-2` instead.
 
