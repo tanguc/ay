@@ -44,14 +44,14 @@ func TestCommandsShortensAccountProfiles(t *testing.T) {
 `)
 	m := Commands(c, reserved)
 	want := map[string]string{
-		"claude":              "ay-claude",
-		"claude-gmail":        "ay-gmail",
+		"claude":            "ay-claude",
+		"claude-gmail":      "ay-gmail",
 		"claude-acme-fable": "ay-acme-fable",
-		"claude-plain":        "ay-claude-plain",
-		"codex":               "ay-codex",
-		"home":                "ay-home",
-		"old":                 "ay-old",
-		"chooser":             "ay-chooser",
+		"claude-plain":      "ay-claude-plain",
+		"codex":             "ay-codex",
+		"home":              "ay-home",
+		"old":               "ay-old",
+		"chooser":           "ay-chooser",
 	}
 	if !reflect.DeepEqual(m.Cmd, want) {
 		t.Errorf("got %v", m.Cmd)
