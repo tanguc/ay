@@ -171,7 +171,7 @@ func TestSecondAccountAndLogout(t *testing.T) {
 	}
 
 	p.out.Reset()
-	if code := p.app.main([]string{"doctor"}); code != 1 { // claude is not on PATH, the probe 404s
+	if code := p.app.main([]string{"doctor"}); code != 1 { // the probe 404s
 		t.Fatalf("doctor exit %d", code)
 	}
 	for _, want := range []string{"ok   profile claude-home key found", "ok   gateway main: account-scope 0.3.0 active, 2 pin(s)",

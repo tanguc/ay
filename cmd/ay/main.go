@@ -64,12 +64,17 @@ type app struct {
 
 	http    *http.Client // management API calls, nil = default
 	exe     string       // the running binary, for ay links
+	cache   string       // directory for the claude version, empty = no cache
 	pinOpts pins.Options
 }
 
 func main() {
 	home, _ := os.UserHomeDir()
 	exe, _ := os.Executable()
+	cache, err := os.UserCacheDir()
+	if err == nil {
+		cache = filepath.Join(cache, "ay")
+	}
 	a := &app{
 		env:    environ(),
 		home:   home,
@@ -80,6 +85,7 @@ func main() {
 		now:    time.Now,
 		exec:   launch.Exec,
 		exe:    exe,
+		cache:  cache,
 	}
 	os.Exit(a.dispatch(os.Args[0], os.Args[1:]))
 }
@@ -192,6 +198,13 @@ func (a *app) run(args []string) error {
 }
 
 func (a *app) start(plan *launch.Plan) error {
+	cl, err := launch.CheckClaude(plan.Env, a.home, plan.MinClaude, a.versionCache())
+	if err != nil {
+		return err
+	}
+	if cl.VersionErr != nil {
+		fmt.Fprintf(a.stderr, "warning: cannot tell the Claude Code version (%v), ay needs %s or later\n", cl.VersionErr, plan.MinClaude)
+	}
 	for _, n := range plan.Notices {
 		fmt.Fprintln(a.stderr, n)
 	}
@@ -199,6 +212,13 @@ func (a *app) start(plan *launch.Plan) error {
 		return err
 	}
 	return a.exec(plan)
+}
+
+func (a *app) versionCache() string {
+	if a.cache == "" {
+		return ""
+	}
+	return filepath.Join(a.cache, "claude-version.json")
 }
 
 // build plans a profile. A profile with pick: runs its command first and
@@ -476,10 +496,14 @@ func (a *app) doctor(args []string) error {
 		fmt.Fprintf(a.stdout, "%s %s\n", state, fmt.Sprintf(format, v...))
 	}
 	report(true, "config %s", c.Path)
-	if p, err := launch.LookPath("claude", a.env); err != nil {
+	// no cache here: doctor reports what claude says now
+	switch cl, err := launch.CheckClaude(a.env, a.home, c.MinClaude(), ""); {
+	case err != nil:
 		report(false, "claude: %v", err)
-	} else {
-		report(true, "claude %s", p)
+	case cl.VersionErr != nil:
+		report(true, "claude %s, version unknown (%v), needs %s or later", cl.Path, cl.VersionErr, c.MinClaude())
+	default:
+		report(true, "claude %s %s (needs %s or later)", cl.Path, cl.Version, c.MinClaude())
 	}
 	for _, n := range c.GatewayNames() {
 		g := c.Gateways[n]

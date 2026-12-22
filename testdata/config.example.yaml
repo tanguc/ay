@@ -1,6 +1,7 @@
 version: 1
 shell_prefix: cc-
 # links_dir: ~/.local/bin  # where ay links puts the ay-<name> commands; default: next to the ay binary
+# min_claude_version: 2.1.354  # oldest Claude Code ay starts
 skip_permissions: true
 default: claude-work       # what plain ay runs; ay default <name> changes it
 

@@ -48,7 +48,7 @@ The first Claude account you sign in becomes the default profile. Plain `ay` run
 
 - macOS. Verified on macOS 26.7 (Apple silicon). Intel Macs and older macOS releases are not tested; the binary is pure Go (no cgo), so they should build, but that is unconfirmed.
 - Go 1.26 or newer to build (the `go` line in `go.mod`; tested with 1.27.4). `brew install go` works. The first build downloads `gopkg.in/yaml.v3`, so it needs network once.
-- `claude` (Claude Code) on `PATH` at runtime. `ay` finds it with the `PATH` it was started with, and `ay doctor` reports where.
+- Claude Code 2.1.354 or later, as `claude` on `PATH`. That's the first version with Opus 5.6 and Sonnet 5.6. Install it with `curl -fsSL https://claude.ai/install.sh | bash`, update it with `claude update`. `ay` finds it with the `PATH` it was started with and refuses to start a missing or older one; `ay doctor` reports where it is and its version. `min_claude_version` in the config sets another minimum.
 - A running ay-gateway, with its config file holding at least one client key (`access.api-keys`, or the top-level `api-keys` list of an older config). `ay login` also needs the gateway binary. `ay` does not install, start or restart gateways.
 - For a pin key per Claude account (see [Accounts and pins](#accounts-and-pins)): the gateway's management key in a file `ay` can read, and ay-bulkhead 0.2.0 or later on the gateway. Earlier ay-bulkhead releases refuse a config that has pins and no other scope.
 
@@ -149,6 +149,7 @@ Path rules: `$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are reje
 version: 1
 shell_prefix: cc-       # only for ay shell-init
 # links_dir: ~/bin      # where ay links puts the ay-<name> commands; default: next to the ay binary
+# min_claude_version: 2.1.354   # oldest Claude Code ay starts; this is the default
 default: claude-work    # what plain ay runs; ay login sets it for the first Claude account
 
 claude_models:
@@ -351,12 +352,13 @@ What `ay` puts on the machine:
 | `~/.config/ay/config.yaml` | the config | the installer or you; `ay login` adds `accounts.<account>` entries and `claude-<account>` profiles, `ay logout` removes the profiles |
 | `~/.config/ay/<gateway>.management-key` | the gateway management key | the installer, or you; `ay` only reads it |
 | gateway config, through its management API | one client key and one `account-scope` pin per account, `account-scope` enabled and required | `ay login`; `ay logout` removes them |
+| `~/Library/Caches/ay/claude-version.json` | the version of the last `claude` seen, so a launch doesn't run `claude --version` each time | every launch after `claude` changed; safe to delete |
 | `~/.local/bin/ay-*` (next to the binary, or `links_dir`) | one symlink to `ay` per profile | `ay links` and `ay login`; `ay logout` and `ay links --remove` remove them |
 | `~/.zshrc` / `~/.bashrc` | the `PATH` line, and the optional `eval "$(ay shell-init ...)"` line | you, at install; `ay` never edits rc files |
 | each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |
 | `.ay-*.tmp` next to a credential | temporary copy, renamed over the credential or deleted within the same run | `ay fix-aliases`; only a crash can leave one |
 
-`ay` creates no other files, caches or background jobs, and does no telemetry. Its only network calls go to the configured gateway URLs: the `GET /v1/models` that `ay doctor` sends, and the management API calls of `ay login`, `ay logout` and `ay doctor`.
+`ay` creates no other files or background jobs, and does no telemetry. Its only network calls go to the configured gateway URLs: the `GET /v1/models` that `ay doctor` sends, and the management API calls of `ay login`, `ay logout` and `ay doctor`.
 
 To remove it:
 
@@ -364,6 +366,7 @@ To remove it:
 ay links --remove
 rm ~/.local/bin/ay
 rm -r ~/.config/ay
+rm -rf ~/Library/Caches/ay
 ```
 
 Delete the `ay shell-init` line, if you added it, from your rc file (and the `PATH` line if nothing else needs it), then open a new terminal.
@@ -394,7 +397,9 @@ None. Install, update, run and uninstall all work as your own user, in your home
 | `ay: config: yaml: unmarshal errors: ... field X not found` (exit 2) | Unknown or misspelled key. Unknown keys are rejected. |
 | `ay: unknown profile or command "x"` (exit 2) | Not a command, and neither `x` nor `claude-x` is in `profiles`. `ay list` shows the names. |
 | `ay: no default profile; ...` (exit 2) | Plain `ay` with no `default:` and not exactly one `claude-<account>` profile. Run `ay default <name>`. |
-| `ay: claude not found on PATH` (exit 1) | Claude Code is not installed, or its directory is missing from the `PATH` of this shell. `ay doctor` shows what `ay` sees. |
+| `ay: claude not found on PATH; install Claude Code with: ...` (exit 1) | Run the command it prints, then open a new terminal. If `claude` is already in `~/.local/bin`, the message says to add that directory to `PATH` instead. |
+| `ay: Claude Code 2.1.300 is too old, ay needs 2.1.354 or later` (exit 1) | Run `claude update`. A Homebrew install isn't updated by that command: use `brew upgrade claude-code`. If the newest version you can get is still older, set `min_claude_version` in the config. |
+| `warning: cannot tell the Claude Code version` | `claude --version` failed or printed no `X.Y.Z`. `ay` starts it anyway. |
 | `ay: gateway main: read gateway config: open ...` (exit 1) | The gateway's `config:` path in your config does not exist. |
 | `ay: gateway main: empty client key (... access.api-keys)` (exit 1) | The gateway config has no client key under `access.api-keys`. Add one, or use `key_env`. |
 | `FAIL gateway main ...: connection refused` in `ay doctor` | The gateway is not running at that `url`. Start it; `ay` does not. |

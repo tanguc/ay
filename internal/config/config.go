@@ -45,8 +45,23 @@ type Config struct {
 	// directory of the ay binary
 	LinksDir string `yaml:"links_dir"`
 
+	// MinClaudeVersion replaces DefaultMinClaude when set
+	MinClaudeVersion string `yaml:"min_claude_version"`
+
 	// Path is where the config was loaded from
 	Path string `yaml:"-"`
+}
+
+// DefaultMinClaude is the oldest Claude Code ay starts: the first release
+// that knows Opus 5.6 and Sonnet 5.6.
+const DefaultMinClaude = "2.1.354"
+
+// MinClaude is the oldest Claude Code version ay starts with this config.
+func (c *Config) MinClaude() string {
+	if c.MinClaudeVersion != "" {
+		return c.MinClaudeVersion
+	}
+	return DefaultMinClaude
 }
 
 type ClaudeModels struct {
@@ -387,6 +402,8 @@ func (c *Config) expand(home string) {
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
+var versionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+
 var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 var providers = map[string]bool{"claude": true, "copilot": true, "codex": true, "antigravity": true}
@@ -429,6 +446,9 @@ func (c *Config) Validate() error {
 		if err := c.validateProfile(name, c.Profiles[name]); err != nil {
 			return fmt.Errorf("profile %s: %w", name, err)
 		}
+	}
+	if c.MinClaudeVersion != "" && !versionRe.MatchString(c.MinClaudeVersion) {
+		return fmt.Errorf("min_claude_version must look like %s, got %q", DefaultMinClaude, c.MinClaudeVersion)
 	}
 	if c.LinksDir != "" && !filepath.IsAbs(c.LinksDir) {
 		return fmt.Errorf("links_dir must be an absolute path or start with ~/, got %q", c.LinksDir)

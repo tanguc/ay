@@ -35,7 +35,7 @@ profiles:
 func newPickHarness(t *testing.T, pickTo string) *harness {
 	t.Helper()
 	h := newHarness(t, pickCfg)
-	h.app.env["PATH"] = "/usr/bin:/bin"
+	h.app.env["PATH"] += ":/usr/bin:/bin"
 	h.app.env["PICK_TO"] = pickTo
 	return h
 }

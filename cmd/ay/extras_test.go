@@ -39,7 +39,7 @@ func (h *harness) preLog(t *testing.T) string {
 func TestRunWithEnvPreAndMacros(t *testing.T) {
 	h := newHarness(t, hooksCfg)
 	h.app.env["GONE"] = "inherited"
-	h.app.env["PATH"] = "/usr/bin:/bin"
+	h.app.env["PATH"] += ":/usr/bin:/bin"
 	if code := h.app.main([]string{"work", "--no-mem", "-c"}); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.errOut.String())
 	}
@@ -64,7 +64,7 @@ func TestRunWithEnvPreAndMacros(t *testing.T) {
 
 func TestFailingPreAbortsLaunch(t *testing.T) {
 	h := newHarness(t, hooksCfg)
-	h.app.env["PATH"] = "/usr/bin:/bin"
+	h.app.env["PATH"] += ":/usr/bin:/bin"
 	if code := h.app.main([]string{"run", "failing"}); code != 7 {
 		t.Fatalf("exit %d, want 7: %s", code, h.errOut.String())
 	}

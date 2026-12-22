@@ -43,8 +43,9 @@ func newHarness(t *testing.T, src string) *harness {
 	os.MkdirAll(filepath.Join(dir, "bin"), 0o755)
 	os.WriteFile(filepath.Join(dir, "bin", "ay"), []byte("#!/bin/sh\n"), 0o755)
 	h := &harness{dir: dir}
+	h.claude(t, "echo '2.1.354 (Claude Code)'")
 	h.app = &app{
-		env:    map[string]string{"AY_CONFIG": path, "PATH": "/nonexistent"},
+		env:    map[string]string{"AY_CONFIG": path, "PATH": filepath.Join(dir, "claude-bin")},
 		home:   "/home/test",
 		stdout: &h.out,
 		stderr: &h.errOut,
@@ -56,6 +57,17 @@ func newHarness(t *testing.T, src string) *harness {
 		},
 	}
 	return h
+}
+
+// claude puts a claude with the given shell body on the harness PATH.
+func (h *harness) claude(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(h.dir, "claude-bin", "claude")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestShellInit(t *testing.T) {
@@ -188,7 +200,7 @@ func TestRunWithoutClaudeOnPath(t *testing.T) {
 	if code := h.app.main([]string{"run", "glm"}); code != 1 {
 		t.Errorf("exit %d", code)
 	}
-	if got := h.errOut.String(); got != "ay: claude not found on PATH\n" {
+	if got := h.errOut.String(); got != "ay: claude not found on PATH; install Claude Code with: curl -fsSL https://claude.ai/install.sh | bash\n" {
 		t.Errorf("stderr %q", got)
 	}
 }

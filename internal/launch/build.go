@@ -42,6 +42,9 @@ type Plan struct {
 	// They get Env plus AY_GATEWAY_URL set to GatewayURL.
 	Pre        []config.Command
 	GatewayURL string
+
+	// MinClaude is the oldest Claude Code version this plan may start
+	MinClaude string
 }
 
 // owned vars never pass through from the parent: ay sets them from
@@ -209,7 +212,7 @@ func Build(in Input) (*Plan, error) {
 	if p.Pick != nil {
 		return nil, config.Usagef("profile %s only picks a profile at launch, it cannot be built", name)
 	}
-	plan := &Plan{Profile: name, PickedFrom: in.PickedFrom}
+	plan := &Plan{Profile: name, PickedFrom: in.PickedFrom, MinClaude: c.MinClaude()}
 	if aliasNotice != "" {
 		plan.Notices = append(plan.Notices, aliasNotice)
 	}
