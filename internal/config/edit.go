@@ -51,6 +51,29 @@ func PutProfile(path, home, name string, p AccountProfile) error {
 	})
 }
 
+// SetDefault sets the top-level default to name, or removes it when name
+// is empty, keeping the rest of the file and its comments. A new key goes
+// right after version.
+func SetDefault(path, home, name string) error {
+	return editFile(path, home, func(root *yaml.Node) error {
+		if name == "" || mapValue(root, "default", false) != nil {
+			setScalar(root, "default", name)
+			return nil
+		}
+		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "default", HeadComment: "the profile plain ay runs, change it with ay default <name>"}
+		val := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}
+		at := 0
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			if root.Content[i].Value == "version" {
+				at = i + 2
+				break
+			}
+		}
+		root.Content = append(root.Content[:at], append([]*yaml.Node{key, val}, root.Content[at:]...)...)
+		return nil
+	})
+}
+
 // NewAccount is the account entry ay login writes after signing in.
 type NewAccount struct {
 	Provider string `yaml:"provider"`
@@ -112,8 +135,9 @@ func SetProfileKey(path, home, name, sum, keyEnv string) error {
 var generated = map[string]bool{"account": true, "models": true, "key_sha256": true, "key_env": true}
 
 // RemoveProfile deletes profiles.<name> when it holds only keys ay login
-// writes. A profile with other keys stays, without key_sha256 and key_env.
-// It reports whether the profile was deleted.
+// writes, and clears default when it named that profile. A profile with
+// other keys stays, without key_sha256 and key_env. It reports whether the
+// profile was deleted.
 func RemoveProfile(path, home, name string) (deleted bool, err error) {
 	err = editFile(path, home, func(root *yaml.Node) error {
 		profiles := mapValue(root, "profiles", false)
@@ -134,6 +158,10 @@ func RemoveProfile(path, home, name string) (deleted bool, err error) {
 			}
 			profiles.Content = append(profiles.Content[:i], profiles.Content[i+2:]...)
 			deleted = true
+			// the config would not load with a default naming a removed profile
+			if d := mapValue(root, "default", false); d != nil && d.Value == name {
+				setScalar(root, "default", "")
+			}
 			return nil
 		}
 		return nil

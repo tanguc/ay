@@ -177,3 +177,80 @@ func TestPutAccountAddsBlockBeforeProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestSetDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(path, []byte(editSrc), 0o640)
+	if err := SetDefault(path, "/home/test", "glm"); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	// right after version, comments kept
+	if !strings.Contains(string(data), "version: 1\n# the profile plain ay runs, change it with ay default <name>\ndefault: glm\n") ||
+		!strings.Contains(string(data), "# my ay config") || !strings.Contains(string(data), "# keep me") {
+		t.Errorf("config:\n%s", data)
+	}
+	if c, err := Load(path, "/home/test"); err != nil || c.Default != "glm" {
+		t.Fatalf("%v %v", c, err)
+	}
+
+	// replaced in place, with its comment
+	if err := SetDefault(path, "/home/test", "claude-work"); err == nil {
+		t.Error("a default naming a missing profile was written")
+	}
+	data, _ = os.ReadFile(path)
+	if !strings.Contains(string(data), "default: glm\n") {
+		t.Errorf("failed write changed the file:\n%s", data)
+	}
+	os.WriteFile(path, []byte(strings.Replace(string(data), "default: glm", "default: glm # mine", 1)), 0o640)
+	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", "")); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetDefault(path, "/home/test", "claude-work"); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	if strings.Count(string(data), "default:") != 1 || !strings.Contains(string(data), "default: claude-work") {
+		t.Errorf("config:\n%s", data)
+	}
+
+	// removed
+	if err := SetDefault(path, "/home/test", ""); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	if strings.Contains(string(data), "default:") {
+		t.Errorf("config:\n%s", data)
+	}
+	if err := SetDefault(path, "/home/test", ""); err != nil {
+		t.Errorf("clearing an unset default: %v", err)
+	}
+}
+
+func TestRemoveProfileClearsItsDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(path, []byte(editSrc), 0o600)
+	if err := PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", "")); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetDefault(path, "/home/test", "claude-work"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := RemoveProfile(path, "/home/test", "claude-work"); !ok || err != nil {
+		t.Fatalf("%v %v", ok, err)
+	}
+	c, err := Load(path, "/home/test")
+	if err != nil || c.Default != "" {
+		t.Errorf("default %q err %v", c.Default, err)
+	}
+
+	// another profile's removal leaves the default alone
+	PutProfile(path, "/home/test", "claude-work", NewAccountProfile("work", "", ""))
+	SetDefault(path, "/home/test", "glm")
+	if ok, _ := RemoveProfile(path, "/home/test", "claude-work"); !ok {
+		t.Fatal("not removed")
+	}
+	if c, _ := Load(path, "/home/test"); c.Default != "glm" {
+		t.Errorf("default %q", c.Default)
+	}
+}

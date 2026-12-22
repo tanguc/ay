@@ -32,16 +32,17 @@ Signed in as jane@acme.example. Account name [acme]:
 Done.
   account    acme (claude, gateway main)
   signed in  jane@acme.example
-  command    cc-claude-acme
+
+run: ay
 ```
 
-Press Enter to keep the name or type another. Then, in a new terminal:
+Press Enter to keep the name or type another. Then run Claude Code on that account:
 
 ```sh
-cc-claude-acme
+ay
 ```
 
-The `cc-` functions come from `eval "$(ay shell-init zsh)"` in your `~/.zshrc`; `ay login` prints that line when the current shell does not have it yet (see [Shell functions](#shell-functions)).
+The first Claude account you sign in becomes the default profile. Plain `ay` runs it, and `ay acme` runs a profile or account by name (see [Commands](#commands)). No shell setup is needed; the optional [shell commands](#optional-shell-commands) are still there.
 
 ## Requirements
 
@@ -107,9 +108,9 @@ ay doctor
 
 `ay doctor` prints one `ok` or `FAIL` line each for the config, `claude`, every gateway, every account credential and every pinned profile (its key is in the gateway, a pin lists it, the pin matches the account's credential, no pin is left without a profile), and exits 1 if any failed.
 
-### Shell functions
+### Optional: shell commands
 
-`ay shell-init` prints one function per profile, named `<shell_prefix><profile>`, so `cc-glm` runs `ay run glm`. It also exports `AY_SHELL_INIT=1`, which is how `ay login` knows the line is already in your rc file. For zsh, add to `~/.zshrc` after the `PATH` line:
+You do not need these: `ay` and `ay <name>` start Claude Code on their own. If you like one command per profile, `ay shell-init` prints one function per profile, named `<shell_prefix><profile>`, so `cc-glm` runs `ay run glm`. For zsh, add to `~/.zshrc` after the `PATH` line (the ay-shipyard installer does it with `--shell-functions`):
 
 ```sh
 command -v ay >/dev/null && eval "$(ay shell-init zsh)"
@@ -125,7 +126,8 @@ Path rules: `$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are reje
 
 ```yaml
 version: 1
-shell_prefix: cc-
+shell_prefix: cc-       # only for ay shell-init
+default: claude-work    # what plain ay runs; ay login sets it for the first Claude account
 
 claude_models:
   opus: claude-opus-5-5
@@ -147,7 +149,7 @@ accounts:            # ay login writes these
     email: me@example.com
 
 profiles:
-  work:
+  claude-work:
     account: work
     account_models: true
   glm:
@@ -179,15 +181,15 @@ For a Claude account the whole run is:
 1. Runs the gateway login and reads the email from the new credential. For an account already in the config, the credential must belong to its email. A new account is written into your config (`provider`, `gateway`, `email`), keeping its comments.
 2. Writes the `<model>-<account>` aliases on the credential, for clients that cannot send a key (iTerm, for example).
 3. Makes a pin: a new random client key in the gateway's `access.api-keys`, and an ay-bulkhead pin named after the account that lets that key reach only the account's credential file. It enables `account-scope` and adds it to `plugins.require` if needed. All of that goes to the gateway in one management API call, guarded by the config's ETag, so a running gateway picks it up without a restart.
-4. Writes profile `claude-<account>` into your config, so `cc-claude-<account>` runs Claude Code with the pin key. Your config's comments are kept. If that profile already exists for the account, only its `key_sha256` is set.
+4. Writes profile `claude-<account>` into your config, so `ay <account>` runs Claude Code with the pin key. When the config has no `default:` yet, the new profile becomes the default. Your config's comments are kept. If that profile already exists for the account, only its `key_sha256` is set.
 
-It ends with a short summary: the account, the email and the command to run, `cc-claude-<account>`.
+It ends with a short summary: the account, the email and the command to run, `run: ay` when the account's profile is the default, else `run: ay <account>`.
 
 `ay login <name>` does the same for a name of your choice: an account already in the config logs in again as before, a new one skips the name question (and still asks the provider unless `--provider` is given). For scripts and installers, `ay login --provider claude [--name N] [--yes]` asks nothing: without a terminal the proposed name is taken, and on a terminal `--yes` takes it. Without a terminal and without `--provider`, `ay login` stops with exit 2 before any login. `--gateway` picks the gateway when the config has several (default: `main`), and `--no-browser` makes the gateway print the URL instead of opening it.
 
 Codex, Copilot and Antigravity accounts get the account entry (Copilot accounts without an email: ay tells them apart by host) and, for Copilot, the `aliases` you list under the account (run `ay fix-aliases <account>` after adding them). They get no pin and no profile: account-scope pins and `claude-<account>` profiles are for Claude accounts.
 
-Running `ay login` again reuses the key and changes nothing when everything is in place. The unpinned first key (`access.api-keys[0]`) is never touched and keeps reaching every account, as the bare `cc-claude` profile expects.
+Running `ay login` again reuses the key and changes nothing when everything is in place. The unpinned first key (`access.api-keys[0]`) is never touched and keeps reaching every account, as the bare `claude` profile expects.
 
 Every Claude account gets a pin, the first one too. Otherwise the first account's profile would start reaching the second account as soon as it is added. The one exception: if the account is the only Claude account on its gateway and the gateway has no management key or no ay-bulkhead, `ay login` skips the pin, says so, and writes the profile on the gateway key. From the second account on, both are required.
 
@@ -214,9 +216,12 @@ The same key goes into the gateway config as `management.secret-key` (the gatewa
 
 | Command | Does |
 |---|---|
-| `ay run <profile> [claude args...]` | build the environment, then exec `claude` |
-| `ay list` | profiles with label, main model, window, gateway, account |
-| `ay shell-init [zsh\|bash]` | one shell function per profile, for `eval "$(ay shell-init zsh)"` |
+| `ay` | start Claude Code on the default profile (see below) |
+| `ay <name> [claude args...]` | start Claude Code with the profile `<name>`, else `claude-<name>`: `ay acme`, `ay acme -c`, `ay acme --model x` |
+| `ay run <profile> [claude args...]` | the same with the exact profile name; build the environment, then exec `claude` |
+| `ay default [name]` | show the default profile, or set it (a profile or an account name) |
+| `ay list` | profiles with label, main model, window, gateway, account; the default is marked |
+| `ay shell-init [zsh\|bash]` | optional: one shell function per profile, for `eval "$(ay shell-init zsh)"` |
 | `ay env <profile> [claude args...]` | the environment and argv `run` would use, secrets redacted |
 | `ay login [account] [--provider p] [--name n] [--gateway g] [--yes] [--no-browser]` | sign in, name the account from its email and write it to the config, then aliases, and for Claude a pin key and a `claude-<account>` profile |
 | `ay logout <account>` | remove the account's pin key, pin, profile and aliases (the credential stays) |
@@ -225,7 +230,11 @@ The same key goes into the gateway config as `management.secret-key` (the gatewa
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
 
-Running `ay` with no arguments prints the same list to stderr and exits 2.
+Plain `ay` runs the profile named by `default:` in the config. Without it, `ay` runs the only `claude-<account>` profile when there is exactly one. Otherwise it prints the profile list and a hint, and exits 2. Without a config it fails with `read config`, as every command does. `ay login` sets `default:` to the first `claude-<account>` profile it writes when none is set, and `ay logout` clears it when it pointed at the profile it removes. `ay default <name>` changes it by hand and keeps the comments in the file.
+
+Account names cannot be a command name (`run`, `list`, `shell-init`, `env`, `login`, `logout`, `fix-aliases`, `doctor`, `version`, `help`, `default`), since `ay <name>` would run the command instead. `ay login` refuses such a name and proposes `<name>-2` instead.
+
+`ay help` prints the command list to stdout.
 
 Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
@@ -259,7 +268,7 @@ What `ay` puts on the machine:
 | `~/.config/ay/config.yaml` | the config | the installer or you; `ay login` adds `accounts.<account>` entries and `claude-<account>` profiles, `ay logout` removes the profiles |
 | `~/.config/ay/<gateway>.management-key` | the gateway management key | the installer, or you; `ay` only reads it |
 | gateway config, through its management API | one client key and one `account-scope` pin per account, `account-scope` enabled and required | `ay login`; `ay logout` removes them |
-| `~/.zshrc` / `~/.bashrc` | the `PATH` and `eval "$(ay shell-init ...)"` lines | you, at install; `ay` never edits rc files |
+| `~/.zshrc` / `~/.bashrc` | the `PATH` line, and the optional `eval "$(ay shell-init ...)"` line | you, at install; `ay` never edits rc files |
 | each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |
 | `.ay-*.tmp` next to a credential | temporary copy, renamed over the credential or deleted within the same run | `ay fix-aliases`; only a crash can leave one |
 
@@ -272,7 +281,7 @@ rm ~/.local/bin/ay
 rm -r ~/.config/ay
 ```
 
-Delete the `ay shell-init` line from your rc file (and the `PATH` line if nothing else needs it), then open a new terminal.
+Delete the `ay shell-init` line, if you added it, from your rc file (and the `PATH` line if nothing else needs it), then open a new terminal.
 
 Run `ay logout <account>` for each account first, while `ay` is still installed: it removes the pin keys and pins from the gateway and turns `account-scope` off when nothing is left.
 
@@ -298,7 +307,8 @@ None. Install, update, run and uninstall all work as your own user, in your home
 | `ay: command not found` | `~/.local/bin` is not on `PATH`. Add the `PATH` line from the install steps and open a new terminal. |
 | `ay: read config: open .../config.yaml: no such file or directory` (exit 2) | No config yet. Write `~/.config/ay/config.yaml`, or set `AY_CONFIG`. `ay` never creates one. |
 | `ay: config: yaml: unmarshal errors: ... field X not found` (exit 2) | Unknown or misspelled key. Unknown keys are rejected. |
-| `ay: unknown profile "x"` (exit 2) | Not in `profiles`. `ay list` shows the names, with the shell prefix. |
+| `ay: unknown profile or command "x"` (exit 2) | Not a command, and neither `x` nor `claude-x` is in `profiles`. `ay list` shows the names. |
+| `ay: no default profile; ...` (exit 2) | Plain `ay` with no `default:` and not exactly one `claude-<account>` profile. Run `ay default <name>`. |
 | `ay: claude not found on PATH` (exit 1) | Claude Code is not installed, or its directory is missing from the `PATH` of this shell. `ay doctor` shows what `ay` sees. |
 | `ay: gateway main: read gateway config: open ...` (exit 1) | The gateway's `config:` path in your config does not exist. |
 | `ay: gateway main: empty client key (... access.api-keys)` (exit 1) | The gateway config has no client key under `access.api-keys`. Add one, or use `key_env`. |

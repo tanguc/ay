@@ -87,12 +87,17 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 		"acme: account written to",
 		"acme: pin acme set on gateway main",
 		"profile claude-acme written",
-		"  account    acme (claude, gateway main)\n  signed in  jane@acme.example\n  command    cc-claude-acme\n",
-		"Add this line to ~/.zshrc once",
-		`command -v ay >/dev/null && eval "$(ay shell-init zsh)"`,
+		"  account    acme (claude, gateway main)\n  signed in  jane@acme.example\n",
+		"acme: default profile set to claude-acme",
+		"\nrun: ay\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"shell-init", ".zshrc", "shell function", "cc-claude"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("summary still mentions %q:\n%s", bad, out)
 		}
 	}
 	args, _ := os.ReadFile(filepath.Join(p.dir, "args"))
@@ -148,7 +153,7 @@ func TestLoginTypedNameAndClash(t *testing.T) {
 		"Account name [acme-2]: ",
 		`account name "Bad Name": use lower-case letters, digits and dashes`,
 		"account acme already exists",
-		"command    cc-claude-team",
+		"\nrun: ay\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -191,7 +196,6 @@ func TestLoginWithoutTerminalNeedsProvider(t *testing.T) {
 func TestLoginNonInteractiveFlags(t *testing.T) {
 	p := newPinHarness(t, starterCfg)
 	p.claudeGateway(t, "jane@acme.example")
-	p.app.env["AY_SHELL_INIT"] = "1"
 	// on a terminal, --yes skips the question
 	if code := p.run(t, true, "", "login", "--provider=claude", "--name", "ci", "--yes", "--no-browser"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
@@ -199,7 +203,7 @@ func TestLoginNonInteractiveFlags(t *testing.T) {
 	if strings.Contains(p.out.String(), "Account name") || strings.Contains(p.out.String(), "Which provider") {
 		t.Errorf("asked:\n%s", p.out.String())
 	}
-	if !strings.Contains(p.out.String(), "Open a new terminal, or run eval \"$(ay shell-init zsh)\", to get cc-claude-ci.") {
+	if !strings.Contains(p.out.String(), "\nrun: ay\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 	args, _ := os.ReadFile(filepath.Join(p.dir, "args"))
@@ -217,7 +221,7 @@ func TestLoginUndeclaredNameAsksProvider(t *testing.T) {
 	if code := p.run(t, true, "1\n", "login", "lab"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if strings.Contains(p.out.String(), "Account name") || !strings.Contains(p.out.String(), "command    cc-claude-lab") {
+	if strings.Contains(p.out.String(), "Account name") || !strings.Contains(p.out.String(), "\nrun: ay\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 	if a := p.config(t).Accounts["lab"]; a == nil || a.Email != "jane@acme.example" {
@@ -258,7 +262,7 @@ func TestLoginNewCodexAccount(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "cc-claude") || len(p.gw.Requests) != 0 {
+	if strings.Contains(out, "run: ay") || len(p.gw.Requests) != 0 {
 		t.Errorf("claude setup ran for codex: %v\n%s", p.gw.Requests, out)
 	}
 	args, _ := os.ReadFile(filepath.Join(p.dir, "args"))
@@ -294,7 +298,7 @@ func TestLoginNewOnlyAccountWithoutManagementKey(t *testing.T) {
 	if code := p.run(t, false, "", "login", "--provider", "claude"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if !strings.Contains(p.out.String(), "acme: no pin (gateway main has no management key)") || !strings.Contains(p.out.String(), "cc-claude-acme") {
+	if !strings.Contains(p.out.String(), "acme: no pin (gateway main has no management key)") || !strings.Contains(p.out.String(), "\nrun: ay\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 	if prof := p.config(t).Profiles["claude-acme"]; prof == nil || prof.KeySHA256 != "" {
@@ -311,7 +315,7 @@ func TestLoginDeclaredAccountChecksProvider(t *testing.T) {
 	if code := p.run(t, false, "", "login", "work"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if !strings.Contains(p.out.String(), "work: logged in") || !strings.Contains(p.out.String(), "command    cc-claude-work") {
+	if !strings.Contains(p.out.String(), "work: logged in") || !strings.Contains(p.out.String(), "\nrun: ay\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 }
@@ -325,5 +329,169 @@ func TestParseLoginArgs(t *testing.T) {
 		if _, err := parseLoginArgs(bad); !config.IsUsage(err) {
 			t.Errorf("%v: %v", bad, err)
 		}
+	}
+}
+
+func TestLoginSetsDefaultOnlyWhenUnset(t *testing.T) {
+	p := newPinHarness(t, pinCfg)
+	if code := p.login(t, "work", "me@example.com"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "claude-work" {
+		t.Fatalf("default %q", d)
+	}
+	if !strings.Contains(p.out.String(), "\nrun: ay\n") {
+		t.Errorf("first account:\n%s", p.out.String())
+	}
+
+	// a second account leaves the default alone and says how to run it
+	if code := p.login(t, "home", "home@example.com"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "claude-work" {
+		t.Errorf("default moved to %q", d)
+	}
+	if !strings.Contains(p.out.String(), "\nrun: ay home\n") || strings.Contains(p.out.String(), "default profile set") {
+		t.Errorf("second account:\n%s", p.out.String())
+	}
+
+	// logging in again to the default account still says run: ay
+	if code := p.login(t, "work", "me@example.com"); code != 0 || !strings.Contains(p.out.String(), "\nrun: ay\n") {
+		t.Errorf("relogin exit %d:\n%s", code, p.out.String())
+	}
+
+	// plain ay runs the default account, ay home the other one
+	if code := p.app.main(nil); code != 0 || p.plan.Profile != "claude-work" {
+		t.Errorf("ay: exit %d plan %+v", code, p.plan)
+	}
+	if code := p.app.main([]string{"home", "-c"}); code != 0 || p.plan.Profile != "claude-home" || p.plan.Argv[len(p.plan.Argv)-1] != "-c" {
+		t.Errorf("ay home: exit %d plan %+v", code, p.plan)
+	}
+}
+
+func TestLoginKeepsAnExistingDefault(t *testing.T) {
+	p := newPinHarness(t, strings.Replace(pinCfg, "version: 1\n", "version: 1\ndefault: glm\n", 1))
+	if code := p.login(t, "work", "me@example.com"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "glm" {
+		t.Errorf("default %q", d)
+	}
+	if !strings.Contains(p.out.String(), "\nrun: ay work\n") {
+		t.Errorf("out:\n%s", p.out.String())
+	}
+}
+
+func TestLoginNewAccountWithoutPinSetsDefault(t *testing.T) {
+	p := newPinHarness(t, strings.Replace(starterCfg, "    management_key_file: DIR/main.management-key\n", "", 1))
+	p.claudeGateway(t, "jane@acme.example")
+	if code := p.run(t, false, "", "login", "--provider", "claude"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "claude-acme" || !strings.Contains(p.out.String(), "\nrun: ay\n") {
+		t.Errorf("default %q:\n%s", d, p.out.String())
+	}
+}
+
+func TestLoginCodexLeavesDefaultUnset(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.fakeGateway(t, "codex-jane@acme.example-pro.json", `{"type":"codex","email":"jane@acme.example","access_token":"fake"}`)
+	if code := p.run(t, false, "", "login", "--provider", "codex"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "" {
+		t.Errorf("default %q", d)
+	}
+}
+
+func TestLogoutClearsDefault(t *testing.T) {
+	p := newPinHarness(t, pinCfg)
+	p.login(t, "work", "me@example.com")
+	p.login(t, "home", "home@example.com")
+
+	// not the default: it stays
+	if code := p.app.main([]string{"logout", "home"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "claude-work" || strings.Contains(p.out.String(), "default profile cleared") {
+		t.Errorf("default %q:\n%s", d, p.out.String())
+	}
+
+	p.out.Reset()
+	if code := p.app.main([]string{"logout", "work"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "" || !strings.Contains(p.out.String(), "work: default profile cleared") {
+		t.Errorf("default %q:\n%s", d, p.out.String())
+	}
+	if strings.Contains(p.configText(t), "default:") {
+		t.Errorf("config:\n%s", p.configText(t))
+	}
+}
+
+func TestLogoutKeepsDefaultOfKeptProfile(t *testing.T) {
+	// a profile with keys of its own survives logout, so it can stay the default
+	p := newPinHarness(t, pinCfg+"  claude-work: {account: work, account_models: true, label: Work}\n")
+	p.login(t, "work", "me@example.com")
+	if err := config.SetDefault(filepath.Join(p.dir, "config.yaml"), "/home/test", "claude-work"); err != nil {
+		t.Fatal(err)
+	}
+	if code := p.app.main([]string{"logout", "work"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if d := p.config(t).Default; d != "claude-work" {
+		t.Errorf("default %q", d)
+	}
+}
+
+func TestLogoutOfLastAccountThenPlainAyListsProfiles(t *testing.T) {
+	p := newPinHarness(t, pinCfg)
+	p.login(t, "work", "me@example.com")
+	p.app.main([]string{"logout", "work"})
+	p.out.Reset()
+	p.errOut.Reset()
+	if code := p.app.main(nil); code != 2 || !strings.Contains(p.errOut.String(), "no default profile") || !strings.Contains(p.out.String(), "glm") {
+		t.Errorf("exit %d out %q err %q", code, p.out.String(), p.errOut.String())
+	}
+}
+
+func TestLoginRefusesCommandNames(t *testing.T) {
+	for _, name := range reserved {
+		p := newPinHarness(t, starterCfg)
+		p.claudeGateway(t, "jane@acme.example")
+		if code := p.run(t, false, "", "login", name, "--provider", "claude"); code != 2 {
+			t.Errorf("%s: exit %d", name, code)
+		}
+		if !strings.Contains(p.errOut.String(), "is an ay command") {
+			t.Errorf("%s: stderr %q", name, p.errOut.String())
+		}
+		if _, err := os.Stat(filepath.Join(p.dir, "args")); err == nil {
+			t.Errorf("%s: the gateway login ran", name)
+		}
+	}
+}
+
+func TestLoginTypedCommandNameIsAskedAgain(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.claudeGateway(t, "jane@acme.example")
+	if code := p.run(t, true, "claude\nlist\ndefault\nwork\n", "login"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if n := strings.Count(p.out.String(), `account name "list" is an ay command`) + strings.Count(p.out.String(), `account name "default" is an ay command`); n != 2 {
+		t.Errorf("out:\n%s", p.out.String())
+	}
+	if p.config(t).Accounts["work"] == nil {
+		t.Errorf("accounts %v", p.config(t).Accounts)
+	}
+}
+
+func TestLoginProposalSkipsCommandNames(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.claudeGateway(t, "jane@run.example")
+	if code := p.run(t, false, "", "login", "--provider", "claude"); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if !strings.Contains(p.out.String(), "Account name: run-2\n") || p.config(t).Accounts["run-2"] == nil {
+		t.Errorf("out:\n%s", p.out.String())
 	}
 }

@@ -129,7 +129,7 @@ func TestList(t *testing.T) {
 	h := newHarness(t, cfg)
 	h.app.main([]string{"list"})
 	out := h.out.String()
-	for _, want := range []string{"cc-glm", "zai/glm-5.2[1m]", "200000", "cc-old-name", "-> glm", "claude-opus-5-5-work"} {
+	for _, want := range []string{"glm", "zai/glm-5.2[1m]", "200000", "old-name", "-> glm", "claude-opus-5-5-work"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -165,15 +165,15 @@ func TestHelp(t *testing.T) {
 			t.Errorf("%s: stdout %q stderr %q", arg, h.out.String(), h.errOut.String())
 		}
 	}
-	for _, cmd := range []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version"} {
+	for _, cmd := range []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "default"} {
 		if !strings.Contains(usage, "  "+cmd+" ") {
 			t.Errorf("usage does not list %s", cmd)
 		}
 	}
-	// no arguments is a usage error: text goes to stderr
+	// an unknown flag is a usage error: text goes to stderr
 	h := newHarness(t, cfg)
-	if code := h.app.main(nil); code != 2 || h.out.Len() != 0 || !strings.HasPrefix(h.errOut.String(), "usage: ay") {
-		t.Errorf("no args: exit %d stdout %q stderr %q", code, h.out.String(), h.errOut.String())
+	if code := h.app.main([]string{"--bogus"}); code != 2 || h.out.Len() != 0 || !strings.Contains(h.errOut.String(), "usage: ay") {
+		t.Errorf("--bogus: exit %d stdout %q stderr %q", code, h.out.String(), h.errOut.String())
 	}
 }
 

@@ -197,3 +197,65 @@ func TestSkipPermsDefaultsOn(t *testing.T) {
 		t.Error("skip_permissions: false should be off")
 	}
 }
+
+func TestResolveProfile(t *testing.T) {
+	c, err := Parse([]byte(base+`
+accounts:
+  acme: {provider: claude, gateway: main, email: a@acme.example}
+profiles:
+  claude: {model: m}
+  claude-acme: {account: acme, model: m}
+  glm: {model: m}
+  both: {model: m}
+  claude-both: {model: m}
+`), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{"glm": "glm", "acme": "claude-acme", "claude-acme": "claude-acme", "claude": "claude", "both": "both"} {
+		if got, ok := c.ResolveProfile(in); !ok || got != want {
+			t.Errorf("%s -> %q %v, want %s", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"nope", "cc-glm", "", "claude-nope"} {
+		if got, ok := c.ResolveProfile(in); ok {
+			t.Errorf("%q resolved to %q", in, got)
+		}
+	}
+}
+
+func TestDefaultProfile(t *testing.T) {
+	acct := "accounts:\n  a: {provider: claude, gateway: main, email: a@x.example}\n  b: {provider: claude, gateway: main, email: b@x.example}\n"
+	cases := []struct {
+		name, src, want string
+	}{
+		{"set wins", "default: glm\n" + acct + "profiles:\n  glm: {model: m}\n  claude-a: {account: a, model: m}\n", "glm"},
+		{"only account profile", acct + "profiles:\n  glm: {model: m}\n  claude: {model: m}\n  claude-a: {account: a, model: m}\n", "claude-a"},
+		{"two account profiles", acct + "profiles:\n  claude-a: {account: a, model: m}\n  claude-b: {account: b, model: m}\n", ""},
+		{"no account profile", "profiles:\n  glm: {model: m}\n  claude: {model: m}\n", ""},
+		{"alias is not a candidate", acct + "profiles:\n  glm: {model: m}\n  claude-old: {alias_of: glm}\n", ""},
+		{"no profiles", "", ""},
+	}
+	for _, tc := range cases {
+		src := base
+		if strings.HasPrefix(tc.src, "default:") {
+			src = strings.Replace(base, "version: 1\n", "version: 1\n"+strings.SplitN(tc.src, "\n", 2)[0]+"\n", 1)
+			tc.src = strings.SplitN(tc.src, "\n", 2)[1]
+		}
+		c, err := Parse([]byte(src+tc.src), home)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got, ok := c.DefaultProfile()
+		if got != tc.want || ok != (tc.want != "") {
+			t.Errorf("%s: %q %v, want %q", tc.name, got, ok, tc.want)
+		}
+	}
+}
+
+func TestDefaultMustNameAProfile(t *testing.T) {
+	src := strings.Replace(base, "version: 1\n", "version: 1\ndefault: nope\n", 1) + "profiles:\n  glm: {model: m}\n"
+	if _, err := Parse([]byte(src), home); err == nil || !strings.Contains(err.Error(), `default: unknown profile "nope"`) {
+		t.Errorf("err %v", err)
+	}
+}

@@ -1,6 +1,7 @@
 version: 1
 shell_prefix: cc-
 skip_permissions: true
+default: claude-work       # what plain ay runs; ay default <name> changes it
 
 claude_models:
   opus: claude-opus-5-5

@@ -29,9 +29,13 @@ var (
 	commit  = ""
 )
 
-const usage = `usage: ay <command> [args]
+const usage = `usage: ay [profile [claude args...]]
+       ay <command> [args]
 
-  run <profile> [claude args...]  start claude code with a profile
+  (no arguments)                  start claude code on the default profile
+  <profile> [claude args...]      start claude code with a profile; acme also finds claude-acme
+  run <profile> [claude args...]  same, the profile name must be exact
+  default [profile]               show the default profile, or set it
   list                            list profiles
   shell-init [zsh|bash]           print one shell function per profile
   env <profile> [claude args...]  print the environment and argv run would use
@@ -88,13 +92,17 @@ func environ() map[string]string {
 	return env
 }
 
+// reserved are the subcommand names: ay <name> never reaches a profile
+// called that, so ay login does not give them to an account.
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default"}
+
 func (a *app) main(args []string) int {
+	var err error
 	if len(args) == 0 {
-		fmt.Fprint(a.stderr, usage)
-		return 2
+		err = a.runDefault()
+		return a.finish(err)
 	}
 	cmd, rest := args[0], args[1:]
-	var err error
 	switch cmd {
 	case "run":
 		err = a.run(rest)
@@ -112,13 +120,23 @@ func (a *app) main(args []string) int {
 		err = a.fixAliases(rest)
 	case "doctor":
 		err = a.doctor(rest)
+	case "default":
+		err = a.defaultCmd(rest)
 	case "version":
 		fmt.Fprintln(a.stdout, versionString())
 	case "help", "-h", "--help":
 		fmt.Fprint(a.stdout, usage)
 	default:
-		err = config.Usagef("unknown command %q\n\n%s", cmd, usage)
+		if strings.HasPrefix(cmd, "-") {
+			err = config.Usagef("unknown command %q\n\n%s", cmd, usage)
+		} else {
+			err = a.runNamed(cmd, rest)
+		}
 	}
+	return a.finish(err)
+}
+
+func (a *app) finish(err error) int {
 	if err == nil {
 		return 0
 	}
@@ -141,7 +159,7 @@ func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return launch.Build(launch.Input{Config: c, Profile: args[0], Args: args[1:], Env: a.env, Now: a.now(), Home: a.home})
+	return a.build(c, args[0], args[1:])
 }
 
 func (a *app) run(args []string) error {
@@ -149,10 +167,89 @@ func (a *app) run(args []string) error {
 	if err != nil {
 		return err
 	}
+	return a.start(plan)
+}
+
+func (a *app) start(plan *launch.Plan) error {
 	for _, n := range plan.Notices {
 		fmt.Fprintln(a.stderr, n)
 	}
 	return a.exec(plan)
+}
+
+func (a *app) build(c *config.Config, profile string, args []string) (*launch.Plan, error) {
+	return launch.Build(launch.Input{Config: c, Profile: profile, Args: args, Env: a.env, Now: a.now(), Home: a.home})
+}
+
+// runNamed is ay <name> [claude args...]: a profile, or claude-<name>.
+func (a *app) runNamed(name string, args []string) error {
+	c, err := a.load()
+	if err != nil {
+		return err
+	}
+	profile, ok := c.ResolveProfile(name)
+	if !ok {
+		return config.Usagef("unknown profile or command %q (profiles: %s; commands: see ay help)", name, profileList(c))
+	}
+	plan, err := a.build(c, profile, args)
+	if err != nil {
+		return err
+	}
+	return a.start(plan)
+}
+
+func profileList(c *config.Config) string {
+	if len(c.Profiles) == 0 {
+		return "none"
+	}
+	return strings.Join(c.ProfileNames(), ", ")
+}
+
+// runDefault is plain ay: the default profile, else the only account
+// profile, else the list of profiles to choose from.
+func (a *app) runDefault() error {
+	c, err := a.load()
+	if err != nil {
+		return err
+	}
+	profile, ok := c.DefaultProfile()
+	if !ok {
+		if err := a.writeList(c); err != nil {
+			return err
+		}
+		return config.Usagef("no default profile; run ay <profile>, or choose one with ay default <profile>")
+	}
+	plan, err := a.build(c, profile, nil)
+	if err != nil {
+		return err
+	}
+	return a.start(plan)
+}
+
+func (a *app) defaultCmd(args []string) error {
+	if len(args) > 1 {
+		return config.Usagef("usage: ay default [profile]")
+	}
+	c, err := a.load()
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		if c.Default == "" {
+			return errors.New("no default profile set; ay default <profile> sets one")
+		}
+		fmt.Fprintln(a.stdout, c.Default)
+		return nil
+	}
+	profile, ok := c.ResolveProfile(args[0])
+	if !ok {
+		return config.Usagef("unknown profile %q (profiles: %s)", args[0], profileList(c))
+	}
+	if err := config.SetDefault(c.Path, a.home, profile); err != nil {
+		return fmt.Errorf("write default: %w", err)
+	}
+	fmt.Fprintf(a.stdout, "default profile: %s\n", profile)
+	return nil
 }
 
 func (a *app) envCmd(args []string) error {
@@ -175,12 +272,23 @@ func (a *app) list(args []string) error {
 	if err != nil {
 		return err
 	}
+	return a.writeList(c)
+}
+
+// writeList prints the profile table to stdout. The default profile is
+// marked; with none set, the one plain ay would pick is.
+func (a *app) writeList(c *config.Config) error {
+	def, _ := c.DefaultProfile()
 	w := tabwriter.NewWriter(a.stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "PROFILE\tLABEL\tMAIN MODEL\tWINDOW\tGATEWAY\tACCOUNT")
 	for _, name := range c.ProfileNames() {
 		p := c.Profiles[name]
+		shown := name
+		if name == def {
+			shown += " (default)"
+		}
 		if p.AliasOf != "" {
-			fmt.Fprintf(w, "%s%s\t-> %s\t\t\t\t\n", c.Prefix(), name, p.AliasOf)
+			fmt.Fprintf(w, "%s\t-> %s\t\t\t\t\n", shown, p.AliasOf)
 			continue
 		}
 		m, err := c.ResolveModels(p)
@@ -210,7 +318,7 @@ func (a *app) list(args []string) error {
 		if label == "" {
 			label = "-"
 		}
-		fmt.Fprintf(w, "%s%s\t%s\t%s\t%s\t%s\t%s\n", c.Prefix(), name, label, main, win, gw, acct)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", shown, label, main, win, gw, acct)
 	}
 	return w.Flush()
 }

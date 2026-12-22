@@ -106,7 +106,7 @@ func TestLoginSetsUpPinProfileAndAliases(t *testing.T) {
 		t.Fatalf("exit %d: %s%s", code, p.out.String(), p.errOut.String())
 	}
 	out := p.out.String()
-	for _, want := range []string{"work: logged in", "work: pin work set on gateway main", "profile claude-work written", "cc-claude-work"} {
+	for _, want := range []string{"work: logged in", "work: pin work set on gateway main", "profile claude-work written", "run: ay\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

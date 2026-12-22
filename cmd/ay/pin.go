@@ -114,8 +114,8 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 		fmt.Fprintf(a.stdout, "%s: profile %s now uses the pin key\n", name, pname)
 	}
 	if keyEnv != "" {
-		fmt.Fprintf(a.stdout, "%s: gateway %s has no local config, so %s%s reads the key from $%s: export the gateway's access.api-keys entry whose sha256 starts with %s\n",
-			name, acct.Gateway, c.Prefix(), pname, keyEnv, res.Sum[:8])
+		fmt.Fprintf(a.stdout, "%s: gateway %s has no local config, so profile %s reads the key from $%s: export the gateway's access.api-keys entry whose sha256 starts with %s\n",
+			name, acct.Gateway, pname, keyEnv, res.Sum[:8])
 	}
 	return nil
 }
@@ -125,7 +125,14 @@ func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string) error {
 	if err := config.PutProfile(c.Path, a.home, pname, config.NewAccountProfile(name, sum, keyEnv)); err != nil {
 		return fmt.Errorf("write profile %s: %w", pname, err)
 	}
-	fmt.Fprintf(a.stdout, "%s: profile %s written to %s, open a new shell for %s%s\n", name, pname, c.Path, c.Prefix(), pname)
+	fmt.Fprintf(a.stdout, "%s: profile %s written to %s\n", name, pname, c.Path)
+	// the first profile written becomes what plain ay runs
+	if c.Default == "" {
+		if err := config.SetDefault(c.Path, a.home, pname); err != nil {
+			return fmt.Errorf("write default: %w", err)
+		}
+		fmt.Fprintf(a.stdout, "%s: default profile set to %s\n", name, pname)
+	}
 	return nil
 }
 
@@ -188,6 +195,9 @@ func (a *app) logout(args []string) error {
 		}
 		if deleted {
 			fmt.Fprintf(a.stdout, "%s: profile %s removed\n", name, pname)
+			if c.Default == pname {
+				fmt.Fprintf(a.stdout, "%s: default profile cleared\n", name)
+			}
 		} else {
 			fmt.Fprintf(a.stdout, "%s: profile %s has keys of your own, kept it without its pin key\n", name, pname)
 		}

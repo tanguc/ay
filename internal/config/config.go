@@ -23,6 +23,7 @@ type Config struct {
 	Version         int                 `yaml:"version"`
 	ShellPrefix     *string             `yaml:"shell_prefix"`
 	SkipPermissions *bool               `yaml:"skip_permissions"`
+	Default         string              `yaml:"default"`
 	ClaudeModels    ClaudeModels        `yaml:"claude_models"`
 	Gateways        map[string]*Gateway `yaml:"gateways"`
 	Accounts        map[string]*Account `yaml:"accounts"`
@@ -246,6 +247,38 @@ func (c *Config) SkipPerms() bool {
 	return *c.SkipPermissions
 }
 
+// ResolveProfile maps what a user typed to a profile: the profile of that
+// name, else claude-<name> (the profile ay login writes for an account).
+func (c *Config) ResolveProfile(name string) (string, bool) {
+	if c.Profiles[name] != nil {
+		return name, true
+	}
+	if pn := ProfileName(name); c.Profiles[pn] != nil {
+		return pn, true
+	}
+	return "", false
+}
+
+// DefaultProfile is the profile plain ay runs: default, else the only
+// claude-<account> profile.
+func (c *Config) DefaultProfile() (string, bool) {
+	if c.Default != "" {
+		return c.Default, true
+	}
+	only := ""
+	for _, n := range c.ProfileNames() {
+		p := c.Profiles[n]
+		if !strings.HasPrefix(n, "claude-") || p.Account == "" || p.AliasOf != "" {
+			continue
+		}
+		if only != "" {
+			return "", false
+		}
+		only = n
+	}
+	return only, only != ""
+}
+
 // ProfileNames returns profile names sorted.
 func (c *Config) ProfileNames() []string {
 	return sortedKeys(c.Profiles)
@@ -354,6 +387,9 @@ func (c *Config) Validate() error {
 		if err := c.validateProfile(name, c.Profiles[name]); err != nil {
 			return fmt.Errorf("profile %s: %w", name, err)
 		}
+	}
+	if c.Default != "" && c.Profiles[c.Default] == nil {
+		return fmt.Errorf("default: unknown profile %q", c.Default)
 	}
 	return nil
 }

@@ -304,6 +304,11 @@ func checkNewName(c *config.Config, name, provider string) error {
 	if !newNameRe.MatchString(name) {
 		return fmt.Errorf("account name %q: use lower-case letters, digits and dashes, 40 at most", name)
 	}
+	for _, r := range reserved {
+		if name == r {
+			return fmt.Errorf("account name %q is an ay command, pick another", name)
+		}
+	}
 	if c.Accounts[name] != nil {
 		return fmt.Errorf("account %s already exists", name)
 	}
@@ -370,15 +375,13 @@ func (a *app) loginSummary(c *config.Config, name, ident string) {
 		}
 		return
 	}
-	fn := c.Prefix() + config.ProfileName(name)
-	fmt.Fprintf(w, "  command    %s\n", fn)
-	shell, rc := "zsh", "~/.zshrc"
-	if filepath.Base(a.env["SHELL"]) == "bash" {
-		shell, rc = "bash", "~/.bashrc"
+	// setup wrote the profile and maybe the default after c was loaded
+	if fresh, err := a.load(); err == nil {
+		c = fresh
 	}
-	if a.env["AY_SHELL_INIT"] != "" {
-		fmt.Fprintf(w, "\nOpen a new terminal, or run eval \"$(ay shell-init %s)\", to get %s.\n", shell, fn)
+	if d, _ := c.DefaultProfile(); d == config.ProfileName(name) {
+		fmt.Fprintf(w, "\nrun: ay\n")
 		return
 	}
-	fmt.Fprintf(w, "\n%s is a shell function. Add this line to %s once, then open a new terminal:\n\n  command -v ay >/dev/null && eval \"$(ay shell-init %s)\"\n", fn, rc, shell)
+	fmt.Fprintf(w, "\nrun: ay %s\n", name)
 }

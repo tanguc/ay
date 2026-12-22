@@ -8,9 +8,12 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 
 | Command | Does |
 |---|---|
+| `ay` | `ay run <default profile>` |
+| `ay <name> [claude args...]` | when `<name>` is not a command: `ay run` on the profile `<name>`, else `claude-<name>` |
 | `ay run <profile> [claude args...]` | build the environment, then exec `claude` (replaces the ay process) |
-| `ay list` | profiles with label, main model, window, gateway, account |
-| `ay shell-init [zsh\|bash]` | prints one shell function per profile, `<prefix><name>() { ay run <name> "$@"; }` |
+| `ay default [name]` | prints `default`; with a name (profile, else `claude-<name>`) writes it |
+| `ay list` | profiles (plain names, the default marked) with label, main model, window, gateway, account |
+| `ay shell-init [zsh\|bash]` | optional: prints one shell function per profile, `<prefix><name>() { ay run <name> "$@"; }` |
 | `ay env <profile>` | prints the environment and argv `run` would use, secrets redacted; for debugging and tests |
 | `ay login [account] [--provider p] [--name n] [--gateway g] [--yes] [--no-browser]` | runs the gateway's login flow; for an account not in the config, asks the provider, names the account from the credential's email and writes it to the config; checks a declared account's credential belongs to it; applies its aliases, then for a claude account sets up its pin key, pin and `claude-<account>` profile |
 | `ay logout <account>` | removes the account's pin key, pin, `claude-<account>` profile and aliases; the credential and the account entry stay |
@@ -20,13 +23,18 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 
 Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
+**Default profile.** Plain `ay` runs `default`; unset, the only profile named `claude-*` that has an `account` and is not an `alias_of`; with none or several it prints `ay list` to stdout and `no default profile; ...` to stderr and exits 2. A dash-leading first argument is an unknown flag, not a profile. `ay <name>` with a name that is neither a profile nor `claude-<name>` exits 2 and lists the profiles. A profile with the name of a command is only reachable through `ay run`.
+
+**Reserved names:** `run list shell-init env login logout fix-aliases doctor version help default`. An account name, typed or proposed, may not be one of them (a proposal gets `-2`, like any clash), so `ay <account>` always means the account.
+
 ## Config
 
-`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are an error. `~` is expanded in every path. `ay` never creates the file (the installer writes the starter one: `claude_models`, gateways, the bare `claude` profile). Accounts and account profiles are written by `ay` itself: `ay login` adds `accounts.<account>` for a new sign-in and `profiles.claude-<account>`, `ay logout` removes the profile. Those two commands are the only writers: through the YAML node tree so comments stay, checked to load before the write, replaced atomically (a symlinked config stays a symlink), and refused if the file changed meanwhile.
+`$AY_CONFIG`, else `~/.config/ay/config.yaml`. Unknown keys are an error. `~` is expanded in every path. `ay` never creates the file (the installer writes the starter one: `claude_models`, gateways, the bare `claude` profile). Accounts and account profiles are written by `ay` itself: `ay login` adds `accounts.<account>` for a new sign-in and `profiles.claude-<account>` (and `default` when it is unset), `ay logout` removes the profile (and `default` when it named it). Those two commands, and `ay default`, are the only writers: through the YAML node tree so comments stay, checked to load before the write, replaced atomically (a symlinked config stays a symlink), and refused if the file changed meanwhile.
 
 ```yaml
 version: 1
 shell_prefix: cc-            # shell-init function names: cc-<profile>
+default: claude-work         # profile plain ay runs, must exist; ay login and ay default write it
 skip_permissions: true       # default true: adds --dangerously-skip-permissions; per-profile override
 
 claude_models:               # versions used by account profiles and alias rewrites
@@ -135,7 +143,7 @@ Ported from the zsh wrappers, each covered by a test.
 
 - **New account:** `ay login` with no account, or with a name the config does not have. Provider from `--provider` (`claude`, `codex`, `copilot`, `antigravity`; `chatgpt`, `gemini`, `github` accepted), else a numbered menu on a terminal, else exit 2 before any login. Gateway from `--gateway`, else the only one, else `main`. The name, when given, is checked before the login. After the login the newest fresh `<provider>-*.json` is the account (copilot: on github.com); its `.email` (copilot: `.username`) is who signed in. If a declared account of that provider on that gateway has that email (copilot: any github.com copilot account), that account is set up again, and a different `--name` is an error. Otherwise the name is `--name`, else the proposal, asked as `Signed in as <email>. Account name [<proposal>]:` on a terminal without `--yes`, else taken as is. The entry `{provider, gateway, email}` (no email for copilot) goes into `accounts:` (a missing block is added before `profiles:`), the config is reloaded, and the declared-account steps follow: aliases, then for claude the pin and profile. A failure after the write leaves the entry, and `ay login <account>` finishes the job.
 - **Name proposal:** domain = text after `@`; its organization label drops the TLD and a second-level `co`/`com`/`org`/`net`/`ac`/`edu`/`gov`/`ne`/`or` label under it and takes the last label left (`acme` for `acme.example`, `eu.acme.example`, `acme.co.uk`). When that label is a webmail provider (gmail, googlemail, outlook, hotmail, live, msn, icloud, me, mac, proton, protonmail, pm, yahoo, ymail, aol, gmx, mail, yandex, zoho, fastmail, hey, tuta, tutanota), the name comes from the local part without its `+tag`: its first word split on `.`, `_`, `-`, or all of it when that word is shorter than 2 characters. Otherwise it is the organization label. A copilot user name is used as is. Then lower case, every run of characters outside `a-z0-9` becomes one `-`, trimmed, cut at 40; empty falls back to the provider. While the name is an account, shares a pin name with one, or (claude) has a `claude-<name>` profile, `-2`, `-3`... is appended. Typed names must match `^[a-z0-9][a-z0-9-]{0,39}$` and pass the same checks.
-- **Summary:** account, provider, gateway, who signed in, and for claude the command `<prefix>claude-<account>`. `ay shell-init` exports `AY_SHELL_INIT=1`; when it is not set, the summary prints the `eval "$(ay shell-init <shell>)"` line to add to the rc file.
+- **Summary:** account, provider, gateway, who signed in, and for claude a last line `run: ay` when `claude-<account>` is what plain ay runs, else `run: ay <account>`. It says nothing about shell setup.
 
 ## Pins
 
@@ -146,9 +154,9 @@ Every claude account gets its own client key and an ay-bulkhead pin, so its prof
 - **Key:** 24 random bytes, hex. Stored only in the gateway's `access.api-keys`; the profile holds its SHA-256.
 - **Login, after aliases:** read `access/api-keys` (its ETag) then `plugins` from `/v8/management/config/...`. Reuse the profile's key when the gateway still has it; if the pin already lists exactly that key and glob, and account-scope is enabled and required, change nothing. Otherwise check the pin against account-scope's rules (name clashes, a key hash listed twice), then one `PATCH /v8/management/config` with `If-Match`: the key appended to `access.api-keys` (keys of an older version of this pin removed, `api-keys[0]` never), `plugins.enabled: true`, `account-scope` added to `plugins.require`, and `plugins.configs.account-scope` merged with `enabled: true`, the pin, and `priority: 1` / `default_scope: personal` when missing. A 412 retries from the reads, three times at most.
 - **Activation:** when account-scope was not active before, poll `GET /v0/management/plugins` for 10 seconds until it is registered and effective. If it does not come up (an ay-bulkhead older than 0.2.0 refuses pins with no other scope), PUT the old `plugins` and `access/api-keys` back and fail with a hint to upgrade. A plugin that was already active keeps reporting active even when it refuses a reconfigure, which is why the rules are checked before the write.
-- **Profile:** `claude-<account>` with `account`, `models` `{opus}`/`{sonnet}`/`{haiku}` (main `{opus}`), `key_sha256`, and `key_env: AY_KEY_<ACCOUNT>` when the gateway has no local `config`. An existing profile for the account only gets `key_sha256` (and `key_env`); a profile by that name for another account stops the login.
+- **Profile:** `claude-<account>` with `account`, `models` `{opus}`/`{sonnet}`/`{haiku}` (main `{opus}`), `key_sha256`, and `key_env: AY_KEY_<ACCOUNT>` when the gateway has no local `config`. An existing profile for the account only gets `key_sha256` (and `key_env`); a profile by that name for another account stops the login. A profile written while `default` is unset also becomes the `default` (the pinless first-account profile too); an existing profile never does.
 - **First account:** pinned like the others. When it is the only claude account on the gateway and the gateway has no management key or no account-scope library, the pin is skipped with a notice and the profile runs on the gateway key.
-- **Logout:** `PUT access/api-keys` without the pin's keys (first, so the key cannot outlive its pin unpinned), then, when no pin and no scope is left, `PUT plugins/require` without account-scope, then `PUT plugins/configs/account-scope` without the pin (and `enabled: false` when empty). Each write carries the ETag of the previous one. Then the profile goes (only if it holds nothing but the generated keys, else it loses `key_sha256`/`key_env`), then the aliases.
+- **Logout:** `PUT access/api-keys` without the pin's keys (first, so the key cannot outlive its pin unpinned), then, when no pin and no scope is left, `PUT plugins/require` without account-scope, then `PUT plugins/configs/account-scope` without the pin (and `enabled: false` when empty). Each write carries the ETag of the previous one. Then the profile goes (only if it holds nothing but the generated keys, else it loses `key_sha256`/`key_env`), in the same edit clearing `default` when it named that profile, then the aliases.
 - **Doctor:** each profile's key resolves; per gateway with a management key: account-scope installed and active when pins or pinned profiles exist, each pinned profile's hash is in a pin whose glob matches the account's credential, and every pin named after an account has a profile.
 
 ## Repo layout
