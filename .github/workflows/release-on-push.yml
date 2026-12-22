@@ -1,0 +1,53 @@
+name: release-on-push
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Work out the next version
+        id: next
+        run: |
+          set -euo pipefail
+          if [ -n "$(git tag --points-at HEAD --list 'v*')" ]; then
+            echo "HEAD is already tagged, nothing to release"
+            exit 0
+          fi
+          tag="$(bash .github/scripts/next-version.sh)"
+          if [ -z "$tag" ]; then
+            echo "no release-worthy commit since the last tag, build only"
+            exit 0
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists, build only"
+            exit 0
+          fi
+          echo "next release: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  # a tag pushed with GITHUB_TOKEN starts no workflow, so build and publish here.
+  # with an empty tag it still tests and builds, without publishing
+  release:
+    needs: version
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}

@@ -1,0 +1,127 @@
+name: release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: vX.Y.Z to tag and publish; empty builds and tests only
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# not the shared "release" group: the caller holds it and a called workflow
+# in the same group would wait on itself
+concurrency:
+  group: release-${{ inputs.tag || github.sha }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - name: Build darwin binaries
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse --short HEAD)"
+          version="${TAG#v}"
+          [ -n "$version" ] || version="dev-$commit"
+          for arch in arm64 amd64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=$version -X main.commit=$commit" \
+              -o "bin/$arch/ay" ./cmd/ay
+          done
+          echo "$version" > bin/version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin
+          path: bin/
+          if-no-files-found: error
+
+  # the go linker ad-hoc signs darwin/arm64 even when cross-compiling, but not
+  # amd64, so sign that one on macOS, only when publishing
+  sign:
+    if: inputs.tag != ''
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin
+          path: bin
+      - name: Ad-hoc sign
+        run: |
+          set -euo pipefail
+          codesign -s - -f bin/amd64/ay
+          for arch in arm64 amd64; do
+            codesign -v bin/$arch/ay
+            codesign -dv bin/$arch/ay 2>&1 | grep 'Signature=adhoc'
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin
+          path: bin/
+          overwrite: true
+          if-no-files-found: error
+
+  package:
+    needs: [build, sign]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.sign.result != 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin
+          path: bin
+      - name: Archives and checksums
+        run: |
+          set -euo pipefail
+          version="$(cat bin/version)"
+          mkdir -p dist
+          for arch in arm64 amd64; do
+            asset_arch="$arch"
+            [ "$arch" = arm64 ] && asset_arch=aarch64
+            stage="$(mktemp -d)"
+            install -m 0755 "bin/$arch/ay" "$stage/ay"
+            install -m 0644 README.md "$stage/README.md"
+            tar -C "$stage" --owner=0 --group=0 --numeric-owner \
+              -czf "dist/ay_${version}_darwin_${asset_arch}.tar.gz" ay README.md
+          done
+          (cd dist && LC_ALL=C sha256sum ay_*.tar.gz > checksums.txt)
+          cat dist/checksums.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+      - name: Tag and publish
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG already exists, not releasing again"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" --generate-notes
