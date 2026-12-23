@@ -142,6 +142,29 @@ func (a *app) noteUnlisted(c *config.Config, m *gateway.Mgmt, key, credID string
 	}
 }
 
+// missingModels are the models of an account's profile the gateway does not
+// offer for its credential; asking for one ends in "unknown provider for
+// model". wait gives the gateway time to load a new credential.
+func (a *app) missingModels(c *config.Config, m *gateway.Mgmt, key, credID string, wait time.Duration) ([]string, error) {
+	models, err := c.ResolveModels(c.Profiles[c.AccountProfile(key)])
+	if err != nil {
+		return nil, err
+	}
+	poll := a.pinOpts.Poll
+	if poll == 0 {
+		poll = 500 * time.Millisecond
+	}
+	for deadline := time.Now().Add(wait); ; time.Sleep(poll) {
+		ids, err := a.credentialModels(m, c.Accounts[key].Provider, credID)
+		if err != nil {
+			return nil, err
+		}
+		if miss := accounts.Unlisted(models, ids); len(miss) == 0 || time.Now().After(deadline) {
+			return miss, nil
+		}
+	}
+}
+
 func credentialID(cred *accounts.Credential, gw *config.Gateway) string {
 	return pins.ID(cred.Path, gw.AuthDirs)
 }

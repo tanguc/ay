@@ -285,7 +285,7 @@ func TestInterruptedSignInThenAgain(t *testing.T) {
 		p.slowGateway(t, "")
 		before := p.snapshot(t)
 		s := p.terminal(t, nil, "login", "--provider", "claude")
-		s.see("Waiting for the browser...")
+		s.see("Waiting for you to sign in...")
 		s.keys("\x03")
 		s.end(130)
 		same(t, "after Ctrl-C", before, p.snapshot(t))

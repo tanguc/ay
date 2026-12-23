@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +39,9 @@ type Server struct {
 	Models  map[string][]string
 	Builtin map[string][]string
 	Limits  map[string]int
+	// AuthDir holds the credential files. A claude one not in Models lists
+	// Claude's models with its model_aliases applied, as the gateway does
+	AuthDir string
 	// Listed is what /v1/models lists; nil answers 404
 	Listed []string
 	// BeforeModels runs before each Models answer, for a list that comes late
@@ -136,6 +141,40 @@ func reply(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+var claudeIDs = []string{"claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-fable-5-1"}
+
+// ClaudeModels follows the gateway: an alias takes the place of the model
+// unless one of the model's aliases forks.
+func (s *Server) ClaudeModels(id string) []string {
+	data, err := os.ReadFile(filepath.Join(s.AuthDir, id))
+	if err != nil {
+		return nil
+	}
+	var cred struct {
+		Aliases []struct {
+			Name, Alias string
+			Fork        bool
+		} `json:"model_aliases"`
+	}
+	if json.Unmarshal(data, &cred) != nil {
+		return nil
+	}
+	var out []string
+	for _, m := range claudeIDs {
+		aliased, forked := false, false
+		for _, a := range cred.Aliases {
+			if a.Name == m {
+				aliased, forked = true, forked || a.Fork
+				out = append(out, a.Alias)
+			}
+		}
+		if !aliased || forked {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func modelList(ids []string) map[string]any {
 	list := []map[string]string{}
 	for _, id := range ids {
@@ -185,7 +224,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if s.BeforeModels != nil {
 			s.BeforeModels(s)
 		}
-		reply(w, http.StatusOK, modelList(s.Models[r.URL.Query().Get("name")]))
+		id := r.URL.Query().Get("name")
+		ids, ok := s.Models[id]
+		if !ok && strings.HasPrefix(id, "claude-") {
+			ids = s.ClaudeModels(id)
+		}
+		reply(w, http.StatusOK, modelList(ids))
 	case strings.HasPrefix(r.URL.Path, "/v8/management/routing/model-definitions/"):
 		p := strings.TrimPrefix(r.URL.Path, "/v8/management/routing/model-definitions/")
 		reply(w, http.StatusOK, modelList(s.Builtin[p]))

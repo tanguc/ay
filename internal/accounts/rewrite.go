@@ -29,7 +29,7 @@ func Aliases(c *config.Config, name string, a *config.Account) ([]Alias, bool) {
 		for _, t := range config.Tiers {
 			// fable is optional
 			if id := c.ClaudeModels.ID(t); id != "" {
-				out = append(out, Alias{Name: id, Alias: id + "-" + name, Fork: a.Fork})
+				out = append(out, Alias{Name: id, Alias: id + "-" + name, Fork: a.Fork == nil || *a.Fork})
 			}
 		}
 		for _, x := range a.ExtraAliases {

@@ -92,8 +92,8 @@ func parseLoginArgs(args []string) (loginOpts, error) {
 	return o, nil
 }
 
-func (a *app) loginIO(noBrowser bool) accounts.LoginIO {
-	lio := accounts.LoginIO{Stdout: a.stdout, Stderr: a.stderr, NoBrowser: noBrowser}
+func (a *app) loginIO() accounts.LoginIO {
+	lio := accounts.LoginIO{Stdout: a.stdout, Stderr: a.stderr, NoBrowser: true}
 	// the gateway may ask for a pasted callback URL; only a real stdin
 	// goes to it, never the test input the prompts read
 	if f, ok := a.stdin.(*os.File); ok {
@@ -146,7 +146,7 @@ func (a *app) login(args []string) error {
 	if err := a.rememberOrgs(c, acct.Gateway, acct.Provider); err != nil {
 		return err
 	}
-	cred, err := accounts.LoginAgain(c, key, a.now, a.loginIO(o.noBrowser))
+	cred, err := accounts.LoginAgain(c, key, a.now, a.loginIO())
 	if err != nil {
 		return err
 	}
@@ -225,7 +225,7 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 	if err := a.rememberOrgs(c, gw, o.provider); err != nil {
 		return err
 	}
-	cred, err := accounts.LoginNew(c, gw, o.provider, o.host, a.now, a.loginIO(o.noBrowser))
+	cred, err := accounts.LoginNew(c, gw, o.provider, o.host, a.now, a.loginIO())
 	if err != nil {
 		return err
 	}

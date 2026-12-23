@@ -26,7 +26,7 @@ Sign in to each account once:
 ay login
 ```
 
-It asks which provider (Claude, ChatGPT / Codex or GitHub Copilot), opens your browser, and asks what to call the account. For Copilot it also asks where your GitHub account is: github.com, or a company address such as `acme.ghe.com`. Say you add a Claude and a ChatGPT account and call both `work`. Each has its own command right after:
+It asks which provider (Claude, ChatGPT / Codex or GitHub Copilot), prints a link to open in your browser, and asks what to call the account. For Copilot it also asks where your GitHub account is: github.com, or a company address such as `acme.ghe.com`. Say you add a Claude and a ChatGPT account and call both `work`. Each has its own command right after:
 
 ```sh
 ay-claude-work     # Claude Code on the Claude account called work

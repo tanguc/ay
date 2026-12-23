@@ -247,7 +247,7 @@ func TestStatuslineQuestionAfterSignIn(t *testing.T) {
 	b := &lineBox{pinHarness: p}
 	b.put(t, "home/.claude/settings.json", ccLine)
 	s := p.terminal(t, []string{"HOME=" + p.dir + "/home"}, "login", "--provider", "claude")
-	s.see("Waiting for the browser...")
+	s.see("Waiting for you to sign in...")
 	p.signedIn(t)
 	s.see("Enter to save")
 	s.keys(kEnter)

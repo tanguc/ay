@@ -106,7 +106,15 @@ func TestLoginOnATerminal(t *testing.T) {
 		t.Error("Gemini is offered")
 	}
 	s.keys(kEnter)
-	s.see("Waiting for the browser...")
+	s.see("Waiting for you to sign in...")
+	s.see("Enter to open it here")
+	if got := p.read(t, "opened"); got != "" {
+		t.Errorf("opened %q before Enter", got)
+	}
+	s.keys(kEnter)
+	if got := p.opened(t); got != demoURL+"\n" {
+		t.Errorf("opened %q", got)
+	}
 	p.signedIn(t)
 	s.see("Command: ay-claude-foobar")
 	s.keys("2", kEnter)
@@ -121,9 +129,6 @@ func TestLoginOnATerminal(t *testing.T) {
 			t.Errorf("%q leaked into:\n%s", bad, out)
 		}
 	}
-	if got := p.opened(t); got != demoURL+"\n" {
-		t.Errorf("opened %q", got)
-	}
 	if got := p.read(t, "args"); !strings.HasSuffix(got, "-claude-login -no-browser\n") {
 		t.Errorf("gateway args %q", got)
 	}
@@ -134,7 +139,7 @@ func TestLoginOnATerminal(t *testing.T) {
 
 	// the same account again keeps its name, with nothing to ask
 	s = p.terminal(t, nil, "login", "foobar2")
-	s.see("Waiting for the browser...")
+	s.see("Waiting for you to sign in...")
 	p.signedIn(t)
 	wantLines(t, s.end(0), "✓ This is already ay-claude-foobar2; its sign-in was renewed.", "type:\n\n  ay-claude-foobar2")
 	if n := len(p.config(t).Accounts); n != 1 {
@@ -146,8 +151,8 @@ func TestLoginTerminalFlags(t *testing.T) {
 	p := newPinHarness(t, starterCfg)
 	p.slowGateway(t, "")
 	s := p.terminal(t, nil, "login", "--provider", "claude", "--name", "mine", "--no-browser")
-	s.see("To sign in to Claude, open this in a browser:")
-	s.see("Waiting for the browser...")
+	s.see("To sign in to Claude, open this link in your browser:")
+	s.see("Waiting for you to sign in...")
 	p.signedIn(t)
 	wantLines(t, s.end(0), "Name          mine", "type:\n\n  ay-claude-mine")
 	if p.read(t, "opened") != "" {
@@ -155,7 +160,7 @@ func TestLoginTerminalFlags(t *testing.T) {
 	}
 	// taken: refused before any login
 	s = p.terminal(t, nil, "login", "--provider", "claude", "--name", "claude-mine")
-	s.see("Waiting for the browser...") // it is that account, so signed in again
+	s.see("Waiting for you to sign in...") // it is that account, so signed in again
 	s.keys("\x03")
 	wantLines(t, s.end(130), "No account was added")
 	p.gatewayGone(t)
@@ -166,7 +171,7 @@ func TestLoginOverSSHTakesThePastedAddress(t *testing.T) {
 	p.slowGateway(t, "")
 	s := p.terminal(t, []string{"SSH_CONNECTION=192.0.2.1 1 192.0.2.2 22"}, "login", "claude")
 	s.see("paste it here")
-	s.see("Waiting for the browser...")
+	s.see("Waiting for you to sign in...")
 	s.keys("\x1b[200~http://localhost:54545/callback?code=a&state=b\x1b[201~")
 	s.see("Command: ay-claude-foobar")
 	if got := p.read(t, "pasted"); got != "http://localhost:54545/callback?code=a&state=b\n" || p.read(t, "opened") != "" {
@@ -182,7 +187,7 @@ func TestLoginGoingBackStopsTheGateway(t *testing.T) {
 	s := p.terminal(t, nil, "login")
 	s.see("Which account")
 	s.keys("1")
-	s.see("Waiting for the browser...")
+	s.see("Waiting for you to sign in...")
 	s.keys(kLeft)
 	s.see("Which account")
 	p.gatewayGone(t)
@@ -190,7 +195,7 @@ func TestLoginGoingBackStopsTheGateway(t *testing.T) {
 	s.see("> 1. github.com")
 	s.keys(kEnter)
 	s.see("Enter this code there: ABCD-1234")
-	s.see("Waiting for the browser...")
+	s.see("Waiting for you to sign in...")
 	syscall.Kill(-s.cmd.Process.Pid, syscall.SIGTERM)
 	s.end(143)
 	p.gatewayGone(t)
@@ -284,7 +289,7 @@ func TestLoginHostFlag(t *testing.T) {
 	// the plain question
 	p.signedIn(t)
 	p.run(t, true, "nope.example\nacme\n\n", "login", "--provider", "copilot")
-	if !strings.HasSuffix(p.read(t, "args"), "-copilot-login -copilot-host acme.ghe.com\n") || !strings.Contains(p.out.String(), "only addresses like") {
+	if !strings.HasSuffix(p.read(t, "args"), "-copilot-login -copilot-host acme.ghe.com -no-browser\n") || !strings.Contains(p.out.String(), "only addresses like") {
 		t.Errorf("args %q\n%s", p.read(t, "args"), p.out.String())
 	}
 }
@@ -386,7 +391,7 @@ func TestSetupLogin(t *testing.T) {
 	p := newPinHarness(t, starterCfg+"skip_permissions: true\n")
 	p.slowGateway(t, "")
 	s := p.terminal(t, nil, "setup", "login", "--provider", "claude", "--path", "missing", "--claude", "missing", "--verbose")
-	s.see("Waiting for the browser...")
+	s.see("Waiting for you to sign in...")
 	p.signedIn(t)
 	s.see("Command:")
 	s.keys(kEnter)

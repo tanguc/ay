@@ -101,7 +101,7 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 		}
 	}
 	args, _ := os.ReadFile(filepath.Join(p.dir, "args"))
-	if want := "-config " + p.dir + "/gw.yaml -claude-login\n"; string(args) != want {
+	if want := "-config " + p.dir + "/gw.yaml -claude-login -no-browser\n"; string(args) != want {
 		t.Errorf("gateway args %q, want %q", args, want)
 	}
 

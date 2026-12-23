@@ -171,7 +171,7 @@ func TestTheAddressIsPrintedInOnePiece(t *testing.T) {
 		noBrowser bool
 		code      string
 		want      []string
-	}{{false, "", []string{"Opening your browser for Codex"}}, {true, "AB-12", []string{"open this in a browser", "Enter this code there: AB-12"}}} {
+	}{{false, "", []string{"To sign in to Codex, open this link"}}, {true, "AB-12", []string{"open this link in your browser", "Enter this code there: AB-12"}}} {
 		l := newLogin(&fakeBackend{})
 		l.NoBrowser = tc.noBrowser
 		press(l, "2")
@@ -183,7 +183,7 @@ func TestTheAddressIsPrintedInOnePiece(t *testing.T) {
 				t.Errorf("missing %q in %s", w, out)
 			}
 		}
-		shows(t, l, "Waiting for the browser...")
+		shows(t, l, "Waiting for you to sign in...")
 	}
 }
 

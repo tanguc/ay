@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
@@ -128,6 +129,20 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	}
 	if existing != nil {
 		a.noteUnlisted(c, m, name, credentialID(cred, gw))
+	}
+	if acct.Provider == "claude" {
+		if c, err = a.load(); err != nil {
+			return err
+		}
+		wait := a.modelWait
+		if wait == 0 {
+			wait = 15 * time.Second
+		}
+		miss, err := a.missingModels(c, m, name, credentialID(cred, gw), wait)
+		// an older gateway cannot tell
+		if err == nil && len(miss) > 0 {
+			return fmt.Errorf("gateway %s does not offer %s for this account", acct.Gateway, strings.Join(miss, ", "))
+		}
 	}
 	if keyEnv != "" {
 		fmt.Fprintf(a.stdout, "%s: gateway %s has no local config, so profile %s reads the key from $%s: export the gateway's access.api-keys entry whose sha256 starts with %s\n",
@@ -344,6 +359,17 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 				continue
 			}
 			report(true, "profile %s: pin %s matches account %s", n, pinName, p.Account)
+			if n != c.AccountProfile(p.Account) {
+				continue
+			}
+			switch miss, err := a.missingModels(c, m, p.Account, id, 0); {
+			case err != nil:
+				fmt.Fprintf(a.stdout, "note profile %s: models not checked: %v\n", n, err)
+			case len(miss) > 0:
+				report(false, "profile %s: the gateway does not offer %s for this account; run ay fix-aliases, then ay doctor again", n, strings.Join(miss, ", "))
+			default:
+				report(true, "profile %s: the gateway offers its models", n)
+			}
 		}
 		for _, an := range c.AccountNames() {
 			if c.Accounts[an].Gateway != gwName {

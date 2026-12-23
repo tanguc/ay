@@ -50,6 +50,7 @@ func newPinHarness(t *testing.T, src string) *pinHarness {
 	os.WriteFile(filepath.Join(h.dir, "main.management-key"), []byte("mgmt-secret\n"), 0o600)
 	h.app.pinOpts = pins.Options{Wait: 200 * time.Millisecond, Poll: 10 * time.Millisecond}
 	h.app.modelWait = 100 * time.Millisecond
+	gw.AuthDir = filepath.Join(h.dir, "auth")
 	p := &pinHarness{h, gw}
 	p.syncGateway(t)
 	return p

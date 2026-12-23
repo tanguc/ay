@@ -2,7 +2,7 @@
 
 What `ay login` and `ay logout` do, step by step. A pin is a client key that reaches only one account's credential; [ay-bulkhead](https://github.com/tanguc/ay-bulkhead) enforces it on the gateway.
 
-`ay login` with no argument asks which provider to sign in to (Claude, ChatGPT / Codex or GitHub Copilot; [Gemini](#gemini) when it is set up), runs the gateway login, which opens the browser, and reads who signed in from the new credential. It then proposes an account name and waits for Enter or another name. The account's command is `ay-<provider>-<name>`:
+`ay login` with no argument asks which provider to sign in to (Claude, ChatGPT / Codex or GitHub Copilot; [Gemini](#gemini) when it is set up), runs the gateway login, which prints a link to open in the browser, and reads who signed in from the new credential. It then proposes an account name and waits for Enter or another name. The account's command is `ay-<provider>-<name>`:
 
 | Provider | An account called work |
 |---|---|

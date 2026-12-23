@@ -65,12 +65,12 @@ const (
 // the browser
 const (
 	Starting      = "Starting the sign-in to %s..."
-	BrowserOpens  = "Opening your browser for %s. If it doesn't open, go to:"
-	OpenYourself  = "To sign in to %s, open this in a browser:"
+	OpenLink      = "To sign in to %s, open this link in your browser:"
 	EnterCode     = "Enter this code there: %s"
 	PasteCallback = "If the last page doesn't load there, copy its address and paste it here."
 	Pasted        = "Got the address, finishing. This can take 15 seconds."
-	Waiting       = "Waiting for the browser..."
+	Waiting       = "Waiting for you to sign in..."
+	OpenKey       = "Enter to open it here, "
 	WaitKeys      = "Left to go back, Ctrl-C to leave"
 	WaitKeysOnly  = "Ctrl-C to leave"
 )

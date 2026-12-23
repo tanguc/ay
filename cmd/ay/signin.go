@@ -99,7 +99,10 @@ func (a *app) loginPages(tty *os.File, c *config.Config, o loginOpts, gw, key st
 // signIn runs the pages against the gateway and ends with what to type.
 func (a *app) signIn(tty *os.File, l *ui.Login, gw, key string, quiet, verbose bool, end ending) error {
 	l.NoBrowser = quiet || noBrowser(a.env)
-	b := &gatewayLogin{a: a, gw: gw, key: key, noBrowser: l.NoBrowser}
+	b := &gatewayLogin{a: a, gw: gw, key: key}
+	if !l.NoBrowser {
+		l.OpenLink = func(url string) { _ = a.openURL(url) }
+	}
 	l.Backend, l.ParseHost = b, accounts.ParseTenant
 	if err := ui.Run(tty, l); err != nil {
 		return err
@@ -254,12 +257,11 @@ func newCommand(provider, name string) string {
 
 // gatewayLogin is the real work behind the pages.
 type gatewayLogin struct {
-	a         *app
-	gw, key   string
-	noBrowser bool
-	cred      *accounts.Credential // of the last sign-in
-	notes     []string
-	details   []string
+	a       *app
+	gw, key string
+	cred    *accounts.Credential // of the last sign-in
+	notes   []string
+	details []string
 }
 
 func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at func(ui.Address), pasted <-chan string) (ui.SignedIn, error) {
@@ -268,12 +270,7 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at fun
 	if err != nil {
 		return no, err
 	}
-	out := &loginOutput{found: func(x ui.Address) {
-		at(x)
-		if !b.noBrowser {
-			_ = b.a.openURL(x.URL)
-		}
-	}}
+	out := &loginOutput{found: at}
 	// the gateway reads a pasted address from stdin
 	in, typed, err := os.Pipe()
 	if err != nil {
@@ -290,7 +287,7 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at fun
 		case <-done:
 		}
 	}()
-	// -no-browser makes it print the address; ay opens the browser
+	// -no-browser makes it print the address, which the user opens
 	lio := accounts.LoginIO{Ctx: ctx, Stdin: in, Stdout: out, Stderr: out, NoBrowser: true}
 	key := b.key
 	if err := b.a.rememberOrgs(c, b.gw, provider); err != nil {

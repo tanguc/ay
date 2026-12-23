@@ -119,10 +119,13 @@ type CopilotAlias struct {
 }
 
 type Account struct {
-	Provider     string         `yaml:"provider"`
-	Gateway      string         `yaml:"gateway"`
-	Email        string         `yaml:"email"`
-	Fork         bool           `yaml:"fork"`
+	Provider string `yaml:"provider"`
+	Gateway  string `yaml:"gateway"`
+	Email    string `yaml:"email"`
+	// Fork false takes the plain model ids away from the account and leaves
+	// only <id>-<account>, for accounts that share a gateway key. Claude Code
+	// asks for the plain ids, so unset keeps them
+	Fork         *bool          `yaml:"fork"`
 	Priority     int            `yaml:"priority"`
 	Weight       int            `yaml:"weight"`
 	LoginToken   bool           `yaml:"login_token"`
@@ -523,7 +526,7 @@ func (c *Config) validateAccount(name string, a *Account) error {
 			return errors.New("extra_aliases is only for provider claude")
 		case len(a.Pools) > 0:
 			return errors.New("pools is only for provider claude")
-		case a.Fork:
+		case a.Fork != nil:
 			return errors.New("fork is only for provider claude")
 		}
 	}

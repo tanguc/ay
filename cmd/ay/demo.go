@@ -13,9 +13,6 @@ import (
 	"github.com/tanguc/ay/internal/ui"
 )
 
-// the line install.sh starts with, and where the whole list is
-const demoNotice = "Install statistics are sent and stored with your IP address (--no-telemetry: off). Details: https://github.com/tanguc/ay-shipyard#telemetry"
-
 // setupDemo shows the first install and sign-in with a made-up account. It
 // reads no config, writes no file, starts no program and makes no request.
 func (a *app) setupDemo(o setupOpts) error {
@@ -31,7 +28,6 @@ func (a *app) setupDemo(o setupOpts) error {
 	w := a.stdout
 	say := func(s string) { ui.Say(w, tty, s) }
 	say(ui.Paint(ui.Accent, "AyStack") + " installer, demo: nothing is installed, changed or sent")
-	say(demoNotice)
 	fmt.Fprintln(w)
 	first := setupQuestions(b.c, nil, o)
 	if err := ui.Run(tty, first); err != nil {

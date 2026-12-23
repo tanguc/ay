@@ -24,7 +24,7 @@
 
 ## Signing in
 
-On a terminal, `ay login` asks one question at a time: Up, Down or the number and Enter to choose, Left to go back, Ctrl-C to leave. It prints the sign-in address as well as opening the browser. Over ssh, or with no display, it only prints it; after a while you can paste the address the browser ended on. `TERM=dumb`, a pipe or `--yes` gives plain lines instead.
+On a terminal, `ay login` asks one question at a time: Up, Down or the number and Enter to choose, Left to go back, Ctrl-C to leave. It prints the sign-in link for you to copy; Enter opens it in the browser of this Mac. Over ssh Enter does nothing, and you can paste the address the browser ended on. `TERM=dumb`, a pipe or `--yes` gives plain lines instead.
 
 | Flag | Does |
 |---|---|
@@ -33,7 +33,7 @@ On a terminal, `ay login` asks one question at a time: Up, Down or the number an
 | `--name n` | the account name; skips the question |
 | `--gateway g` | the gateway, when the config has several (default `main`) |
 | `--yes` | take the proposed name, ask nothing |
-| `--no-browser` | print the address, open nothing |
+| `--no-browser` | the browser is on another machine: Enter opens nothing, and the address it ended on can be pasted |
 | `--verbose` | also show what `ay` sets up: aliases, key, pin, profile, command |
 
 ## The default profile

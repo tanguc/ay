@@ -75,6 +75,16 @@ func startAy(t *testing.T, cols, rows uint16, env []string, args ...string) *ses
 	s.cmd = exec.Command("/bin/sh", append([]string{"-c",
 		`trap : TERM; [ -z "$DIR" ] || cd "$DIR"; stty -g >"$MODES"; [ -z "$DELAY" ] || sleep "$DELAY"; "$0" "$@"; code=$?; stty -g >>"$MODES"; exit $code`, ayBin}, args...)...)
 	s.cmd.Env = append([]string{"HOME=" + s.home, "PATH=/usr/bin:/bin", "TERM=xterm-256color", "LANG=en_US.UTF-8", "MODES=" + s.modes}, env...)
+	// no test reaches the real browser: these stand before /usr/bin
+	quiet := t.TempDir()
+	for _, name := range []string{"open", "xdg-open"} {
+		os.WriteFile(filepath.Join(quiet, name), []byte("#!/bin/sh\n"), 0o755)
+	}
+	for i, e := range s.cmd.Env {
+		if strings.HasPrefix(e, "PATH=") {
+			s.cmd.Env[i] = strings.Replace(e, "/usr/bin", quiet+":/usr/bin", 1)
+		}
+	}
 	s.cmd.Stdin, s.cmd.Stdout, s.cmd.Stderr = tty, tty, tty
 	s.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	go func() {
@@ -195,8 +205,6 @@ func demo(t *testing.T, cols, rows uint16, env []string, args ...string) *sessio
 }
 
 const demoAll = `AyStack installer, demo: nothing is installed, changed or sent
-Install statistics are sent and stored with your IP address (--no-telemetry:
-off). Details: https://github.com/tanguc/ay-shipyard#telemetry
 
 ✓ Account       Claude
 ✓ Claude Code   install it
@@ -207,7 +215,7 @@ off). Details: https://github.com/tanguc/ay-shipyard#telemetry
 ✓ PATH          ~/.local/bin added in ~/.zshrc
 ✓ Claude Code   installed
 
-Opening your browser for Claude. If it doesn't open, go to:
+To sign in to Claude, open this link in your browser:
 https://example.com/oauth/authorize?client_id=demo-claude&redirect_uri=http%3A%2
 F%2Flocalhost%3A1455%2Fauth%2Fcallback&response_type=code&scope=openid+email+pro
 file+offline_access&code_challenge=demodemodemodemodemodemodemodemodemodemo&code
@@ -232,7 +240,7 @@ func TestDemoEnterAllTheWay(t *testing.T) {
 	s.keys(kEnter)
 	s.see("Install it?")
 	s.keys(kEnter)
-	s.see("Waiting for the browser")
+	s.see("Waiting for you to sign in")
 	s.keys(kEnter)
 	s.see("Command: ay-claude-foobar")
 	s.keys(kEnter)
@@ -257,7 +265,7 @@ func TestDemoGoingBackChangesAnswers(t *testing.T) {
 	s.keys(kDown, kDown, kEnter) // round to Claude, then Codex
 	s.see("Account       ChatGPT / Codex")
 	s.keys("n")
-	s.see("Waiting for the browser")
+	s.see("Waiting for you to sign in")
 	s.keys(kLeft)
 	s.see("> 2. ChatGPT / Codex")
 	s.keys("3")
@@ -267,7 +275,7 @@ func TestDemoGoingBackChangesAnswers(t *testing.T) {
 	s.keys("acme", kEnter)
 	s.see("https://acme.ghe.com/login/device")
 	s.see("Enter this code there: DEMO-1234")
-	s.see("Waiting for the browser")
+	s.see("Waiting for you to sign in")
 	s.keys(kEnter)
 	s.see("Command: ay-copilot-acme")
 	s.keys("\x1b[200~-home\n\x1b[201~")
@@ -290,7 +298,7 @@ func TestDemoClaudeCodeRecentIsNotMentioned(t *testing.T) {
 	s := demo(t, 80, 30, nil, "--claude=current")
 	s.see("Which account")
 	s.keys(kEnter)
-	s.see("Waiting for the browser")
+	s.see("Waiting for you to sign in")
 	if strings.Contains(s.screen(), "Claude Code") {
 		t.Errorf("screen:\n%s", s.screen())
 	}
@@ -331,7 +339,7 @@ func TestDemoNarrowAtTheBottomAndResized(t *testing.T) {
 	s.emu.Resize(100, 14)
 	pty.Setsize(s.pty, &pty.Winsize{Cols: 100, Rows: 14})
 	s.keys(kEnter)
-	s.see("Waiting for the browser")
+	s.see("Waiting for you to sign in")
 	s.keys(kEnter)
 	s.see("Command: ay-codex-foobar")
 	s.keys(kEnter)
@@ -344,7 +352,7 @@ func TestDemoOverSSHOpensNoBrowser(t *testing.T) {
 	s := demo(t, 80, 30, []string{"SSH_CONNECTION=192.0.2.1 1 192.0.2.2 22"}, "--claude=current")
 	s.see("Which account")
 	s.keys("1")
-	s.see("To sign in to Claude, open this in a browser:")
+	s.see("To sign in to Claude, open this link in your browser:")
 	s.keys("\x03")
 	s.end(0)
 }
@@ -413,7 +421,7 @@ func TestDemoPlainMarks(t *testing.T) {
 	s.keys(kEnter)
 	s.see("> Yes")
 	s.keys("n")
-	s.see("Waiting for the browser")
+	s.see("Waiting for you to sign in")
 	s.keys(kEnter)
 	s.see("Command: ay-claude-foobar")
 	s.keys(kEnter)

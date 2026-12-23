@@ -87,7 +87,7 @@ const (
 type Login struct {
 	Providers []Provider
 	Provider  string // preselected, the first when empty; then the choice
-	NoBrowser bool   // the user opens the address, maybe on another machine
+	NoBrowser bool   // the browser may be on another machine
 	Backend   Backend
 
 	// PickOnly stops once the provider is chosen and Ask answered, with
@@ -114,6 +114,8 @@ type Login struct {
 	// Failed is why such a sign-in ended
 	Failed error
 
+	// OpenLink opens the address on Enter, nil when there is no browser here.
+	OpenLink func(url string)
 	// OnWait runs on Enter while the browser is open, WaitKeys describes it.
 	// Only the demo uses it.
 	OnWait   func()
@@ -136,6 +138,7 @@ type Login struct {
 	cancel   context.CancelFunc
 	send     func(tea.Msg)
 	at       bool // the address is printed
+	url      string
 	told     bool // the provider was chosen here, so its line is printed
 	err      string
 	who      SignedIn
@@ -309,7 +312,7 @@ func (l *Login) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.run != l.run || l.page != waitPage {
 			return l, nil
 		}
-		l.at = true
+		l.at, l.url = true, m.at.URL
 		return l, l.print(m.at)
 	case signedInMsg:
 		if m.run != l.run || l.page != waitPage {
@@ -385,11 +388,7 @@ func (l *Login) print(at Address) tea.Cmd {
 		lines = append(lines, l.choice()...)
 		lines = append(lines, "")
 	}
-	if l.NoBrowser {
-		lines = append(lines, wrap(fmt.Sprintf(texts.OpenYourself, label), l.width)...)
-	} else {
-		lines = append(lines, wrap(fmt.Sprintf(texts.BrowserOpens, label), l.width)...)
-	}
+	lines = append(lines, wrap(fmt.Sprintf(texts.OpenLink, label), l.width)...)
 	lines = append(lines, Paint(link, clean(at.URL)))
 	if at.Code != "" {
 		lines = append(lines, "", fmt.Sprintf(texts.EnterCode, Paint(code, clean(at.Code))))
@@ -529,6 +528,8 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 			l.page = l.before()
 		case k == "enter" && l.OnWait != nil:
 			l.OnWait()
+		case k == "enter" && l.at && l.OpenLink != nil:
+			l.OpenLink(l.url)
 		}
 	case namePage:
 		switch k {
@@ -732,6 +733,9 @@ func (l *Login) View() tea.View {
 		}
 		if l.Only && l.SignInNow {
 			keys = texts.WaitKeysOnly
+		}
+		if l.OpenLink != nil && l.OnWait == nil {
+			keys = texts.OpenKey + keys
 		}
 		add(wait, Paint(Faint, keys))
 		if l.OnWait != nil {
