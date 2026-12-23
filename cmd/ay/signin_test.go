@@ -67,6 +67,19 @@ func (p *pinHarness) terminal(t *testing.T, env []string, args ...string) *sessi
 	return startAy(t, 80, 40, append([]string{"AY_CONFIG=" + p.dir + "/config.yaml", "PATH=" + p.dir + "/bin:/usr/bin:/bin"}, env...), args...)
 }
 
+// opened waits for the fake open: ay does not, and macOS can hold the first run
+// of a new script for seconds.
+func (p *pinHarness) opened(t *testing.T) string {
+	t.Helper()
+	for range 500 {
+		if got := p.read(t, "opened"); got != "" {
+			return got
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return ""
+}
+
 func (p *pinHarness) gatewayGone(t *testing.T) {
 	t.Helper()
 	pid, err := strconv.Atoi(strings.TrimSpace(p.read(t, "pid")))
@@ -106,7 +119,7 @@ func TestLoginOnATerminal(t *testing.T) {
 			t.Errorf("%q leaked into:\n%s", bad, out)
 		}
 	}
-	if got := p.read(t, "opened"); got != demoURL+"\n" {
+	if got := p.opened(t); got != demoURL+"\n" {
 		t.Errorf("opened %q", got)
 	}
 	if got := p.read(t, "args"); !strings.HasSuffix(got, "-claude-login -no-browser\n") {

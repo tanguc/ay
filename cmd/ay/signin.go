@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 
 	"golang.org/x/term"
 
@@ -40,13 +41,15 @@ func askTerminal() (*os.File, error) {
 }
 
 // openBrowser leaves the browser to itself: a failure is no error, the
-// address is on the screen.
+// address is on the screen. Its own process group keeps it alive when ay ends
+// or Ctrl-C is pressed.
 func openBrowser(url string) error {
 	name := "xdg-open"
 	if runtime.GOOS == "darwin" {
 		name = "open"
 	}
 	cmd := exec.Command(name, url)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
