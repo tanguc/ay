@@ -3,7 +3,9 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
@@ -62,4 +64,13 @@ func Run(tty *os.File, l *Login) error {
 		return ErrTerminated
 	}
 	return err
+}
+
+// Say prints a sentence, broken between words at the width of the terminal.
+func Say(w io.Writer, tty *os.File, s string) {
+	width, _, err := term.GetSize(int(tty.Fd()))
+	if err != nil || width <= 0 {
+		width = 80
+	}
+	fmt.Fprintln(w, strings.Join(wrap(s, width), "\n"))
 }

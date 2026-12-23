@@ -24,16 +24,16 @@ func (a *app) setupDemo(claude string) error {
 	defer tty.Close()
 	b := newDemoBackend()
 	w := a.stdout
-	fmt.Fprintln(w, "AyStack installer, demo: nothing is installed, changed or sent")
-	fmt.Fprintln(w, "Install statistics are sent with your IP address; --no-telemetry turns them off")
+	say := func(s string) { ui.Say(w, tty, s) }
+	say("AyStack installer, demo: nothing is installed, changed or sent")
+	say("Install statistics are sent with your IP address; --no-telemetry turns them off")
 	fmt.Fprintln(w)
 	first := setupQuestions(b.c, nil, claude)
 	if err := ui.Run(tty, first); err != nil {
 		return err
 	}
 	if !first.Picked {
-		fmt.Fprintln(w, "Nothing was installed or changed. To install later without signing in, add")
-		fmt.Fprintln(w, "--no-login; ay login then does it when you are ready.")
+		say("Nothing was installed or changed. To install without signing in, add --no-login; ay login then does it when you are ready.")
 		return errLeft
 	}
 
@@ -71,10 +71,9 @@ func (a *app) setupDemo(claude string) error {
 		if claude == "old" {
 			how = "claude update"
 		}
-		fmt.Fprintf(w, "ay needs Claude Code first: %s\n", how)
+		say("ay needs Claude Code first: " + how)
 	}
-	fmt.Fprintln(w, "Claude Code will run commands and edit files without asking you. To be asked,")
-	fmt.Fprintln(w, "set skip_permissions: false in ~/.config/ay/config.yaml")
+	say("Claude Code will run commands and edit files without asking you. To be asked, set skip_permissions: false in ~/.config/ay/config.yaml")
 	printAccounts(a, l, rc != "")
 	return nil
 }

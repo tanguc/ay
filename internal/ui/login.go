@@ -287,9 +287,9 @@ func (l *Login) print(at Address) tea.Cmd {
 	}
 	l.told = false // another choice later gets its own line
 	if l.NoBrowser {
-		lines = append(lines, "To sign in to "+label+", open this in a browser:")
+		lines = append(lines, wrap("To sign in to "+label+", open this in a browser:", l.width)...)
 	} else {
-		lines = append(lines, "Opening your browser for "+label+". If it doesn't open, go to:")
+		lines = append(lines, wrap("Opening your browser for "+label+". If it doesn't open, go to:", l.width)...)
 	}
 	lines = append(lines, clean(at.URL))
 	if at.Code != "" {
