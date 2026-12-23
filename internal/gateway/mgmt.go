@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -217,4 +218,41 @@ func (m *Mgmt) Plugin(id string) (*Plugin, error) {
 		}
 	}
 	return nil, nil
+}
+
+// Model is one model a credential serves, as the gateway lists it.
+type Model struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+}
+
+func (m *Mgmt) modelList(path string) ([]Model, error) {
+	resp, data, err := m.do(http.MethodGet, path, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		p, _, _ := strings.Cut(path, "?") // the query names the credential, which may carry an email
+		return nil, statusErr(http.MethodGet, p, resp, data)
+	}
+	var list struct {
+		Models []Model `json:"models"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, fmt.Errorf("model list: %w", err)
+	}
+	return list.Models, nil
+}
+
+// CredentialModels lists the models of one credential by its id. Empty
+// when the gateway has not loaded it, or has not asked the provider yet.
+// /v1/models is no use for this: it lists every account's models.
+func (m *Mgmt) CredentialModels(id string) ([]Model, error) {
+	return m.modelList("/v8/management/credentials/models?name=" + url.QueryEscape(id))
+}
+
+// BuiltinModels is the gateway's own list for a provider, which it also
+// serves for a copilot account until it knows the account's models.
+func (m *Mgmt) BuiltinModels(provider string) ([]Model, error) {
+	return m.modelList("/v8/management/routing/model-definitions/" + url.PathEscape(provider))
 }

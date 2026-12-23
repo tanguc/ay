@@ -31,6 +31,16 @@ type Server struct {
 	// BeforeWrite runs before each write is applied, under no lock; tests
 	// use it to change the config underneath ay.
 	BeforeWrite func(s *Server)
+
+	// Models lists model ids per credential id, Builtin per provider, and
+	// Limits the prompt limit /v1beta/models reports per model
+	Models  map[string][]string
+	Builtin map[string][]string
+	Limits  map[string]int
+	// Listed is what /v1/models lists; nil answers 404
+	Listed []string
+	// BeforeModels runs before each Models answer, for a list that comes late
+	BeforeModels func(s *Server)
 }
 
 // New starts a fake gateway with config (JSON text) and management key.
@@ -126,7 +136,39 @@ func reply(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+func modelList(ids []string) map[string]any {
+	list := []map[string]string{}
+	for _, id := range ids {
+		list = append(list, map[string]string{"id": id, "display_name": id})
+	}
+	return map[string]any{"models": list}
+}
+
+// clientRoute answers what a client key may ask, reporting whether it did.
+func (s *Server) clientRoute(w http.ResponseWriter, r *http.Request) bool {
+	switch {
+	case r.URL.Path == "/v1/models" && s.Listed != nil:
+		data := []map[string]string{}
+		for _, id := range s.Listed {
+			data = append(data, map[string]string{"id": id})
+		}
+		reply(w, http.StatusOK, map[string]any{"data": data})
+	case r.URL.Path == "/v1beta/models" && s.Limits != nil:
+		list := []map[string]any{}
+		for id, n := range s.Limits {
+			list = append(list, map[string]any{"name": "models/" + id, "inputTokenLimit": n})
+		}
+		reply(w, http.StatusOK, map[string]any{"models": list})
+	default:
+		return false
+	}
+	return true
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.clientRoute(w, r) {
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer "+s.Key {
 		reply(w, http.StatusUnauthorized, map[string]string{"error": "invalid management key"})
 		return
@@ -139,6 +181,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.plugins(w)
 	case r.URL.Path == "/v8/management/config" || strings.HasPrefix(r.URL.Path, "/v8/management/config/"):
 		s.configRoute(w, r)
+	case r.URL.Path == "/v8/management/credentials/models":
+		if s.BeforeModels != nil {
+			s.BeforeModels(s)
+		}
+		reply(w, http.StatusOK, modelList(s.Models[r.URL.Query().Get("name")]))
+	case strings.HasPrefix(r.URL.Path, "/v8/management/routing/model-definitions/"):
+		p := strings.TrimPrefix(r.URL.Path, "/v8/management/routing/model-definitions/")
+		reply(w, http.StatusOK, modelList(s.Builtin[p]))
 	default:
 		http.NotFound(w, r)
 	}

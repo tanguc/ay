@@ -50,6 +50,9 @@ type Config struct {
 
 	// Path is where the config was loaded from
 	Path string `yaml:"-"`
+
+	// accountOrder is the keys of Accounts as the file lists them
+	accountOrder []string
 }
 
 // DefaultMinClaude is the oldest Claude Code ay starts: the first release
@@ -123,6 +126,9 @@ type Account struct {
 	Pools        []string       `yaml:"pools"`
 	Host         string         `yaml:"host"`
 	Aliases      []CopilotAlias `yaml:"aliases"`
+	// User is the GitHub user name of a copilot account, to tell two
+	// accounts of one host apart
+	User string `yaml:"user"`
 
 	// ExtraCredentials are account-scope credential ids or globs (a
 	// Console API key entry, for example) the account's pin also lists,
@@ -275,6 +281,17 @@ func Parse(data []byte, home string) (*Config, error) {
 		}
 		return nil, Usagef("config: %v", err)
 	}
+	var order struct {
+		Accounts yaml.Node `yaml:"accounts"`
+	}
+	if err := yaml.Unmarshal(data, &order); err != nil {
+		return nil, Usagef("config: %v", err)
+	}
+	if order.Accounts.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(order.Accounts.Content); i += 2 {
+			c.accountOrder = append(c.accountOrder, order.Accounts.Content[i].Value)
+		}
+	}
 	c.expand(home)
 	if err := c.Validate(); err != nil {
 		return nil, Usagef("config: %v", err)
@@ -294,18 +311,6 @@ func (c *Config) Prefix() string {
 // runs commands or edits files unless the config says otherwise
 func (c *Config) SkipPerms() bool {
 	return c.SkipPermissions != nil && *c.SkipPermissions
-}
-
-// ResolveProfile maps what a user typed to a profile: the profile of that
-// name, else claude-<name> (the profile ay login writes for an account).
-func (c *Config) ResolveProfile(name string) (string, bool) {
-	if c.Profiles[name] != nil {
-		return name, true
-	}
-	if pn := ProfileName(name); c.Profiles[pn] != nil {
-		return pn, true
-	}
-	return "", false
 }
 
 // DefaultProfile is the profile plain ay runs: default, else the only
@@ -495,7 +500,7 @@ func (c *Config) validateAccount(name string, a *Account) error {
 		return errors.New("email is required for provider claude")
 	}
 	if a.Provider == "copilot" && a.Email != "" {
-		return errors.New("email is not used for provider copilot, a copilot account is told apart by host")
+		return errors.New("email is not used for provider copilot, a copilot account is told apart by host and user")
 	}
 	if !claude {
 		switch {
@@ -512,6 +517,9 @@ func (c *Config) validateAccount(name string, a *Account) error {
 	if a.Provider != "copilot" {
 		if a.Host != "" {
 			return errors.New("host is only for provider copilot")
+		}
+		if a.User != "" {
+			return errors.New("user is only for provider copilot")
 		}
 		if len(a.Aliases) > 0 {
 			return errors.New("aliases is only for provider copilot")

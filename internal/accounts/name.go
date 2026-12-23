@@ -1,8 +1,13 @@
 package accounts
 
 import (
+	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/pins"
 )
 
 // webmail are mail providers anyone can sign up with: the domain says
@@ -57,9 +62,8 @@ func sanitize(s string) string {
 
 // BaseName is the account name an identity suggests, before clashes: the
 // organization label of a company domain, the first word of the local
-// part on a webmail domain, a copilot user name as is. Falls back to the
-// provider.
-func BaseName(identity, provider string) string {
+// part on a webmail domain, a copilot user name as is. Falls back to main.
+func BaseName(identity string) string {
 	local, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(identity)), "@")
 	name := ""
 	switch {
@@ -78,18 +82,98 @@ func BaseName(identity, provider string) string {
 		name = sanitize(orgLabel(domain))
 	}
 	if name == "" {
-		name = provider
+		name = "main"
 	}
 	return name
 }
 
-// ProposeName is BaseName with -2, -3... appended while taken says the
-// name is in use.
-func ProposeName(identity, provider string, taken func(string) bool) string {
-	base := BaseName(identity, provider)
+// ProposeName is the name to offer for a new account of provider: BaseName
+// with -2, -3... appended while the name cannot be used.
+func ProposeName(c *config.Config, provider, identity string) string {
+	base := BaseName(identity)
 	name := base
-	for i := 2; taken(name); i++ {
+	for i := 2; CheckName(c, provider, name) != nil; i++ {
 		name = base + "-" + strconv.Itoa(i)
 	}
 	return name
+}
+
+var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+// CleanName takes the provider off a typed name, so codex-foo for a codex
+// account is foo and its command ay-codex-foo.
+func CleanName(provider, name string) string {
+	return config.AccountName(strings.TrimSpace(name), provider)
+}
+
+// ValidName says why name cannot be the name of any account, nil when it
+// can.
+func ValidName(name string) error {
+	if !nameRe.MatchString(name) {
+		return fmt.Errorf("account name %q: use lower-case letters, digits and dashes, 40 at most", name)
+	}
+	switch name {
+	case "claude", "codex", "copilot", "gemini", "antigravity":
+		return fmt.Errorf("account name %q is a provider, pick another", name)
+	}
+	return nil
+}
+
+// NameTaken says what already uses name for an account of provider, nil
+// when it is free. Another provider's account of that name is no clash.
+func NameTaken(c *config.Config, provider, name string) error {
+	for _, k := range c.AccountNames() {
+		if a := c.Accounts[k]; a.Provider == provider && strings.EqualFold(config.AccountName(k, provider), name) {
+			return fmt.Errorf("%s account %s already exists", config.CommandProvider(provider), name)
+		}
+	}
+	if pn := config.ProfileName(provider, name); c.Profiles[pn] != nil {
+		return fmt.Errorf("profile %s already exists", pn)
+	}
+	key := NewKey(c, provider, name)
+	if c.Accounts[key] != nil {
+		return fmt.Errorf("account %s already exists", key)
+	}
+	if other := pinOwner(c, key); other != "" {
+		return fmt.Errorf("account name %s would share its pin with account %s", name, other)
+	}
+	return nil
+}
+
+// CheckName is ValidName, then NameTaken.
+func CheckName(c *config.Config, provider, name string) error {
+	if err := ValidName(name); err != nil {
+		return err
+	}
+	return NameTaken(c, provider, name)
+}
+
+// NewKey is the accounts key a new account gets: codex-foo, copilot-foo,
+// gemini-foo, and plain foo for claude, or claude-foo when foo is in use,
+// reads as another provider's account, or is the gateway's default scope
+// (the pin is named after the key and cannot have that name).
+func NewKey(c *config.Config, provider, name string) string {
+	full := config.ProfileName(provider, name)
+	if provider != "claude" {
+		return full
+	}
+	other, _ := config.SplitName(name)
+	if c.Accounts[name] != nil || other != "" || name == pins.DefaultScope || pinOwner(c, name) != "" {
+		return full
+	}
+	return name
+}
+
+// pinOwner is the account whose pin has the name key would get.
+func pinOwner(c *config.Config, key string) string {
+	want, err := pins.PinName(key)
+	if err != nil {
+		return ""
+	}
+	for _, k := range c.AccountNames() {
+		if n, err := pins.PinName(k); err == nil && n == want {
+			return k
+		}
+	}
+	return ""
 }

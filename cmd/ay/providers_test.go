@@ -1,0 +1,387 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tanguc/ay/internal/gateway"
+	"github.com/tanguc/ay/internal/testmgmt"
+)
+
+var (
+	codexFree    = []string{"gpt-6-chat-thinking", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna", "codex-auto-review"}
+	codexPlus    = []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.6-luna"}
+	geminiAll    = []string{"claude-opus-5-5-high", "gemini-4-hydrogen-xhigh", "gemini-3.8-flash-tiered", "gemini-3.5-flash-lite"}
+	copilotSeat  = []string{"copilot/claude-opus-5.5", "copilot/claude-sonnet-5.5", "copilot/claude-haiku-5.5", "copilot/gpt-6-luna"}
+	copilotBuilt = append([]string{"copilot/claude-fable-5", "copilot/grok-4.7"}, copilotSeat...)
+)
+
+const (
+	codexFile   = "codex-0a1b-jane@acme.example-free.json"
+	geminiFile  = "antigravity-jane@acme.example.json"
+	copilotFile = "copilot-42.json"
+)
+
+// signIn makes the next login write a credential and the gateway list
+// models for it
+func (p *pinHarness) signIn(t *testing.T, file, body string, models []string) {
+	t.Helper()
+	p.fakeGateway(t, file, body)
+	if p.gw.Models == nil {
+		p.gw.Models = map[string][]string{}
+	}
+	p.gw.Models[file] = models
+	p.gw.Builtin = map[string][]string{"copilot": copilotBuilt}
+}
+
+func (p *pinHarness) codex(t *testing.T) {
+	p.signIn(t, codexFile, `{"type":"codex","email":"jane@acme.example","access_token":"fake"}`, codexFree)
+}
+
+func (p *pinHarness) ok(t *testing.T, tty bool, input string, args ...string) string {
+	t.Helper()
+	if code := p.run(t, tty, input, args...); code != 0 {
+		t.Fatalf("ay %s: exit %d: %s\n%s", strings.Join(args, " "), code, p.errOut.String(), p.out.String())
+	}
+	return p.out.String()
+}
+
+func want(t *testing.T, out string, subs ...string) {
+	t.Helper()
+	for _, s := range subs {
+		if !strings.Contains(out, s) {
+			t.Errorf("missing %q in:\n%s", s, out)
+		}
+	}
+}
+
+// every provider: the command exists right after login, runs the account's
+// own models on a key whose pin matches that credential only
+func TestLoginEveryProvider(t *testing.T) {
+	for _, tc := range []struct {
+		provider, menu, file, body string
+		models                     []string
+		profile, main, haiku       string
+		window                     string
+	}{
+		{"codex", "2", codexFile, `{"type":"codex","email":"jane@acme.example"}`, codexFree,
+			"codex-foo", "gpt-6-luna[1m]", "gpt-5.6-luna[1m]", "250000"},
+		{"codex", "2", "codex-9f-jane@acme.example-plus.json", `{"type":"codex","email":"jane@acme.example"}`, codexPlus,
+			"codex-foo", "gpt-6.2-sol[1m]", "gpt-5.6-luna[1m]", "250000"},
+		{"copilot", "3", copilotFile, `{"type":"copilot","username":"Octo_Cat"}`, copilotSeat,
+			"copilot-foo", "copilot/claude-sonnet-5.5[1m]", "copilot/claude-haiku-5.5[1m]", "190000"},
+		{"antigravity", "4", geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, geminiAll,
+			"gemini-foo", "gemini-4-hydrogen-xhigh[1m]", "gemini-3.5-flash-lite[1m]", "950000"},
+	} {
+		t.Run(tc.profile+" "+tc.main, func(t *testing.T) {
+			p := newPinHarness(t, starterCfg)
+			p.signIn(t, tc.file, tc.body, tc.models)
+			out := p.ok(t, true, tc.menu+"\nfoo\n", "login")
+			cmd := "ay-" + tc.profile
+			short := strings.TrimSuffix(cmd, "-foo")
+			want(t, out, "command "+cmd+" linked in ", "command "+short+" linked in ", "\nrun: "+cmd+", or ay (the default)\n")
+			if p.linkTarget(t, cmd) != "ay" || p.linkTarget(t, short) != "ay" {
+				t.Error("links")
+			}
+
+			c := p.config(t)
+			if a := c.Accounts[tc.profile]; a == nil || a.Provider != tc.provider {
+				t.Fatalf("accounts %v", c.Accounts)
+			}
+			pin, _ := p.pins(t)[tc.profile].(map[string]any)
+			if creds, _ := pin["credentials"].([]any); len(creds) != 1 || creds[0] != tc.file {
+				t.Errorf("pin %v", pin)
+			}
+			keys := clientKeys(p)
+			pinKey := keys[len(keys)-1].(string)
+			if len(keys) != 2 || c.Profiles[tc.profile].KeySHA256 != gateway.KeySum(pinKey) {
+				t.Errorf("keys %d profile %+v", len(keys), c.Profiles[tc.profile])
+			}
+
+			for _, argv0 := range []string{cmd, short, "ay-foo"} {
+				p.plan = nil
+				if code := p.app.dispatch(argv0, []string{"-c"}); code != 0 {
+					t.Fatalf("%s: exit %d: %s", argv0, code, p.errOut.String())
+				}
+				env := p.plan.Env
+				if p.plan.Profile != tc.profile || env["ANTHROPIC_AUTH_TOKEN"] != pinKey || env["ANTHROPIC_MODEL"] != tc.main ||
+					env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] != tc.haiku || env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] != tc.window {
+					t.Errorf("%s: %s main %s haiku %s window %s", argv0, p.plan.Profile, env["ANTHROPIC_MODEL"], env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
+				}
+				if n := env["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"]; !strings.HasSuffix(n, "(foo)") {
+					t.Errorf("picker label %q", n)
+				}
+			}
+
+			// a repeated login keeps the key, the profile and an edited model
+			before := p.configText(t)
+			out = p.ok(t, false, "", "login", tc.profile)
+			want(t, out, "pin "+tc.profile+" already in place", "\nrun: "+cmd)
+			if p.configText(t) != before || len(clientKeys(p)) != 2 {
+				t.Error("a repeated login changed something")
+			}
+
+			p.ok(t, false, "", "logout", "foo")
+			if c := p.config(t); c.Profiles[tc.profile] != nil || c.Accounts[tc.profile] == nil || len(p.pins(t)) != 0 || len(clientKeys(p)) != 1 {
+				t.Errorf("after logout: profiles %v pins %v", c.Profiles, p.pins(t))
+			}
+			for _, l := range []string{cmd, short} {
+				if _, err := os.Lstat(p.bin(l)); err == nil {
+					t.Errorf("%s survived logout", l)
+				}
+			}
+		})
+	}
+}
+
+func TestSameNameUnderTwoProviders(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.claudeGateway(t, "jane@acme.example")
+	p.ok(t, false, "", "login", "foo", "--provider", "claude")
+	p.codex(t)
+	out := p.ok(t, false, "", "login", "foo", "--provider", "codex")
+	want(t, out, "\nrun: ay-codex-foo\n")
+	c := p.config(t)
+	if c.Accounts["foo"].Provider != "claude" || c.Accounts["codex-foo"].Provider != "codex" || c.Default != "claude-foo" || len(p.pins(t)) != 2 {
+		t.Fatalf("accounts %v default %s pins %v", c.Accounts, c.Default, p.pins(t))
+	}
+
+	both := "several accounts are called foo, use one of: "
+	for _, args := range [][]string{{"foo"}, {"env", "foo"}, {"default", "foo"}} {
+		if code := p.run(t, false, "", args...); code != 2 || !strings.Contains(p.errOut.String(), both+"ay-claude-foo, ay-codex-foo") {
+			t.Errorf("%v: exit %d %q", args, code, p.errOut.String())
+		}
+	}
+	for _, args := range [][]string{{"logout", "foo"}, {"fix-aliases", "foo"}, {"login", "foo"}} {
+		if code := p.run(t, false, "", args...); code != 2 || !strings.Contains(p.errOut.String(), both+"codex-foo, claude-foo") && !strings.Contains(p.errOut.String(), both+"claude-foo, codex-foo") {
+			t.Errorf("%v: exit %d %q", args, code, p.errOut.String())
+		}
+	}
+	for name, profile := range map[string]string{"codex-foo": "codex-foo", "claude-foo": "claude-foo", "codex": "codex-foo", "claude": "claude"} {
+		p.ok(t, false, "", name)
+		if p.plan.Profile != profile {
+			t.Errorf("ay %s ran %s", name, p.plan.Profile)
+		}
+	}
+	p.ok(t, false, "", "fix-aliases", "claude-foo", "codex-foo")
+	p.ok(t, false, "", "logout", "claude-foo")
+	if c := p.config(t); c.Profiles["claude-foo"] != nil || c.Profiles["codex-foo"] == nil {
+		t.Errorf("profiles %v", c.Profiles)
+	}
+	p.ok(t, false, "", "foo")
+}
+
+func TestSecondAccountOfAProvider(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.codex(t)
+	want(t, p.ok(t, false, "", "login", "codex"), "Account name: acme\n", "run: ay-codex-acme")
+	p.signIn(t, "codex-bob@acme.example-plus.json", `{"type":"codex","email":"bob@acme.example"}`, codexPlus)
+	out := p.ok(t, false, "", "login", "--provider", "chatgpt")
+	want(t, out, "Account name: acme-2\n", "\nrun: ay-codex-acme-2\n")
+	if strings.Contains(out, "command ay-codex linked") {
+		t.Errorf("the second account took ay-codex:\n%s", out)
+	}
+	p.ok(t, false, "", "codex")
+	if p.plan.Profile != "codex-acme" || len(p.pins(t)) != 2 {
+		t.Errorf("ay codex ran %s, pins %v", p.plan.Profile, p.pins(t))
+	}
+	// signing in the first one again under a new name is refused
+	p.codex(t)
+	if code := p.run(t, false, "", "login", "codex-other"); code != 1 || !strings.Contains(p.errOut.String(), "is already account codex-acme; run ay login codex-acme") {
+		t.Errorf("exit %d %q", code, p.errOut.String())
+	}
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(p.dir, "auth", "codex-bob@acme.example-plus.json"), old, old)
+	// the wrong person signing in to a known account is refused
+	if code := p.run(t, false, "", "login", "codex-acme-2"); code != 1 || !strings.Contains(p.errOut.String(), "belongs to an account at @acme.example (account codex-acme)") {
+		t.Errorf("exit %d %q", code, p.errOut.String())
+	}
+	// ay-codex moves on when the first account goes
+	p.ok(t, false, "", "logout", "codex-acme")
+	p.ok(t, false, "", "codex")
+	if p.plan.Profile != "codex-acme-2" || p.linkTarget(t, "ay-codex") != "ay" {
+		t.Errorf("ay codex ran %s", p.plan.Profile)
+	}
+}
+
+func TestTwoCopilotUsers(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.signIn(t, "copilot-1.json", `{"type":"copilot","username":"amy"}`, copilotSeat)
+	p.ok(t, false, "", "login", "--provider", "copilot")
+	p.signIn(t, "copilot-2.json", `{"type":"copilot","username":"bob"}`, copilotSeat)
+	want(t, p.ok(t, false, "", "login", "--provider", "github"), "run: ay-copilot-bob")
+	pins := p.pins(t)
+	for name, file := range map[string]string{"copilot-amy": "copilot-1.json", "copilot-bob": "copilot-2.json"} {
+		pin, _ := pins[name].(map[string]any)
+		if creds, _ := pin["credentials"].([]any); len(creds) != 1 || creds[0] != file {
+			t.Errorf("%s: %v", name, pin)
+		}
+		if u := p.config(t).Accounts[name].User; "copilot-"+u != name {
+			t.Errorf("%s: user %q", name, u)
+		}
+	}
+}
+
+func TestNameWithProviderInFront(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		tty   bool
+		args  []string
+	}{
+		{"2\ncodex-foo\n", true, []string{"login"}},
+		{"", false, []string{"login", "codex-foo"}},
+		{"", false, []string{"login", "codex-foo", "--provider", "codex"}},
+	} {
+		p := newPinHarness(t, starterCfg)
+		p.codex(t)
+		want(t, p.ok(t, tc.tty, tc.input, tc.args...), "\nrun: ay-codex-foo,")
+		if p.config(t).Accounts["codex-foo"] == nil {
+			t.Errorf("%v: accounts %v", tc.args, p.config(t).Accounts)
+		}
+	}
+	// gemini either way
+	p := newPinHarness(t, starterCfg)
+	p.signIn(t, geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, geminiAll)
+	want(t, p.ok(t, false, "", "login", "antigravity-foo"), "\nrun: ay-gemini-foo,")
+	p.ok(t, false, "", "antigravity-foo")
+}
+
+// personal is the gateway's default scope, no pin may have that name
+func TestClaudeAccountCalledPersonal(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.claudeGateway(t, "jane@acme.example")
+	want(t, p.ok(t, false, "", "login", "personal", "--provider", "claude"), "\nrun: ay-claude-personal,")
+	if p.pins(t)["claude-personal"] == nil || p.config(t).Accounts["claude-personal"] == nil {
+		t.Errorf("pins %v", p.pins(t))
+	}
+	p.ok(t, false, "", "personal")
+	p.ok(t, false, "", "logout", "personal")
+}
+
+func TestHandWrittenProfileWins(t *testing.T) {
+	p := newPinHarness(t, starterCfg+"  codex: {model: my-model}\n  codex-foo: {model: my-foo}\n")
+	p.codex(t)
+	if code := p.run(t, false, "", "login", "codex-foo"); code != 2 || !strings.Contains(p.errOut.String(), "profile codex-foo already exists") {
+		t.Errorf("exit %d %q", code, p.errOut.String())
+	}
+	out := p.ok(t, false, "", "login", "codex-bar")
+	want(t, out, "run: ay-codex-bar")
+	if strings.Contains(out, "command ay-codex linked") {
+		t.Errorf("took ay-codex:\n%s", out)
+	}
+	p.ok(t, false, "", "codex")
+	if p.plan.Env["ANTHROPIC_MODEL"] != "my-model" {
+		t.Errorf("ay codex ran %s", p.plan.Profile)
+	}
+}
+
+// an account an older version declared, with a hand-written profile where
+// ay login would write one
+func TestLoginLeavesOwnProfileAlone(t *testing.T) {
+	src := strings.Replace(starterCfg, "\nprofiles:", "\naccounts:\n  foo: {provider: codex, gateway: main}\n\nprofiles:", 1) + "  codex-foo: {model: my-foo}\n"
+	p := newPinHarness(t, src)
+	p.codex(t)
+	want(t, p.ok(t, false, "", "login", "foo"), "profile codex-foo is yours and not for this account", "command    none yet")
+	if len(p.pins(t)) != 0 || p.config(t).Profiles["codex-foo"].Model != "my-foo" {
+		t.Errorf("pins %v", p.pins(t))
+	}
+}
+
+func TestLoginNoKnownModels(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.signIn(t, codexFile, `{"type":"codex","email":"jane@acme.example"}`, []string{"gpt-9-nova", "gpt-9-dust"})
+	out := p.ok(t, false, "", "login", "codex-foo")
+	want(t, out, "none ay knows, it lists gpt-9-nova, gpt-9-dust", "  codex-foo:\n    account: codex-foo\n", "then run ay login codex-foo again", "command    none yet")
+	c := p.config(t)
+	if c.Accounts["codex-foo"] == nil || c.Profiles["codex-foo"] != nil || len(p.pins(t)) != 0 || strings.Contains(out, "\nrun:") {
+		t.Errorf("profiles %v pins %v", c.Profiles, p.pins(t))
+	}
+	if code := p.run(t, false, "", "codex-foo"); code != 2 || !strings.Contains(p.errOut.String(), "account codex-foo has no profile; run ay login codex-foo") {
+		t.Errorf("exit %d %q", code, p.errOut.String())
+	}
+
+	// the profile the message asks for, then login again
+	f, _ := os.OpenFile(filepath.Join(p.dir, "config.yaml"), os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("  codex-foo:\n    account: codex-foo\n    models: {opus: gpt-9-nova, sonnet: gpt-9-nova, haiku: gpt-9-old}\n    window: 100000\n")
+	f.Close()
+	want(t, p.ok(t, false, "", "login", "codex-foo"), "profile codex-foo now uses the pin key", "the account does not list gpt-9-old", "\nrun: ay-codex-foo")
+	p.ok(t, false, "", "codex-foo")
+	if p.plan.Env["ANTHROPIC_MODEL"] != "gpt-9-nova" {
+		t.Errorf("model %s", p.plan.Env["ANTHROPIC_MODEL"])
+	}
+}
+
+// before it asked GitHub the gateway lists every copilot model it knows:
+// that is not what the account has
+func TestCopilotWaitsForTheAccountsOwnList(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.signIn(t, copilotFile, `{"type":"copilot","username":"amy"}`, copilotBuilt)
+	asked := 0
+	p.gw.BeforeModels = func(s *testmgmt.Server) {
+		if asked++; asked == 3 {
+			s.Models[copilotFile] = []string{"copilot/claude-haiku-4.5", "copilot/gpt-6-luna"}
+		}
+	}
+	p.gw.Limits = map[string]int{"copilot/gpt-6-luna": 128000}
+	p.ok(t, false, "", "login", "--provider", "copilot")
+	prof := p.config(t).Profiles["copilot-amy"]
+	if m := prof.Models; m.Opus != "copilot/gpt-6-luna" || m.Main != "copilot/gpt-6-luna" || m.Haiku != "copilot/claude-haiku-4.5" || prof.Window != 121600 {
+		t.Errorf("profile %+v models %+v", prof, m)
+	}
+
+	// it never came: no profile rather than a guess
+	p = newPinHarness(t, starterCfg)
+	p.signIn(t, copilotFile, `{"type":"copilot","username":"amy"}`, copilotBuilt)
+	want(t, p.ok(t, false, "", "login", "--provider", "copilot"), "gateway main lists none for it yet")
+	if p.config(t).Profiles["copilot-amy"] != nil {
+		t.Error("a profile was written from the built-in list")
+	}
+}
+
+func TestLoginCodexWithoutManagementKey(t *testing.T) {
+	p := newPinHarness(t, strings.Replace(starterCfg, "    management_key_file: DIR/main.management-key\n", "", 1))
+	p.codex(t)
+	p.gw.Listed = append([]string{"claude-opus-5-5"}, codexFree...)
+	want(t, p.ok(t, false, "", "login", "codex-foo"), "codex-foo: no pin (gateway main has no management key); the only codex account", "\nrun: ay-codex-foo")
+	if prof := p.config(t).Profiles["codex-foo"]; prof.KeySHA256 != "" || prof.Models.Opus != "gpt-6-luna" {
+		t.Errorf("profile %+v", prof)
+	}
+}
+
+// the ay-<name> commands older versions made become ay-claude-<name> with
+// the next login, of any provider
+func TestLoginReplacesOldCommands(t *testing.T) {
+	p := newPinHarness(t, pinCfg)
+	p.login(t, "work", "me@example.com")
+	p.login(t, "home", "home@example.com")
+	for _, n := range []string{"work", "home"} {
+		os.Remove(p.bin("ay-claude-" + n))
+		os.Symlink("ay", p.bin("ay-"+n))
+	}
+	os.Remove(p.bin("ay-home"))
+	os.WriteFile(p.bin("ay-home"), []byte("mine"), 0o755)
+	p.codex(t)
+	want(t, p.ok(t, false, "", "login", "codex-foo"), "command ay-work is now ay-claude-work")
+	if _, err := os.Lstat(p.bin("ay-work")); err == nil || p.linkTarget(t, "ay-claude-work") != "ay" {
+		t.Error("ay-work not replaced")
+	}
+	if data, _ := os.ReadFile(p.bin("ay-home")); string(data) != "mine" {
+		t.Error("touched a file that is not ours")
+	}
+}
+
+func TestListAndDoctorWithAllProviders(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.codex(t)
+	p.ok(t, false, "", "login", "codex-foo")
+	p.signIn(t, geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, geminiAll)
+	p.ok(t, false, "", "login", "gemini-foo")
+	want(t, p.ok(t, false, "", "list"), "codex-foo (default)  ay-codex-foo", "ay-gemini-foo")
+	p.gw.Listed = []string{"gpt-6-luna"}
+	want(t, p.ok(t, false, "", "links"), "4 unchanged", "1 created") // ay-claude
+	out := p.ok(t, false, "", "doctor")
+	want(t, out, "ok   profile codex-foo: pin codex-foo matches account codex-foo", "ok   profile gemini-foo: pin gemini-foo matches account gemini-foo", "ok   commands in ")
+}

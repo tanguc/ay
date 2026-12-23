@@ -13,7 +13,7 @@ import (
 	"github.com/tanguc/ay/internal/config"
 )
 
-// ErrNoAliasRules means the provider has no alias rewrite in v0.1.
+// ErrNoAliasRules means the provider has no alias rewrite.
 var ErrNoAliasRules = errors.New("no alias rules for this provider")
 
 // FixAliases rewrites one account's newest credential. changed reports
@@ -104,10 +104,8 @@ func Login(c *config.Config, name string, now func() time.Time, lio LoginIO) err
 	}
 	_, keep := matcher(a)
 	if newest(fresh, keep) == nil {
-		if a.Provider == "claude" {
-			if other := newest(fresh, func(*Credential) bool { return true }); other != nil {
-				return mismatch(c, name, other)
-			}
+		if other := newest(fresh, func(*Credential) bool { return true }); other != nil {
+			return mismatch(c, name, other)
 		}
 		return fmt.Errorf("login finished but no new %s credential for %s turned up in %s", a.Provider, name, strings.Join(gw.AuthDirs, ", "))
 	}
@@ -172,21 +170,21 @@ func Finish(c *config.Config, name string, stdout io.Writer) error {
 // mismatch names only the other credential's email domain, never the
 // address or the file name (which carries the address).
 func mismatch(c *config.Config, want string, other *Credential) error {
-	email := other.str("email")
-	domain := "an unknown domain"
-	if i := strings.LastIndex(email, "@"); i >= 0 && i < len(email)-1 {
-		domain = "@" + email[i+1:]
+	provider := c.Accounts[want].Provider
+	ident := Identity(provider, other)
+	whose := "someone else"
+	if i := strings.LastIndex(ident, "@"); i >= 0 && i < len(ident)-1 {
+		whose = "an account at @" + ident[i+1:]
 	}
-	tag := ""
 	for _, n := range c.AccountNames() {
 		x := c.Accounts[n]
-		if n != want && x.Provider == "claude" && strings.EqualFold(x.Email, email) {
-			tag = fmt.Sprintf(" (account %s)", n)
+		if n != want && ident != "" && x.Provider == provider && (strings.EqualFold(x.Email, ident) || strings.EqualFold(x.User, ident)) {
+			whose += fmt.Sprintf(" (account %s)", n)
 			break
 		}
 	}
-	return fmt.Errorf("the new claude credential belongs to an account at %s%s, not %s; move that claude-*.json out of %s and retry",
-		domain, tag, want, filepath.Dir(other.Path))
+	return fmt.Errorf("the new %s credential belongs to %s, not %s; move that %s-*.json out of %s and retry",
+		provider, whose, want, provider, filepath.Dir(other.Path))
 }
 
 // ClearAliases takes model_aliases, priority and weight off the account's
@@ -195,6 +193,9 @@ func ClearAliases(c *config.Config, name string) (changed bool, err error) {
 	a := c.Accounts[name]
 	if a == nil {
 		return false, config.Usagef("unknown account %q", name)
+	}
+	if _, ok := Aliases(c, name, a); !ok {
+		return false, nil
 	}
 	cred, err := Find(a, c.Gateways[a.Gateway].AuthDirs)
 	if err != nil {

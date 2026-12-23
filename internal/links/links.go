@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -18,119 +19,73 @@ import (
 // Prefix starts every command name.
 const Prefix = "ay-"
 
+// Command is the command of a profile: ay-codex-work for codex-work.
+func Command(profile string) string { return Prefix + profile }
+
 // Map is the command each profile gets. Profiles missing from Cmd have
-// none; Notes says why, and which profiles kept their full name.
+// none, Notes says why.
 type Map struct {
-	Cmd   map[string]string // profile -> ay-<name>
+	Cmd map[string]string // profile -> ay-<profile>
+	// Short is the extra commands ay-codex, ay-copilot and ay-gemini, and
+	// the profile of the first account each one runs
+	Short map[string]string
 	Notes []string
 }
 
 // Profiles returns the profile each command runs.
 func (m Map) Profiles() map[string]string {
-	out := make(map[string]string, len(m.Cmd))
+	out := make(map[string]string, len(m.Cmd)+len(m.Short))
 	for p, c := range m.Cmd {
+		out[c] = p
+	}
+	for c, p := range m.Short {
 		out[c] = p
 	}
 	return out
 }
 
 // Names returns the command names, sorted.
-func (m Map) Names() []string {
-	out := make([]string, 0, len(m.Cmd))
-	for _, c := range m.Cmd {
-		out = append(out, c)
-	}
-	sort.Strings(out)
-	return out
-}
+func (m Map) Names() []string { return sortedKeys(m.Profiles()) }
 
-// short is the name a claude-<x> account profile is shortened to.
-func short(c *config.Config, name string) string {
-	p := c.Profiles[name]
-	x, ok := strings.CutPrefix(name, "claude-")
-	if !ok || x == "" || p == nil || p.Account == "" {
-		return ""
-	}
-	return x
-}
-
-// Commands names the command of every profile: claude-<x> with an account
-// is ay-<x>, any other profile ay-<profile>. When two would share a name
-// (macOS file names ignore case, so names are compared that way), the one
-// that is not shortened wins and the other keeps its full name. A name
-// that is an ay subcommand is never used.
+// Commands names the command of every profile, ay-<profile>, and of every
+// provider with an account but no profile of its own name. When two
+// profiles differ only in case (one file on macOS) the first one gets the
+// command. A name that is an ay subcommand is never used.
 func Commands(c *config.Config, reserved []string) Map {
-	type claim struct {
-		profile string
-		full    bool // ay-<profile>, not shortened
-	}
-	cmd := map[string]string{}
-	shortened := map[string]bool{}
+	m := Map{Cmd: map[string]string{}, Short: map[string]string{}}
+	owner := map[string]string{}
 	for _, n := range c.ProfileNames() {
-		if x := short(c, n); x != "" {
-			cmd[n], shortened[n] = Prefix+x, true
-		} else {
-			cmd[n] = Prefix + n
+		name, k := Command(n), strings.ToLower(n)
+		switch {
+		case slices.Contains(reserved, k):
+			m.Notes = append(m.Notes, fmt.Sprintf("profile %s has no command: %s is an ay command", n, name))
+		case owner[k] != "":
+			m.Notes = append(m.Notes, fmt.Sprintf("profile %s has no command: %s is profile %s's", n, name, owner[k]))
+		default:
+			m.Cmd[n], owner[k] = name, n
 		}
 	}
-	held := map[string]bool{}
-	for _, r := range reserved {
-		held[strings.ToLower(Prefix+r)] = true
-	}
-	var notes []string
-	// a shortened profile that loses goes back to its full name, which can
-	// clash again (claude-claude-x is ay-claude-x), so repeat until settled
-	for {
-		groups := map[string][]claim{}
-		for _, n := range c.ProfileNames() {
-			if name, ok := cmd[n]; ok {
-				k := strings.ToLower(name)
-				groups[k] = append(groups[k], claim{n, !shortened[n]})
-			}
-		}
-		changed := false
-		for _, k := range sortedKeys(groups) {
-			g := groups[k]
-			winner := ""
-			if !held[k] {
-				winner = g[0].profile
-				for _, cl := range g {
-					if cl.full {
-						winner = cl.profile
-						break
-					}
-				}
-			}
-			for _, cl := range g {
-				if cl.profile == winner {
-					continue
-				}
-				changed = true
-				taken := cmd[cl.profile]
-				if shortened[cl.profile] {
-					shortened[cl.profile] = false
-					cmd[cl.profile] = Prefix + cl.profile
-					why := "profile " + winner + " has it"
-					if winner == "" {
-						why = "ay " + strings.TrimPrefix(taken, Prefix) + " is an ay command"
-					}
-					notes = append(notes, fmt.Sprintf("profile %s is %s: %s, %s", cl.profile, cmd[cl.profile], taken, why))
-					continue
-				}
-				delete(cmd, cl.profile)
-				if winner == "" {
-					notes = append(notes, fmt.Sprintf("profile %s has no command: %s is an ay command", cl.profile, taken))
-				} else {
-					notes = append(notes, fmt.Sprintf("profile %s has no command: %s is profile %s's", cl.profile, taken, winner))
-				}
-			}
-		}
-		if !changed {
-			break
+	for n, profile := range c.Shortcuts() {
+		if owner[n] == "" {
+			m.Short[Command(n)] = profile
 		}
 	}
-	sort.Strings(notes)
-	return Map{Cmd: cmd, Notes: notes}
+	return m
+}
+
+// Renamed maps commands older versions made to the ones that replace
+// them: ay-<x> to ay-claude-<x>, for claude-<x> profiles with an account.
+// A name a profile uses now is not in it.
+func Renamed(c *config.Config, m Map) map[string]string {
+	out := map[string]string{}
+	names := m.Names()
+	for _, n := range c.ProfileNames() {
+		x, ok := strings.CutPrefix(n, "claude-")
+		if ok && x != "" && c.Profiles[n].Account != "" && m.Cmd[n] != "" && !wanted(names, Command(x)) {
+			out[Command(x)] = m.Cmd[n]
+		}
+	}
+	return out
 }
 
 func sortedKeys[V any](m map[string]V) []string {

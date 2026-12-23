@@ -10,20 +10,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// AccountProfile is the profile ay login writes for an account: bare
-// claude model ids, bound to the account by its pin key.
+// AccountProfile is the profile ay login writes for an account, bound to
+// it by its pin key: bare claude model ids, or the ids picked for another
+// provider with their window.
 type AccountProfile struct {
-	Account   string  `yaml:"account"`
-	Models    *Models `yaml:"models"`
-	KeySHA256 string  `yaml:"key_sha256,omitempty"`
-	KeyEnv    string  `yaml:"key_env,omitempty"`
+	Account        string  `yaml:"account"`
+	Models         *Models `yaml:"models"`
+	Window         int     `yaml:"window,omitempty"`
+	AutocompactPct int     `yaml:"autocompact_pct,omitempty"`
+	KeySHA256      string  `yaml:"key_sha256,omitempty"`
+	KeyEnv         string  `yaml:"key_env,omitempty"`
 }
 
-// ProfileName is the profile ay login writes for an account.
-func ProfileName(account string) string { return "claude-" + account }
-
-// NewAccountProfile builds the profile for account. fable adds the fable
-// slot, for a config with claude_models.fable.
+// NewAccountProfile builds the profile of a claude account. fable adds the
+// fable slot, for a config with claude_models.fable.
 func NewAccountProfile(account, sum, keyEnv string, fable bool) AccountProfile {
 	m := &Models{Opus: "{opus}", Sonnet: "{sonnet}", Haiku: "{haiku}", Main: "{opus}"}
 	if fable {
@@ -79,6 +79,7 @@ type NewAccount struct {
 	Provider string `yaml:"provider"`
 	Gateway  string `yaml:"gateway"`
 	Email    string `yaml:"email,omitempty"`
+	User     string `yaml:"user,omitempty"`
 }
 
 // PutAccount adds accounts.<name> to the config file at path, keeping the
@@ -132,7 +133,7 @@ func SetProfileKey(path, home, name, sum, keyEnv string) error {
 }
 
 // generated are the keys ay login writes in a profile.
-var generated = map[string]bool{"account": true, "models": true, "key_sha256": true, "key_env": true}
+var generated = map[string]bool{"account": true, "models": true, "window": true, "autocompact_pct": true, "key_sha256": true, "key_env": true}
 
 // RemoveProfile deletes profiles.<name> when it holds only keys ay login
 // writes, and clears default when it named that profile. A profile with

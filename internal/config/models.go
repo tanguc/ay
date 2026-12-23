@@ -96,9 +96,22 @@ func (m Models) Get(tier string) string {
 	return ""
 }
 
-// PrettyName turns claude-opus-5-5 into "Opus 5.5". Ids not shaped like
-// that come back unchanged.
+// PrettyName turns claude-opus-5-5 and copilot/claude-opus-5.5 into
+// "Opus 5.5", gpt-6-luna into "GPT-6 Luna". Ids not shaped like that come
+// back unchanged.
 func PrettyName(id string) string {
+	if x, ok := strings.CutPrefix(id, "copilot/"); ok {
+		if strings.HasPrefix(x, "claude-") {
+			x = strings.ReplaceAll(x, ".", "-")
+		}
+		return PrettyName(x)
+	}
+	if x, ok := strings.CutPrefix(id, "gpt-"); ok {
+		version, name, _ := strings.Cut(x, "-")
+		if version != "" && name != "" && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz") == "" {
+			return "GPT-" + version + " " + strings.ToUpper(name[:1]) + name[1:]
+		}
+	}
 	rest, ok := strings.CutPrefix(id, "claude-")
 	if !ok {
 		return id

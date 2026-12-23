@@ -49,6 +49,7 @@ func newPinHarness(t *testing.T, src string) *pinHarness {
 	os.MkdirAll(filepath.Join(h.dir, "auth"), 0o700)
 	os.WriteFile(filepath.Join(h.dir, "main.management-key"), []byte("mgmt-secret\n"), 0o600)
 	h.app.pinOpts = pins.Options{Wait: 200 * time.Millisecond, Poll: 10 * time.Millisecond}
+	h.app.modelWait = 100 * time.Millisecond
 	p := &pinHarness{h, gw}
 	p.syncGateway(t)
 	return p
@@ -106,7 +107,7 @@ func TestLoginSetsUpPinProfileAndAliases(t *testing.T) {
 		t.Fatalf("exit %d: %s%s", code, p.out.String(), p.errOut.String())
 	}
 	out := p.out.String()
-	for _, want := range []string{"work: logged in", "work: pin work set on gateway main", "profile claude-work written", "run: ay-work, or ay (the default)\n"} {
+	for _, want := range []string{"work: logged in", "work: pin work set on gateway main", "profile claude-work written", "run: ay-claude-work, or ay (the default)\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

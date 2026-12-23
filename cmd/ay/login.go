@@ -7,16 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
-	"github.com/tanguc/ay/internal/pins"
 )
 
-const loginUsage = "usage: ay login [account] [--provider claude|codex|copilot|antigravity] [--name account] [--gateway name] [--yes] [--no-browser]"
+const loginUsage = "usage: ay login [account] [--provider claude|codex|copilot|gemini] [--name account] [--gateway name] [--yes] [--no-browser]"
 
 // loginProviders are the providers ay knows that the gateway has a login
 // flag for, in menu order
@@ -42,8 +40,7 @@ func providerID(s string) (string, bool) {
 	return "", false
 }
 
-// account names ay login writes, and accepts for a new account
-var newNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+const providerList = "claude, codex, copilot, gemini"
 
 type loginOpts struct {
 	name, provider, gateway string
@@ -99,7 +96,7 @@ func parseLoginArgs(args []string) (loginOpts, error) {
 	if o.provider != "" {
 		id, ok := providerID(o.provider)
 		if !ok {
-			return o, config.Usagef("unknown provider %q (claude, codex, copilot, antigravity)", o.provider)
+			return o, config.Usagef("unknown provider %q (%s)", o.provider, providerList)
 		}
 		o.provider = id
 	}
@@ -116,7 +113,7 @@ func (a *app) loginIO(noBrowser bool) accounts.LoginIO {
 	return lio
 }
 
-var errNoProvider = config.Usagef("ay login asks for the provider on a terminal; without one, pass --provider claude|codex|copilot|antigravity")
+var errNoProvider = config.Usagef("ay login asks for the provider on a terminal; without one, pass --provider claude|codex|copilot|gemini")
 
 func (a *app) login(args []string) error {
 	o, err := parseLoginArgs(args)
@@ -127,27 +124,36 @@ func (a *app) login(args []string) error {
 	if err != nil {
 		return err
 	}
-	if acct := c.Accounts[o.name]; o.name != "" && acct != nil {
-		if o.provider != "" && o.provider != acct.Provider {
-			return config.Usagef("account %s is a %s account, not %s", o.name, acct.Provider, o.provider)
-		}
-		if o.gateway != "" && o.gateway != acct.Gateway {
-			return config.Usagef("account %s is on gateway %s, not %s", o.name, acct.Gateway, o.gateway)
-		}
-		if err := accounts.Login(c, o.name, a.now, a.loginIO(o.noBrowser)); err != nil {
-			return err
-		}
-		if err := a.setupAccount(c, o.name); err != nil {
-			return err
-		}
-		ident := acct.Email
-		if cred, err := accounts.Find(acct, c.Gateways[acct.Gateway].AuthDirs); err == nil && ident == "" {
-			ident = accounts.Identity(acct.Provider, cred)
-		}
-		a.loginSummary(c, o.name, ident)
-		return nil
+	// ay login codex: the provider, unless an account is called that
+	if id, ok := providerID(o.name); ok && o.provider == "" && c.Accounts[o.name] == nil && accounts.ValidName(o.name) != nil {
+		o.name, o.provider = "", id
 	}
-	return a.loginNew(c, o)
+	if o.name == "" {
+		return a.loginNew(c, o)
+	}
+	key, err := c.ResolveAccount(o.name, o.provider)
+	if errors.As(err, new(*config.UnknownError)) {
+		return a.loginNew(c, o)
+	}
+	if err != nil {
+		return err
+	}
+	acct := c.Accounts[key]
+	if o.gateway != "" && o.gateway != acct.Gateway {
+		return config.Usagef("account %s is on gateway %s, not %s", key, acct.Gateway, o.gateway)
+	}
+	if err := accounts.Login(c, key, a.now, a.loginIO(o.noBrowser)); err != nil {
+		return err
+	}
+	if err := a.setupAccount(c, key); err != nil {
+		return err
+	}
+	ident := acct.Email
+	if cred, err := accounts.Find(acct, c.Gateways[acct.Gateway].AuthDirs); err == nil && ident == "" {
+		ident = accounts.Identity(acct.Provider, cred)
+	}
+	a.loginSummary(key, ident)
+	return nil
 }
 
 // loginNew signs in an account the config does not have yet, then writes
@@ -155,8 +161,13 @@ func (a *app) login(args []string) error {
 func (a *app) loginNew(c *config.Config, o loginOpts) error {
 	tty := a.isTTY != nil && a.isTTY()
 	in := bufio.NewReader(a.input())
+	// codex-foo says the provider too
+	if p, rest := config.SplitName(o.name); o.provider == "" && p != "" {
+		o.provider, o.name = p, rest
+	}
 	if o.name != "" {
-		if err := checkNewName(c, o.name, o.provider); err != nil {
+		o.name = accounts.CleanName(o.provider, o.name)
+		if err := accounts.ValidName(o.name); err != nil {
 			return config.Usagef("%v", err)
 		}
 	}
@@ -174,10 +185,10 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 			return err
 		}
 		o.provider = p
-		if o.name != "" {
-			if err := checkNewName(c, o.name, o.provider); err != nil {
-				return config.Usagef("%v", err)
-			}
+	}
+	if o.name != "" {
+		if err := accounts.NameTaken(c, o.provider, o.name); err != nil {
+			return config.Usagef("%v", err)
 		}
 	}
 	gw, err := pickGateway(c, o.gateway)
@@ -195,8 +206,9 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 	}
 
 	if known := knownAccount(c, gw, o.provider, ident); known != "" {
-		if o.name != "" && o.name != known {
-			return fmt.Errorf("%s is already account %s; run ay login %s", ident, known, known)
+		if o.name != "" {
+			full := c.AccountProfile(known)
+			return fmt.Errorf("%s is already account %s; run ay login %s", ident, known, full)
 		}
 		fmt.Fprintf(a.stdout, "Signed in as %s, which is account %s.\n", ident, known)
 		if err := accounts.Finish(c, known, a.stdout); err != nil {
@@ -205,7 +217,7 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 		if err := a.setupAccount(c, known); err != nil {
 			return err
 		}
-		a.loginSummary(c, known, ident)
+		a.loginSummary(known, ident)
 		return nil
 	}
 
@@ -215,24 +227,28 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 			return err
 		}
 	}
+	key := accounts.NewKey(c, o.provider, name)
 	entry := config.NewAccount{Provider: o.provider, Gateway: gw}
-	if o.provider != "copilot" {
+	if o.provider == "copilot" {
+		entry.User = ident
+	} else {
 		entry.Email = ident
 	}
-	if err := config.PutAccount(c.Path, a.home, name, entry); err != nil {
-		return fmt.Errorf("write account %s: %w", name, err)
+	if err := config.PutAccount(c.Path, a.home, key, entry); err != nil {
+		return fmt.Errorf("write account %s: %w", key, err)
 	}
-	fmt.Fprintf(a.stdout, "%s: account written to %s\n", name, c.Path)
+	fmt.Fprintf(a.stdout, "%s: account written to %s\n", key, c.Path)
 	if c, err = a.load(); err != nil {
 		return err
 	}
-	if err := accounts.Finish(c, name, a.stdout); err != nil {
-		return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, name)
+	full := c.AccountProfile(key)
+	if err := accounts.Finish(c, key, a.stdout); err != nil {
+		return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, full)
 	}
-	if err := a.setupAccount(c, name); err != nil {
-		return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, name)
+	if err := a.setupAccount(c, key); err != nil {
+		return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, full)
 	}
-	a.loginSummary(c, name, ident)
+	a.loginSummary(key, ident)
 	return nil
 }
 
@@ -279,8 +295,7 @@ func (a *app) askProvider(in *bufio.Reader) (string, error) {
 // askName proposes a name from the identity and, when ask is set, lets
 // the user keep it with Enter or type another.
 func (a *app) askName(in *bufio.Reader, ask bool, c *config.Config, ident, provider string) (string, error) {
-	taken := func(n string) bool { return checkNewName(c, n, provider) != nil }
-	proposal := accounts.ProposeName(ident, provider, taken)
+	proposal := accounts.ProposeName(c, provider, ident)
 	who := ident
 	if who == "" {
 		who = "a " + provider + " account"
@@ -298,37 +313,13 @@ func (a *app) askName(in *bufio.Reader, ask bool, c *config.Config, ident, provi
 		if ans == "" {
 			return proposal, nil
 		}
-		if err := checkNewName(c, ans, provider); err != nil {
+		ans = accounts.CleanName(provider, ans)
+		if err := accounts.CheckName(c, provider, ans); err != nil {
 			fmt.Fprintln(a.stdout, err)
 			continue
 		}
 		return ans, nil
 	}
-}
-
-// checkNewName says why name cannot be a new account. provider may be
-// empty when it is not known yet.
-func checkNewName(c *config.Config, name, provider string) error {
-	if !newNameRe.MatchString(name) {
-		return fmt.Errorf("account name %q: use lower-case letters, digits and dashes, 40 at most", name)
-	}
-	for _, r := range reserved {
-		if name == r {
-			return fmt.Errorf("account name %q is an ay command, pick another", name)
-		}
-	}
-	if c.Accounts[name] != nil {
-		return fmt.Errorf("account %s already exists", name)
-	}
-	for _, n := range c.AccountNames() {
-		if pn, err := pins.PinName(n); err == nil && pn == name {
-			return fmt.Errorf("account name %s would share its pin with account %s", name, n)
-		}
-	}
-	if pn := config.ProfileName(name); provider == "claude" && c.Profiles[pn] != nil {
-		return fmt.Errorf("profile %s already exists", pn)
-	}
-	return nil
 }
 
 // pickGateway is the one asked for, else the only gateway, else main.
@@ -351,55 +342,54 @@ func pickGateway(c *config.Config, want string) (string, error) {
 }
 
 // knownAccount is the declared account a fresh credential belongs to:
-// same provider and gateway, and the same email, or for copilot the same
-// host (ay cannot tell two github.com users apart).
+// same provider and gateway, and the same email or GitHub user. A copilot
+// account with no user in the config is any user of its host.
 func knownAccount(c *config.Config, gw, provider, ident string) string {
+	anyone := ""
 	for _, n := range c.AccountNames() {
 		x := c.Accounts[n]
 		if x.Provider != provider || x.Gateway != gw {
 			continue
 		}
-		if provider == "copilot" && x.CopilotHost() == "github.com" {
-			return n
+		who := x.Email
+		if provider == "copilot" {
+			if x.CopilotHost() != "github.com" {
+				continue
+			}
+			if who = x.User; who == "" {
+				anyone = n
+			}
 		}
-		if ident != "" && strings.EqualFold(x.Email, ident) {
+		if ident != "" && strings.EqualFold(who, ident) {
 			return n
 		}
 	}
-	return ""
+	return anyone
 }
 
-func (a *app) loginSummary(c *config.Config, name, ident string) {
-	acct := c.Accounts[name]
-	w := a.stdout
+// loginSummary makes the account's command and says how to start it.
+func (a *app) loginSummary(key, ident string) {
+	c, err := a.load() // setup wrote the profile and maybe the default
+	if err != nil {
+		return
+	}
+	acct, pname := c.Accounts[key], c.AccountProfile(key)
 	run := ""
-	if acct.Provider == "claude" {
-		// setup wrote the profile and maybe the default after c was loaded
-		if fresh, err := a.load(); err == nil {
-			c = fresh
-		}
-		pname := config.ProfileName(name)
-		cmd := ""
-		if c.Profiles[pname] != nil {
-			cmd = a.linkProfile(c, name, pname)
-		}
-		run = cmd
-		if run == "" {
-			run = "ay " + name
+	if p := c.Profiles[pname]; p != nil && p.Account == key {
+		if run = a.linkProfile(c, key, pname); run == "" {
+			run = "ay " + pname
 		}
 		if d, _ := c.DefaultProfile(); d == pname {
 			run += ", or ay (the default)"
 		}
 	}
-	fmt.Fprintf(w, "\nDone.\n  account    %s (%s, gateway %s)\n", name, acct.Provider, acct.Gateway)
+	w := a.stdout
+	fmt.Fprintf(w, "\nDone.\n  account    %s (%s, gateway %s)\n", key, acct.Provider, acct.Gateway)
 	if ident != "" {
 		fmt.Fprintf(w, "  signed in  %s\n", ident)
 	}
-	if acct.Provider != "claude" {
-		fmt.Fprintf(w, "  profile    none, ay writes Claude Code profiles for claude accounts only\n")
-		if acct.Provider == "copilot" && len(acct.Aliases) == 0 {
-			fmt.Fprintf(w, "  aliases    none yet: list them under accounts.%s.aliases, then run ay fix-aliases %s\n", name, name)
-		}
+	if run == "" {
+		fmt.Fprintf(w, "  command    none yet, the account needs a profile: see above\n")
 		return
 	}
 	fmt.Fprintf(w, "\nrun: %s\n", run)

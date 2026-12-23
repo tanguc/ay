@@ -116,7 +116,7 @@ func TestLoginKeepsImplicitDefault(t *testing.T) {
 		t.Fatalf("default %q profiles %v", c.Default, c.ProfileNames())
 	}
 	out := p.out.String()
-	if strings.Contains(out, "default profile set") || !strings.Contains(out, "home: default stays claude-work; change it with ay default\n") || !strings.Contains(out, "\nrun: ay-home\n") {
+	if strings.Contains(out, "default profile set") || !strings.Contains(out, "home: default stays claude-work; change it with ay default\n") || !strings.Contains(out, "\nrun: ay-claude-home\n") {
 		t.Errorf("out:\n%s", out)
 	}
 	if code := p.app.main(nil); code != 0 || p.plan.Profile != "claude-work" {
@@ -170,7 +170,7 @@ func TestLoginPinListsExtraCredentialsFirst(t *testing.T) {
 	os.WriteFile(path, []byte(strings.Replace(string(data), `["claude:apikey:0a1b2c"]`, `["claude:apikey:0a1b2c", "claude:apikey:ffff"]`, 1)), 0o600)
 	p.out.Reset()
 	p.app.main([]string{"doctor"})
-	if !strings.Contains(p.out.String(), "FAIL profile claude-work: pin work lacks extra_credentials claude:apikey:ffff; run ay login work") {
+	if !strings.Contains(p.out.String(), "FAIL profile claude-work: pin work lacks extra_credentials claude:apikey:ffff; run ay login claude-work") {
 		t.Errorf("doctor:\n%s", p.out.String())
 	}
 }
@@ -241,7 +241,7 @@ func TestLoginSharedPinSitsInTheExtrasScope(t *testing.T) {
 	p.gw.Set("plugins/configs/account-scope/pins/work/credentials", []any{"claude:apikey:0a1b2c", "claude-me@example.com.json"})
 	p.out.Reset()
 	p.app.main([]string{"doctor"})
-	if !strings.Contains(p.out.String(), "FAIL profile claude-work: pin work does not share work's credential claude-me@example.com.json; run ay login work") {
+	if !strings.Contains(p.out.String(), "FAIL profile claude-work: pin work does not share work's credential claude-me@example.com.json; run ay login claude-work") {
 		t.Errorf("doctor:\n%s", p.out.String())
 	}
 

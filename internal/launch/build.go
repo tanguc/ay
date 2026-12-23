@@ -416,7 +416,7 @@ func setNames(c *config.Config, p *config.Profile, models config.Models, env map
 		if p.Account != "" {
 			label := p.Label
 			if label == "" {
-				label = p.Account
+				label = config.AccountName(p.Account, c.Accounts[p.Account].Provider)
 				if p.Pool != "" {
 					label = p.Pool
 				}

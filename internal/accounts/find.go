@@ -84,7 +84,7 @@ func matcher(a *config.Account) (string, func(*Credential) bool) {
 			if h == "" {
 				h = "github.com"
 			}
-			return strings.EqualFold(h, host)
+			return strings.EqualFold(h, host) && (a.User == "" || strings.EqualFold(Identity("copilot", c), a.User))
 		}
 	}
 	// with no email, the newest file

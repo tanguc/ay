@@ -65,7 +65,7 @@ func ClientKeys(data []byte) ([]string, error) {
 
 // Probe checks that url answers /v1/models with key.
 func Probe(ctx context.Context, url, key string) error {
-	_, err := models(ctx, url, key, 5*time.Second)
+	_, err := get(ctx, url, "/v1/models", key, 5*time.Second)
 	return err
 }
 
@@ -73,7 +73,7 @@ func Probe(ctx context.Context, url, key string) error {
 // list: nobody signed in and no provider is set up. Any doubt (no answer,
 // another reply) is false.
 func NoModels(url, key string) bool {
-	body, err := models(context.Background(), url, key, 2*time.Second)
+	body, err := get(context.Background(), url, "/v1/models", key, 2*time.Second)
 	if err != nil {
 		return false
 	}
@@ -83,10 +83,10 @@ func NoModels(url, key string) bool {
 	return json.Unmarshal(body, &list) == nil && list.Data != nil && len(*list.Data) == 0
 }
 
-func models(ctx context.Context, url, key string, timeout time.Duration) ([]byte, error) {
+func get(ctx context.Context, url, path, key string, timeout time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(url, "/")+"/v1/models", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(url, "/")+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -96,9 +96,9 @@ func models(ctx context.Context, url, key string, timeout time.Duration) ([]byte
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("/v1/models answered %s", resp.Status)
+		return nil, fmt.Errorf("%s answered %s", path, resp.Status)
 	}
 	return body, nil
 }
@@ -127,4 +127,47 @@ func KeyBySum(configPath, sum string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// Listed is every model id /v1/models lists for key, across accounts.
+func Listed(url, key string) ([]string, error) {
+	body, err := get(context.Background(), url, "/v1/models", key, 5*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, m := range list.Data {
+		ids = append(ids, m.ID)
+	}
+	return ids, nil
+}
+
+// PromptLimit is the longest prompt the gateway knows model takes, 0 when
+// it does not say. Only the Gemini shape of the list has it.
+func PromptLimit(url, key, model string) int {
+	body, err := get(context.Background(), url, "/v1beta/models", key, 5*time.Second)
+	if err != nil {
+		return 0
+	}
+	var list struct {
+		Models []struct {
+			Name  string `json:"name"`
+			Limit int    `json:"inputTokenLimit"`
+		} `json:"models"`
+	}
+	json.Unmarshal(body, &list)
+	for _, m := range list.Models {
+		if strings.TrimPrefix(m.Name, "models/") == model {
+			return m.Limit
+		}
+	}
+	return 0
 }

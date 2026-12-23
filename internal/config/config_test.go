@@ -120,7 +120,7 @@ func TestPrettyName(t *testing.T) {
 	cases := map[string]string{
 		"claude-opus-5-5":   "Opus 5.5",
 		"claude-haiku-5":    "Haiku 5",
-		"gpt-6-luna":        "gpt-6-luna",
+		"gpt-6-luna":        "GPT-6 Luna",
 		"claude-sonnet-x-1": "claude-sonnet-x-1",
 	}
 	for in, want := range cases {
@@ -214,12 +214,12 @@ profiles:
 		t.Fatal(err)
 	}
 	for in, want := range map[string]string{"glm": "glm", "acme": "claude-acme", "claude-acme": "claude-acme", "claude": "claude", "both": "both"} {
-		if got, ok := c.ResolveProfile(in); !ok || got != want {
-			t.Errorf("%s -> %q %v, want %s", in, got, ok, want)
+		if got, err := c.ResolveProfile(in); err != nil || got != want {
+			t.Errorf("%s -> %q %v, want %s", in, got, err, want)
 		}
 	}
 	for _, in := range []string{"nope", "cc-glm", "", "claude-nope"} {
-		if got, ok := c.ResolveProfile(in); ok {
+		if got, err := c.ResolveProfile(in); err == nil {
 			t.Errorf("%q resolved to %q", in, got)
 		}
 	}

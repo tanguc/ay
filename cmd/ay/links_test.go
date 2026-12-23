@@ -52,12 +52,12 @@ func TestLinksCreateUpdateStaleConflict(t *testing.T) {
 	if code := h.do("links", "--dry-run"); code != 0 {
 		t.Fatalf("dry-run exit %d: %s", code, h.errOut.String())
 	}
-	for _, s := range []string{"would create ay-gmail -> ay (profile claude-gmail)", "would update ay-codex -> ay, was " + oldAy, "would remove ay-old", "note profile list has no command: ay-list is an ay command"} {
+	for _, s := range []string{"would create ay-claude-gmail -> ay (profile claude-gmail)", "would update ay-codex -> ay, was " + oldAy, "would remove ay-old", "note profile list has no command: ay-list is an ay command"} {
 		if !strings.Contains(h.out.String(), s) {
 			t.Errorf("dry-run: missing %q in\n%s", s, h.out.String())
 		}
 	}
-	if _, err := os.Lstat(h.bin("ay-gmail")); err == nil || h.linkTarget(t, "ay-codex") != oldAy {
+	if _, err := os.Lstat(h.bin("ay-claude-gmail")); err == nil || h.linkTarget(t, "ay-codex") != oldAy {
 		t.Fatal("dry-run changed the dir")
 	}
 
@@ -70,7 +70,7 @@ func TestLinksCreateUpdateStaleConflict(t *testing.T) {
 	if !strings.Contains(h.out.String(), ": 1 created, 1 updated, 1 removed, 0 unchanged, 1 skipped\n") {
 		t.Errorf("out %q", h.out.String())
 	}
-	if h.linkTarget(t, "ay-gmail") != "ay" || h.linkTarget(t, "ay-codex") != "ay" {
+	if h.linkTarget(t, "ay-claude-gmail") != "ay" || h.linkTarget(t, "ay-codex") != "ay" {
 		t.Error("links not made")
 	}
 	if _, err := os.Lstat(h.bin("ay-old")); !os.IsNotExist(err) {
@@ -111,7 +111,7 @@ func TestLinksDirFromConfig(t *testing.T) {
 	if code := h.do("links"); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.errOut.String())
 	}
-	s, err := os.Readlink(filepath.Join(h.dir, "elsewhere", "ay-gmail"))
+	s, err := os.Readlink(filepath.Join(h.dir, "elsewhere", "ay-claude-gmail"))
 	if err != nil || s != h.bin("ay") {
 		t.Errorf("link %q %v", s, err)
 	}
@@ -129,8 +129,11 @@ func TestDispatchRunsTheProfile(t *testing.T) {
 	if h.plan.Profile != "codex" || h.plan.Argv[len(h.plan.Argv)-1] != "-c" {
 		t.Errorf("plan %s %v", h.plan.Profile, h.plan.Argv)
 	}
-	// ay-gmail is ay gmail: claude-gmail
+	// ay-gmail, the name older versions made, runs until ay links replaces it
 	if code := h.app.dispatch("ay-gmail", nil); code != 0 || h.plan.Profile != "claude-gmail" {
+		t.Errorf("ay-gmail: exit %d plan %s", code, h.plan.Profile)
+	}
+	if code := h.app.dispatch("ay-claude-gmail", nil); code != 0 || h.plan.Profile != "claude-gmail" {
 		t.Errorf("ay-gmail: exit %d plan %s", code, h.plan.Profile)
 	}
 	// a profile named like a command still runs as a profile
@@ -141,7 +144,7 @@ func TestDispatchRunsTheProfile(t *testing.T) {
 	if code := h.app.dispatch("/x/ay-nope", nil); code != 2 || h.plan != nil {
 		t.Errorf("unknown: exit %d", code)
 	}
-	if !strings.Contains(h.errOut.String(), "ay-nope: no profile nope or claude-nope") {
+	if !strings.Contains(h.errOut.String(), "ay-nope: no profile nope (") {
 		t.Errorf("stderr %q", h.errOut.String())
 	}
 	// plain ay is today's ay
@@ -189,19 +192,19 @@ func TestDispatchThroughSymlink(t *testing.T) {
 
 func TestLoginLinksAndLogoutUnlinks(t *testing.T) {
 	p := newPinHarness(t, pinCfg)
-	os.WriteFile(p.bin("ay-home"), []byte("not ours"), 0o755)
+	os.WriteFile(p.bin("ay-claude-home"), []byte("not ours"), 0o755)
 	if code := p.login(t, "work", "me@example.com"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if p.linkTarget(t, "ay-work") != "ay" || !strings.Contains(p.out.String(), "work: command ay-work linked in "+p.bin("")) {
+	if p.linkTarget(t, "ay-claude-work") != "ay" || !strings.Contains(p.out.String(), "work: command ay-claude-work linked in "+p.bin("")) {
 		t.Errorf("out:\n%s", p.out.String())
 	}
-	// ay-home is taken by a file of the user's: no link, run says ay home
+	// ay-claude-home is taken by a file of the user's: no link, run says ay claude-home
 	if code := p.login(t, "home", "home@example.com"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
 	out := p.out.String()
-	if !strings.Contains(out, "home: no ay-home command: "+p.bin("ay-home")+" is a regular file") || !strings.HasSuffix(out, "\nrun: ay home\n") {
+	if !strings.Contains(out, "home: no ay-claude-home command: "+p.bin("ay-claude-home")+" is a regular file") || !strings.HasSuffix(out, "\nrun: ay claude-home\n") {
 		t.Errorf("out:\n%s", out)
 	}
 
@@ -209,15 +212,15 @@ func TestLoginLinksAndLogoutUnlinks(t *testing.T) {
 	if code := p.app.main([]string{"logout", "work"}); code != 0 {
 		t.Fatalf("logout exit %d: %s", code, p.errOut.String())
 	}
-	if _, err := os.Lstat(p.bin("ay-work")); !os.IsNotExist(err) || !strings.Contains(p.out.String(), "work: command ay-work removed") {
-		t.Errorf("ay-work kept:\n%s", p.out.String())
+	if _, err := os.Lstat(p.bin("ay-claude-work")); !os.IsNotExist(err) || !strings.Contains(p.out.String(), "work: command ay-claude-work removed") {
+		t.Errorf("ay-claude-work kept:\n%s", p.out.String())
 	}
 	p.out.Reset()
 	if code := p.app.main([]string{"logout", "home"}); code != 0 {
 		t.Fatalf("logout exit %d: %s", code, p.errOut.String())
 	}
-	if data, _ := os.ReadFile(p.bin("ay-home")); string(data) != "not ours" || !strings.Contains(p.out.String(), "left "+p.bin("ay-home")+" alone") {
-		t.Errorf("ay-home touched:\n%s", p.out.String())
+	if data, _ := os.ReadFile(p.bin("ay-claude-home")); string(data) != "not ours" || !strings.Contains(p.out.String(), "left "+p.bin("ay-claude-home")+" alone") {
+		t.Errorf("ay-claude-home touched:\n%s", p.out.String())
 	}
 }
 
@@ -230,7 +233,7 @@ func TestListShowsCommands(t *testing.T) {
 	if f := strings.Fields(lines[0]); f[0] != "PROFILE" || f[1] != "COMMAND" {
 		t.Errorf("header %q", lines[0])
 	}
-	want := map[string]string{"claude-gmail": "ay-gmail", "codex": "ay-codex", "list": "-"}
+	want := map[string]string{"claude-gmail": "ay-claude-gmail", "codex": "ay-codex", "list": "-"}
 	for _, l := range lines[1:] {
 		f := strings.Fields(strings.Replace(l, " (default)", "", 1))
 		if len(f) > 1 && want[f[0]] != "" && f[1] != want[f[0]] {
@@ -258,7 +261,7 @@ func TestDoctorNotesLinks(t *testing.T) {
 	os.Symlink("ay", h.bin("ay-old"))
 	h.do("doctor")
 	out := h.out.String()
-	for _, s := range []string{"note links: ay-gmail is missing in " + h.bin(""), "note links: ay-old is stale", "note links: run ay links to fix 4 command(s)", "note links: " + h.bin("") + " is not on PATH"} {
+	for _, s := range []string{"note links: ay-claude-gmail is missing in " + h.bin(""), "note links: ay-old is stale", "note links: run ay links to fix 4 command(s)", "note links: " + h.bin("") + " is not on PATH"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("missing %q in\n%s", s, out)
 		}
@@ -274,7 +277,7 @@ func TestDoctorNotesLinks(t *testing.T) {
 }
 
 // the real binary in a home laid out like an install: ay login work leaves a
-// working ay-work, with no ay links in between
+// working ay-claude-work, with no ay links in between
 func TestLoginCommandWorksRightAway(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary")
@@ -299,10 +302,10 @@ func TestLoginCommandWorksRightAway(t *testing.T) {
 		p.syncGateway(t)
 		return string(out)
 	}
-	if out := sh("ay login work --provider claude"); !strings.HasSuffix(out, "\nrun: ay-work, or ay (the default)\n") {
+	if out := sh("ay login work --provider claude"); !strings.HasSuffix(out, "\nrun: ay-claude-work, or ay (the default)\n") {
 		t.Errorf("login:\n%s", out)
 	}
-	if out := sh("ay-work -p hi"); !strings.Contains(out, "profile=claude-work args=") || !strings.Contains(out, "-p hi") {
-		t.Errorf("ay-work ran:\n%s", out)
+	if out := sh("ay-claude-work -p hi"); !strings.Contains(out, "profile=claude-work args=") || !strings.Contains(out, "-p hi") {
+		t.Errorf("ay-claude-work ran:\n%s", out)
 	}
 }

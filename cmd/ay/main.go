@@ -31,25 +31,26 @@ var (
 )
 
 const usage = `usage: ay
-       ay-<name> [claude args...]
+       ay-<provider>-<name> [claude args...]
        ay <command> [args]
 
-ay starts claude code on the default profile, ay-<name> on the account or
-profile called <name>: ay-work, ay-codex. ay <name> does the same.
+ay starts claude code on the default profile, ay-claude-work on the Claude
+account called work, ay-codex-work on the ChatGPT account called work.
+ay-codex, ay-copilot and ay-gemini start that provider's first account, and
+ay-<profile> any other profile. ay <name> does the same; ay work is enough
+when only one account is called work.
 
 commands:
   run <profile> [claude args...]  start a profile by its exact name
   default [profile]               show the default profile, or set it
-  list                            list profiles
-  links [--dry-run] [--remove]    make an ay-<name> command per profile next to ay
+  list                            list profiles and their commands
+  links [--dry-run] [--remove]    make an ay-<profile> command per profile next to ay
   shell-init [zsh|bash]           print one shell function per profile
-  env <profile> [claude args...]  print the environment and argv run would use;
-                                  acme also finds claude-acme
-  login [account] [flags]         sign in, name the account, then set up its aliases and,
-                                  for claude, a pin key, a claude-<account> profile
-                                  and its ay-<account> command
+  env <profile> [claude args...]  print the environment and argv run would use
+  login [account] [flags]         sign in, name the account, then give it a key of its
+                                  own, a <provider>-<name> profile and its command
                                   flags: --provider p, --name n, --gateway g, --yes, --no-browser
-  logout <account>                remove the account's pin, key, profile and aliases
+  logout <account>                remove the account's pin, key, profile, command and aliases
   fix-aliases [account...]        rewrite model aliases on account credentials
   doctor                          check config, claude, gateways and credentials
   version                         print version and commit
@@ -69,6 +70,8 @@ type app struct {
 	exe     string       // the running binary, for ay links
 	cache   string       // directory for the claude version, empty = no cache
 	pinOpts pins.Options
+
+	modelWait time.Duration // how long ay login waits for an account's model list, 0 = 30s
 }
 
 func main() {
@@ -109,7 +112,7 @@ func environ() map[string]string {
 }
 
 // reserved are the subcommand names: ay <name> never reaches a profile
-// called that, so ay login does not give them to an account.
+// called that, so it gets no command.
 var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links"}
 
 func (a *app) main(args []string) int {
@@ -173,8 +176,8 @@ func (a *app) load() (*config.Config, error) {
 	return config.Load(config.DefaultPath(a.env, a.home), a.home)
 }
 
-// plan builds a profile for run (exact name) or env (claude-<name> too,
-// like ay <name>).
+// plan builds a profile for run (exact name) or env (any name ay <name>
+// takes).
 func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 	if len(args) == 0 {
 		return nil, config.Usagef("usage: ay %s <profile> [claude args...]", cmd)
@@ -185,9 +188,11 @@ func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 	}
 	profile := args[0]
 	if cmd == "env" {
-		if p, ok := c.ResolveProfile(profile); ok {
-			profile = p
+		p, err := c.ResolveProfile(profile)
+		if err != nil {
+			return nil, a.resolveErr(c, profile, err)
 		}
+		profile = p
 	}
 	return a.build(c, profile, args[1:])
 }
@@ -296,21 +301,34 @@ func (a *app) pick(c *config.Config, name string, p *config.Profile) (string, er
 	return out, nil
 }
 
-// runNamed is ay <name> [claude args...]: a profile, or claude-<name>.
+// runNamed is ay <name> [claude args...]: a profile, a provider, or the
+// one account called that.
 func (a *app) runNamed(name string, args []string) error {
 	c, err := a.load()
 	if err != nil {
 		return err
 	}
-	profile, ok := c.ResolveProfile(name)
-	if !ok {
-		return config.Usagef("unknown profile or command %q (profiles: %s; commands: see ay help)", name, profileList(c))
+	profile, err := c.ResolveProfile(name)
+	if err != nil {
+		return a.resolveErr(c, name, err)
 	}
 	plan, err := a.build(c, profile, args)
 	if err != nil {
 		return err
 	}
 	return a.start(plan)
+}
+
+// resolveErr adds what helps to ResolveProfile's error.
+func (a *app) resolveErr(c *config.Config, name string, err error) error {
+	if !errors.As(err, new(*config.UnknownError)) {
+		return err
+	}
+	if key, err := c.ResolveAccount(name, ""); err == nil {
+		full := c.AccountProfile(key)
+		return config.Usagef("account %s has no profile; run ay login %s, or write profiles.%s with account: %s", key, full, full, key)
+	}
+	return config.Usagef("unknown profile or command %q (profiles: %s; commands: see ay help)", name, profileList(c))
 }
 
 func profileList(c *config.Config) string {
@@ -363,9 +381,9 @@ func (a *app) defaultCmd(args []string) error {
 		fmt.Fprintln(a.stdout, c.Default)
 		return nil
 	}
-	profile, ok := c.ResolveProfile(args[0])
-	if !ok {
-		return config.Usagef("unknown profile %q (profiles: %s)", args[0], profileList(c))
+	profile, err := c.ResolveProfile(args[0])
+	if err != nil {
+		return a.resolveErr(c, args[0], err)
 	}
 	if err := config.SetDefault(c.Path, a.home, profile); err != nil {
 		return fmt.Errorf("write default: %w", err)
@@ -483,19 +501,30 @@ func (a *app) shellInit(args []string) error {
 	return nil
 }
 
+// resolveAccount is ResolveAccount with a usage error for an unknown name.
+func resolveAccount(c *config.Config, name string) (string, error) {
+	key, err := c.ResolveAccount(name, "")
+	if errors.As(err, new(*config.UnknownError)) {
+		return "", config.Usagef("%v (accounts: %s)", err, strings.Join(c.AccountNames(), ", "))
+	}
+	return key, err
+}
+
 func (a *app) fixAliases(args []string) error {
 	c, err := a.load()
 	if err != nil {
 		return err
 	}
-	names := args
-	if len(names) == 0 {
-		names = c.AccountNames()
+	names := c.AccountNames()
+	if len(args) > 0 {
+		names = nil
 	}
-	for _, n := range names {
-		if c.Accounts[n] == nil {
-			return config.Usagef("unknown account %q", n)
+	for _, n := range args {
+		key, err := resolveAccount(c, n)
+		if err != nil {
+			return err
 		}
+		names = append(names, key)
 	}
 	failed := 0
 	for _, n := range names {

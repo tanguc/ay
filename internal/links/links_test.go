@@ -31,62 +31,63 @@ profiles:
 
 var reserved = []string{"run", "list", "links"}
 
-func TestCommandsShortensAccountProfiles(t *testing.T) {
+func TestCommandsAreTheProfileNames(t *testing.T) {
 	c := parse(t, `
   claude: {model: m}
+  gmail: {model: m}
   claude-gmail: {account: gmail, account_models: true}
   claude-acme-fable: {account: acme-fable, account_models: true}
   claude-plain: {model: m}
-  codex: {model: m}
   home: {model: m}
-  old: {alias_of: codex}
-  chooser: {pick: "echo codex"}
+  old: {alias_of: home}
+  chooser: {pick: "echo home"}
 `)
 	m := Commands(c, reserved)
-	want := map[string]string{
-		"claude":            "ay-claude",
-		"claude-gmail":      "ay-gmail",
-		"claude-acme-fable": "ay-acme-fable",
-		"claude-plain":      "ay-claude-plain",
-		"codex":             "ay-codex",
-		"home":              "ay-home",
-		"old":               "ay-old",
-		"chooser":           "ay-chooser",
+	for _, n := range c.ProfileNames() {
+		if m.Cmd[n] != "ay-"+n {
+			t.Errorf("%s: %q", n, m.Cmd[n])
+		}
 	}
-	if !reflect.DeepEqual(m.Cmd, want) {
-		t.Errorf("got %v", m.Cmd)
+	if len(m.Notes) != 0 || len(m.Short) != 0 {
+		t.Errorf("notes %v short %v", m.Notes, m.Short)
 	}
-	if len(m.Notes) != 0 {
-		t.Errorf("notes %v", m.Notes)
+	// ay-gmail is profile gmail's, claude-plain has no account
+	if got, want := Renamed(c, m), map[string]string{"ay-acme-fable": "ay-claude-acme-fable"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("renamed %v", got)
 	}
 }
 
-func TestCommandsFullNameWins(t *testing.T) {
-	c := parse(t, `
-  gmail: {model: m}
-  claude-gmail: {account: gmail, account_models: true}
-`)
-	m := Commands(c, reserved)
-	if m.Cmd["gmail"] != "ay-gmail" || m.Cmd["claude-gmail"] != "ay-claude-gmail" {
-		t.Errorf("got %v", m.Cmd)
-	}
-	if len(m.Notes) != 1 || m.Notes[0] != "profile claude-gmail is ay-claude-gmail: ay-gmail, profile gmail has it" {
-		t.Errorf("notes %q", m.Notes)
-	}
-}
-
-func TestCommandsFallbackClashesAgain(t *testing.T) {
-	// claude-claude-x shortens to ay-claude-x, the full name of claude-x
-	// once profile x takes ay-x
-	c := parse(t, `
-  x: {model: m}
-  claude-x: {account: x, account_models: true}
-  claude-claude-x: {account: x, account_models: true}
-`)
-	m := Commands(c, reserved)
-	want := map[string]string{"x": "ay-x", "claude-x": "ay-claude-x", "claude-claude-x": "ay-claude-claude-x"}
-	if !reflect.DeepEqual(m.Cmd, want) {
-		t.Errorf("got %v, notes %v", m.Cmd, m.Notes)
+func TestCommandsShortcuts(t *testing.T) {
+	src := `version: 1
+gateways: {main: {url: "http://127.0.0.1:1", config: /x/gw.yaml}}
+accounts:
+  codex-zoe: {provider: codex, gateway: main, email: z@example.com}
+  codex-amy: {provider: codex, gateway: main, email: a@example.com}
+  gemini-amy: {provider: antigravity, gateway: main, email: a@example.com}
+  copilot-new: {provider: copilot, gateway: main}
+  copilot-amy: {provider: copilot, gateway: main, user: amy}
+profiles:
+  codex-zoe: {account: codex-zoe, model: m}
+  codex-amy: {account: codex-amy, model: m}
+  gemini-amy: {account: gemini-amy, model: m}
+  copilot-amy: {account: copilot-amy, model: m}
+`
+	for _, tc := range []struct {
+		extra string
+		want  map[string]string
+	}{
+		// the first in the file, not in the alphabet; an account with no
+		// profile is passed over
+		{"", map[string]string{"ay-codex": "codex-zoe", "ay-gemini": "gemini-amy", "ay-copilot": "copilot-amy"}},
+		{"  codex: {model: mine}\n", map[string]string{"ay-gemini": "gemini-amy", "ay-copilot": "copilot-amy"}},
+	} {
+		c, err := config.Parse([]byte(src+tc.extra), "/home/test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := Commands(c, reserved); !reflect.DeepEqual(m.Short, tc.want) {
+			t.Errorf("%q: short %v", tc.extra, m.Short)
+		}
 	}
 }
 
@@ -105,7 +106,6 @@ func TestCommandsSkipsSubcommandsAndCase(t *testing.T) {
 	notes := strings.Join(m.Notes, "\n")
 	for _, s := range []string{
 		"profile list has no command: ay-list is an ay command",
-		"profile claude-links is ay-claude-links: ay-links, ay links is an ay command",
 		"profile home has no command: ay-home is profile Home's",
 	} {
 		if !strings.Contains(notes, s) {

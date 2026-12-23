@@ -13,17 +13,6 @@ import (
 	"github.com/tanguc/ay/internal/pins"
 )
 
-// claudeAccounts counts claude accounts on a gateway.
-func claudeAccounts(c *config.Config, gw string) int {
-	n := 0
-	for _, a := range c.Accounts {
-		if a.Provider == "claude" && a.Gateway == gw {
-			n++
-		}
-	}
-	return n
-}
-
 func (a *app) mgmt(gw *config.Gateway) (*gateway.Mgmt, error) {
 	key, err := gateway.ManagementKey(gw.ManagementKeyFile, a.env)
 	if err != nil {
@@ -39,28 +28,42 @@ func keyEnvName(account string) string {
 	return "AY_KEY_" + strings.ToUpper(r.Replace(account))
 }
 
-// setupAccount runs after a claude login: pin key, pin and profile. The
-// only claude account on a gateway may go without a pin when the gateway
-// has no management key or no account-scope plugin; it then gets a profile
-// on the gateway key.
+// setupAccount runs after a login: pin key, pin, models and profile. The
+// only account of its provider on a gateway may go without a pin when the
+// gateway has no management key or no account-scope plugin; it then gets a
+// profile on the gateway key.
 func (a *app) setupAccount(c *config.Config, name string) error {
 	acct := c.Accounts[name]
-	if acct.Provider != "claude" {
-		return nil
-	}
 	gw := c.Gateways[acct.Gateway]
-	pname := config.ProfileName(name)
+	pname := c.AccountProfile(name)
 	existing := c.Profiles[pname]
 	if existing != nil && existing.Account != name {
-		return fmt.Errorf("profile %s exists and is not for account %s; rename it, then run ay login %s again", pname, name, name)
+		if acct.Provider == "claude" {
+			return fmt.Errorf("profile %s exists and is not for account %s; rename it, then run ay login %s again", pname, name, pname)
+		}
+		fmt.Fprintf(a.stdout, "%s: profile %s is yours and not for this account, left alone; rename it and run ay login %s to get one for the account\n", name, pname, pname)
+		return nil
 	}
-	alone := claudeAccounts(c, acct.Gateway) == 1
+	alone := true
+	for k, x := range c.Accounts {
+		alone = alone && (k == name || x.Provider != acct.Provider || x.Gateway != acct.Gateway)
+	}
+	cred, err := accounts.Find(acct, gw.AuthDirs)
+	if err != nil {
+		return err
+	}
+	var pick *accounts.Pick
 	unpinned := func(why string) error {
-		fmt.Fprintf(a.stdout, "%s: no pin (%s); the only claude account on gateway %s uses the gateway key\n", name, why, acct.Gateway)
+		fmt.Fprintf(a.stdout, "%s: no pin (%s); the only %s account on gateway %s uses the gateway key\n", name, why, acct.Provider, acct.Gateway)
 		if existing != nil {
 			return nil
 		}
-		return a.writeProfile(c, name, "", "")
+		if acct.Provider != "claude" && pick == nil {
+			if pick = a.pickModels(c, nil, name, ""); pick == nil {
+				return nil
+			}
+		}
+		return a.writeProfile(c, name, "", "", pick)
 	}
 
 	m, err := a.mgmt(gw)
@@ -71,9 +74,11 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 		return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
 	}
 	m.HTTP = a.http
-	cred, err := accounts.Find(acct, gw.AuthDirs)
-	if err != nil {
-		return err
+	// before the pin: an account with no profile gets none
+	if existing == nil && acct.Provider != "claude" {
+		if pick = a.pickModels(c, m, name, credentialID(cred, gw)); pick == nil {
+			return nil
+		}
 	}
 	pin, err := pins.PinName(name)
 	if err != nil {
@@ -112,7 +117,7 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	}
 	switch {
 	case existing == nil:
-		if err := a.writeProfile(c, name, res.Sum, keyEnv); err != nil {
+		if err := a.writeProfile(c, name, res.Sum, keyEnv, pick); err != nil {
 			return err
 		}
 	case existing.KeySHA256 != res.Sum || existing.KeyEnv != keyEnv:
@@ -121,6 +126,9 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 		}
 		fmt.Fprintf(a.stdout, "%s: profile %s now uses the pin key\n", name, pname)
 	}
+	if existing != nil {
+		a.noteUnlisted(c, m, name, credentialID(cred, gw))
+	}
 	if keyEnv != "" {
 		fmt.Fprintf(a.stdout, "%s: gateway %s has no local config, so profile %s reads the key from $%s: export the gateway's access.api-keys entry whose sha256 starts with %s\n",
 			name, acct.Gateway, pname, keyEnv, res.Sum[:8])
@@ -128,37 +136,39 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	return nil
 }
 
-// otherAccountProfiles are the claude-<account> profiles other than
-// pname, the kind plain ay falls back to with no default.
-func otherAccountProfiles(c *config.Config, pname string) []string {
-	var out []string
-	for _, n := range c.ProfileNames() {
-		p := c.Profiles[n]
-		if n != pname && strings.HasPrefix(n, "claude-") && p.Account != "" && p.AliasOf == "" {
-			out = append(out, n)
-		}
+// writeProfile writes an account's profile, with the models in pick for a
+// provider other than claude, and makes the first one plain ay's default.
+func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string, pick *accounts.Pick) error {
+	pname := c.AccountProfile(name)
+	prof := config.NewAccountProfile(name, sum, keyEnv, c.ClaudeModels.Fable != "")
+	if pick != nil {
+		prof.Models, prof.Window, prof.AutocompactPct = &pick.Models, pick.Window, pick.Pct
 	}
-	return out
-}
-
-func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string) error {
-	pname := config.ProfileName(name)
-	if err := config.PutProfile(c.Path, a.home, pname, config.NewAccountProfile(name, sum, keyEnv, c.ClaudeModels.Fable != "")); err != nil {
+	if err := config.PutProfile(c.Path, a.home, pname, prof); err != nil {
 		return fmt.Errorf("write profile %s: %w", pname, err)
 	}
 	fmt.Fprintf(a.stdout, "%s: profile %s written to %s\n", name, pname, c.Path)
+	if pick != nil {
+		fmt.Fprintf(a.stdout, "%s: models %s (opus), %s (sonnet), %s (haiku), window %d; change them in that profile\n",
+			name, pick.Models.Opus, pick.Models.Sonnet, pick.Models.Haiku, pick.Window)
+	}
 	// the first account profile becomes what plain ay runs. A later one
 	// never does: when plain ay was running the only account profile, that
 	// one is written as the default so it stays what plain ay runs
-	others := otherAccountProfiles(c, pname)
+	others := false
+	for _, k := range c.AccountNames() {
+		p := c.Profiles[c.AccountProfile(k)]
+		others = others || k != name && p != nil && p.Account == k
+	}
+	now, ok := c.DefaultProfile()
 	switch {
 	case c.Default != "":
-	case len(others) == 1:
-		if err := config.SetDefault(c.Path, a.home, others[0]); err != nil {
+	case ok:
+		if err := config.SetDefault(c.Path, a.home, now); err != nil {
 			return fmt.Errorf("write default: %w", err)
 		}
-		fmt.Fprintf(a.stdout, "%s: default stays %s; change it with ay default\n", name, others[0])
-	case len(others) > 1:
+		fmt.Fprintf(a.stdout, "%s: default stays %s; change it with ay default\n", name, now)
+	case others:
 		fmt.Fprintf(a.stdout, "%s: default profile left unset, other account profiles exist; ay default <name> picks what plain ay runs\n", name)
 	default:
 		if err := config.SetDefault(c.Path, a.home, pname); err != nil {
@@ -177,48 +187,46 @@ func (a *app) logout(args []string) error {
 	if err != nil {
 		return err
 	}
-	name := args[0]
-	acct := c.Accounts[name]
-	if acct == nil {
-		return config.Usagef("unknown account %q", name)
+	name, err := resolveAccount(c, args[0])
+	if err != nil {
+		return err
 	}
+	acct := c.Accounts[name]
 	gw := c.Gateways[acct.Gateway]
-	pname := config.ProfileName(name)
+	pname := c.AccountProfile(name)
 	prof := c.Profiles[pname]
 	if prof != nil && prof.Account != name {
 		prof = nil
 	}
 
-	if acct.Provider == "claude" {
-		pin, err := pins.PinName(name)
+	pin, err := pins.PinName(name)
+	if err != nil {
+		return err
+	}
+	sum := ""
+	if prof != nil {
+		sum = prof.KeySHA256
+	}
+	m, err := a.mgmt(gw)
+	switch {
+	case errors.Is(err, gateway.ErrNoManagementKey) && sum == "":
+		fmt.Fprintf(a.stdout, "%s: gateway %s has no management key, no pin to check\n", name, acct.Gateway)
+	case err != nil:
+		return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
+	default:
+		m.HTTP = a.http
+		r, err := pins.Remove(m, pin, sum)
 		if err != nil {
-			return err
+			return fmt.Errorf("pin %s on gateway %s: %w", pin, acct.Gateway, err)
 		}
-		sum := ""
-		if prof != nil {
-			sum = prof.KeySHA256
+		if r.Keys > 0 {
+			fmt.Fprintf(a.stdout, "%s: %d client key(s) removed from gateway %s\n", name, r.Keys, acct.Gateway)
 		}
-		m, err := a.mgmt(gw)
-		switch {
-		case errors.Is(err, gateway.ErrNoManagementKey) && sum == "":
-			fmt.Fprintf(a.stdout, "%s: gateway %s has no management key, no pin to check\n", name, acct.Gateway)
-		case err != nil:
-			return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
-		default:
-			m.HTTP = a.http
-			r, err := pins.Remove(m, pin, sum)
-			if err != nil {
-				return fmt.Errorf("pin %s on gateway %s: %w", pin, acct.Gateway, err)
-			}
-			if r.Keys > 0 {
-				fmt.Fprintf(a.stdout, "%s: %d client key(s) removed from gateway %s\n", name, r.Keys, acct.Gateway)
-			}
-			if r.Pin {
-				fmt.Fprintf(a.stdout, "%s: pin %s removed\n", name, pin)
-			}
-			if r.Disabled {
-				fmt.Fprintf(a.stdout, "%s: no pin left, account-scope disabled and no longer required\n", name)
-			}
+		if r.Pin {
+			fmt.Fprintf(a.stdout, "%s: pin %s removed\n", name, pin)
+		}
+		if r.Disabled {
+			fmt.Fprintf(a.stdout, "%s: no pin left, account-scope disabled and no longer required\n", name)
 		}
 	}
 	if prof != nil {
@@ -228,7 +236,7 @@ func (a *app) logout(args []string) error {
 		}
 		if deleted {
 			fmt.Fprintf(a.stdout, "%s: profile %s removed\n", name, pname)
-			a.unlinkProfile(c, name, pname)
+			a.unlinkGone(c, name)
 			if c.Default == pname {
 				fmt.Fprintf(a.stdout, "%s: default profile cleared\n", name)
 			}
@@ -312,7 +320,7 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 				}
 			}
 			if pinName == "" {
-				report(false, "profile %s: no pin on gateway %s lists its key; run ay login %s", n, gwName, p.Account)
+				report(false, "profile %s: no pin on gateway %s lists its key; run ay login %s", n, gwName, c.AccountProfile(p.Account))
 				continue
 			}
 			claimed[pinName] = true
@@ -324,15 +332,15 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 			}
 			pin, id := st.Pins[pinName], pins.ID(cred.Path, gw.AuthDirs)
 			if acct.Shared && !pin.SharedMatches(id) {
-				report(false, "profile %s: pin %s does not share %s's credential %s; run ay login %s", n, pinName, p.Account, filepath.Base(cred.Path), p.Account)
+				report(false, "profile %s: pin %s does not share %s's credential %s; run ay login %s", n, pinName, p.Account, filepath.Base(cred.Path), c.AccountProfile(p.Account))
 				continue
 			}
 			if !acct.Shared && !pin.Matches(id) {
-				report(false, "profile %s: pin %s does not match %s's credential %s; run ay login %s", n, pinName, p.Account, filepath.Base(cred.Path), p.Account)
+				report(false, "profile %s: pin %s does not match %s's credential %s; run ay login %s", n, pinName, p.Account, filepath.Base(cred.Path), c.AccountProfile(p.Account))
 				continue
 			}
 			if miss := pin.Missing(acct.ExtraCredentials); len(miss) > 0 {
-				report(false, "profile %s: pin %s lacks extra_credentials %s; run ay login %s", n, pinName, strings.Join(miss, ", "), p.Account)
+				report(false, "profile %s: pin %s lacks extra_credentials %s; run ay login %s", n, pinName, strings.Join(miss, ", "), c.AccountProfile(p.Account))
 				continue
 			}
 			report(true, "profile %s: pin %s matches account %s", n, pinName, p.Account)
@@ -346,7 +354,7 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 				continue
 			}
 			if _, ok := st.Pins[pn]; ok && !claimed[pn] {
-				report(false, "gateway %s: pin %s has no profile; run ay login %s or ay logout %s", gwName, pn, an, an)
+				report(false, "gateway %s: pin %s has no profile; run ay login %s or ay logout %s", gwName, pn, c.AccountProfile(an), c.AccountProfile(an))
 			}
 		}
 	}
