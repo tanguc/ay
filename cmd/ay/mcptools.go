@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -108,7 +109,7 @@ func (a *app) mcpAccounts() (any, error) {
 	cmds := links.Commands(c, reserved).Cmd
 	for _, key := range c.AccountNames() {
 		provider := c.Accounts[key].Provider
-		x := account{Name: config.AccountName(key, provider), Provider: provider}
+		x := account{Name: key, Provider: provider}
 		// without a profile nothing starts it, until ay login
 		if pname := c.AccountProfile(key); c.Profiles[pname] != nil && c.Profiles[pname].Account == key {
 			x.Profile, x.Command, x.Models = pname, cmds[pname], modelSet(c, pname)
@@ -131,7 +132,7 @@ func (a *app) mcpDoctor() (any, error) {
 			Message string `json:"message"`
 		}
 		c, _ := a.load()
-		clean := a.cleaner(c)
+		clean := a.namingCleaner(c)
 		passed, failed := a.checks()
 		out := struct {
 			OK     []string  `json:"ok"`
@@ -144,12 +145,79 @@ func (a *app) mcpDoctor() (any, error) {
 		for _, l := range failed {
 			out.Failed = append(out.Failed, clean.Text(l))
 		}
-		events := report.Group(a.sources(clean).Events(a.now().Add(-24*time.Hour)), func(string) time.Time { return time.Time{} })
+		recent := a.sources(clean).Events(a.now().Add(-24 * time.Hour))
+		a.nameFailures(c, recent)
+		events := report.Group(recent, func(string) time.Time { return time.Time{} })
 		for _, e := range events[:min(len(events), logsRecent)] {
 			out.Errors = append(out.Errors, failure{e.Count, e.Component, e.Code, e.Last.Local().Format("2006-01-02 15:04"), e.Message})
 		}
 		return out, nil
 	})
+}
+
+// namingCleaner hides what ay logs hides but for the names of accounts,
+// profiles and gateways: the agent needs them to act, and accounts_list
+// shows them too.
+func (a *app) namingCleaner(c *config.Config) report.Cleaner {
+	names := map[string]string{}
+	add := func(name, as string) {
+		if low := strings.ToLower(name); low != "" && names[low] == "" {
+			names[low] = as
+		}
+	}
+	if c != nil {
+		for _, key := range c.AccountNames() {
+			add(key, key)
+		}
+		for _, list := range [][]string{c.ProfileNames(), c.GatewayNames()} {
+			for _, n := range list {
+				add(n, n)
+			}
+		}
+		for _, key := range c.AccountNames() {
+			add(config.AccountName(key, c.Accounts[key].Provider), key)
+			add(c.Accounts[key].User, key)
+		}
+	}
+	return report.Cleaner{Names: names, Home: a.home}
+}
+
+var standInRe = regexp.MustCompile(`(?:(?:claude|codex|copilot|gemini|antigravity)-)?(?:account|profile|gateway)-\d+\b`)
+
+// nameFailures puts the names back into the failures of ay itself, which
+// are written down with account-1 and so on. The numbers follow the config,
+// so a failure from before its last change stays as it is.
+func (a *app) nameFailures(c *config.Config, events []report.Event) {
+	if c == nil {
+		return
+	}
+	st, err := os.Stat(c.Path)
+	if err != nil {
+		return
+	}
+	names := map[string]string{}
+	for i, key := range c.AccountNames() {
+		as := fmt.Sprintf("account-%d", i+1)
+		names[as] = key
+		names[config.CommandProvider(c.Accounts[key].Provider)+"-"+as] = c.AccountProfile(key)
+	}
+	for i, n := range c.ProfileNames() {
+		names[fmt.Sprintf("profile-%d", i+1)] = n
+	}
+	for i, n := range c.GatewayNames() {
+		names[fmt.Sprintf("gateway-%d", i+1)] = n
+	}
+	for i, e := range events {
+		if e.First.Before(st.ModTime()) {
+			continue
+		}
+		events[i].Message = standInRe.ReplaceAllStringFunc(e.Message, func(s string) string {
+			if n := names[s]; n != "" && c.Accounts[s] == nil {
+				return n
+			}
+			return s
+		})
+	}
 }
 
 func (a *app) mcpUpdates() (any, error) {
@@ -244,7 +312,7 @@ func (a *app) mcpModels(raw json.RawMessage) (any, error) {
 		Before  *mcpModelSet `json:"before"`
 		After   *mcpModelSet `json:"after"`
 		Note    string       `json:"note"`
-	}{config.AccountName(key, c.Accounts[key].Provider), before, modelSet(c, pname), "Takes effect at the next start of this account; open sessions keep their models."}
+	}{key, before, modelSet(c, pname), "Takes effect at the next start of this account; open sessions keep their models."}
 	if before != nil && out.After != nil && *before == *out.After {
 		out.Note = "Nothing changed."
 	}

@@ -59,7 +59,7 @@ func TestMCPAccountTools(t *testing.T) {
 
 	got := call("accounts_list", `{}`, `"session_profile":"claude-acme"`, false)
 	want(t, got, `"default_profile":"claude-acme"`, `"name":"acme","provider":"claude","profile":"claude-acme","command":"ay-claude-acme"`,
-		`"name":"amy","provider":"copilot","profile":"copilot-amy","command":"ay-copilot-amy","models":{"opus":"copilot/claude-opus-5.6"`)
+		`"name":"copilot-amy","provider":"copilot","profile":"copilot-amy","command":"ay-copilot-amy","models":{"opus":"copilot/claude-opus-5.6"`)
 	if s, _ := p.server(t).call("accounts_list", `{}`); !strings.Contains(s, `"session_profile":"unknown"`) {
 		t.Errorf("not from ay: %s", s)
 	}
@@ -177,15 +177,19 @@ func TestMCPTimeLimit(t *testing.T) {
 func TestMCPDoctorAndUpdates(t *testing.T) {
 	h := newUpgradeHarness(t)
 	h.app.env["AY_AUTO_UPGRADE"] = "0"
+	past := h.app.now().Add(-time.Hour)
+	os.Chtimes(h.app.env["AY_CONFIG"], past, past)
 	h.app.main([]string{"run", "foobar@example.com"})
+	h.app.main([]string{"doctor"}) // written down with account-2
 	call := func(tool string) string {
 		r := h.app.mcpAnswer([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `"}}`))
 		return r.Result.(map[string]any)["content"].([]map[string]string)[0]["text"]
 	}
 	h.out.Reset()
 	got := call("doctor")
-	want(t, got, `"component":"ay","code":"usage_error"`, `"count":2,"component":"gateway","code":"model_not_found"`, "claude-opus-5-5-account-2", "account account-2: no credential found")
-	if strings.Contains(got, "work") || strings.Contains(got, "example.com") || strings.Contains(got, h.dir) {
+	want(t, got, `"component":"ay","code":"usage_error"`, `"count":2,"component":"gateway","code":"model_not_found"`, "claude-opus-5-5-work", `"failed":["gateway main `, `"account cx: no credential found`, `"account work: no credential found`, `"message":"account work: no credential found"`)
+	want(t, call("accounts_list"), `"name":"cx"`, `"name":"work"`)
+	if strings.Contains(got, "account-") || strings.Contains(got, "example.com") || strings.Contains(got, h.dir) {
 		t.Error(got)
 	}
 	want(t, call("updates_check"), `"update_available":true`, "ay upgrade", `{"name":"ay","installed":"0.11.0","newest":"0.13.0"}`, `"automatic_updates":"off (AY_AUTO_UPGRADE=0)"`)
