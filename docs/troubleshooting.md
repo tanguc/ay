@@ -1,6 +1,6 @@
 # Troubleshooting
 
-`ay doctor` checks the config, `claude`, the gateway, credentials and pins, and is the first thing to run. To ask somebody for help, run `ay logs --copy` and paste the result: it holds your versions, what `ay doctor` finds and the recent errors, without your prompts, keys, emails or account names.
+`ay doctor` checks the config, `claude`, the gateway, credentials and pins, and is the first thing to run. To ask somebody for help, run `ay logs --copy` and paste the result: it holds your versions, what `ay doctor` finds and the recent errors, without your prompts, keys, emails or account names. Released versions also send new errors on their own; [Error reports](commands.md#error-reports) says what is in them and how to turn that off.
 
 | You see | Cause and fix |
 |---|---|

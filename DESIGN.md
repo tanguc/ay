@@ -28,7 +28,7 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 **Default profile.** Plain `ay` runs `default`; unset, the only profile named `claude-*` that has an `account` and is not an `alias_of`; with none or several it says to run `ay login` when nobody is signed in on any gateway (same test), else prints `ay list` to stdout and `no default profile; ...` to stderr and exits 2. A dash-leading first argument is an unknown flag, not a profile. `ay <name>` with a name that resolves to nothing exits 2 and lists the profiles. A profile with the name of a command is only reachable through `ay run`.
 
-**Reserved names:** `run list shell-init env login logout fix-aliases doctor version help default links setup statusline mcp`. A profile with such a name gets no command. An account may have one, its command is `ay-<provider>-list`.
+**Reserved names:** `run list shell-init env login logout fix-aliases doctor version help default links setup statusline mcp logs`. A profile with such a name gets no command. An account may have one, its command is `ay-<provider>-list`.
 
 **Names.** An account is a provider and a name. Commands spell antigravity `gemini`. Its profile is `<provider>-<name>` and its command `ay-<provider>-<name>`. Its key under `accounts:` is `<provider>-<name>` too, except for claude, where it is the bare name (the pin and the model aliases are named after the key), unless that key or its pin name is in use, the name starts with a provider, or it is `personal`, account-scope's default scope: then it is `claude-<name>`. A key that starts with its own provider loses it to give the name, so older configs need no change: a codex account keyed `work` is called `work` and gets `codex-work`.
 
@@ -241,4 +241,4 @@ Pure functions take an injected environment, clock and filesystem root so tests 
 
 ## Out of scope for v0.1
 
-Linux, Windows, installing or restarting gateways (ay-shipyard does that), telemetry, cost display, self-hosted model tunnels.
+Linux, Windows, installing or restarting gateways (ay-shipyard does that), usage statistics, cost display, self-hosted model tunnels.

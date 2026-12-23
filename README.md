@@ -115,7 +115,7 @@ More messages are in [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## What it touches
 
-`ay` works as your own user, without `sudo` or background jobs. It writes its config, a small version cache, the `ay-*` links, and the keys and account settings it adds to the gateway. It never edits your shell files, and stores only the hash of a client key. It sends no telemetry; its network calls go to your gateway. [docs/install.md](docs/install.md#files) lists each file.
+`ay` works as your own user, without `sudo` or background jobs. It writes its config, a small version cache, a list of its own recent errors, the `ay-*` links, and the keys and account settings it adds to the gateway. It never edits your shell files, and stores only the hash of a client key. Released versions send error reports to `ay-telemetry.driftops.cloud`: the install ID the installer made, versions, macOS version, processor type, and recent error messages with prompts, keys, emails and names taken out. They are stored with your IP address; `AY_TELEMETRY=0`, `DO_NOT_TRACK=1` or an empty file `~/.config/ay/no-telemetry` turns them off, and `ay logs --sent-preview` shows the next one. Its other network calls go to your gateway. [docs/install.md](docs/install.md#files) lists each file.
 
 ## AyStack
 

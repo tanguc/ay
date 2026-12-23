@@ -60,7 +60,7 @@ commands:
   mcp                             serve the status line settings to an agent, on stdin and stdout
   doctor                          check config, claude, gateways and credentials
   logs [--copy] [--all]           print versions, checks and recent errors, to copy and paste
-                                  when you ask for help
+                                  when you ask for help; --sent-preview shows the next error report
   version                         print version and commit
 `
 
@@ -92,6 +92,8 @@ type app struct {
 
 	cmd      string   // the command that runs, for error reports
 	problems []string // what doctor found
+
+	background func() // starts the process that sends error reports, nil = none
 }
 
 func main() {
@@ -117,6 +119,12 @@ func main() {
 		openURL: openBrowser,
 		managed: statusline.ManagedDirs,
 	}
+	if len(os.Args) == 2 && os.Args[1] == reportCmd {
+		time.AfterFunc(reportLimit, func() { os.Exit(0) })
+		a.sendReport(context.Background()) // silent, a failed one goes again later
+		return
+	}
+	a.background = a.spawnReport
 	os.Exit(a.dispatch(os.Args[0], os.Args[1:]))
 }
 
@@ -273,6 +281,7 @@ func (a *app) start(plan *launch.Plan) error {
 	if err := launch.RunPre(plan, a.stdin, a.stdout, a.stderr); err != nil {
 		return err
 	}
+	a.startReport()
 	return a.exec(plan)
 }
 

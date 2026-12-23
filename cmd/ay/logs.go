@@ -17,7 +17,7 @@ import (
 	"github.com/tanguc/ay/internal/report"
 )
 
-const logsUsage = "usage: ay logs [--copy] [--all]"
+const logsUsage = "usage: ay logs [--copy] [--all] | ay logs --sent-preview"
 
 // the most groups of errors ay logs prints
 const (
@@ -28,6 +28,10 @@ const (
 // logs prints what somebody helping the user needs to know. It works
 // without a gateway and without a config.
 func (a *app) logs(args []string) error {
+	if len(args) == 1 && args[0] == "--sent-preview" {
+		a.previewReport()
+		return nil
+	}
 	var toClipboard, all bool
 	for _, x := range args {
 		switch x {
@@ -178,7 +182,8 @@ func (a *app) cleaner(c *config.Config) report.Cleaner {
 	return report.Cleaner{Names: names, Home: a.home}
 }
 
-// noteFailure writes down, cleaned, why ay is about to exit with an error.
+// noteFailure writes down, cleaned, why ay is about to exit with an error,
+// and has it reported.
 func (a *app) noteFailure(err error) {
 	path := a.failureFile()
 	switch a.cmd {
@@ -216,6 +221,7 @@ func (a *app) noteFailure(err error) {
 		events = append(events, event(err.Error(), code))
 	}
 	report.Record(path, events) // best effort
+	a.startReport()
 }
 
 // versions lists the stack's versions. ask runs claude --version when the
@@ -230,7 +236,7 @@ func (a *app) versions(ask bool) map[string]string {
 			v[k] = "own build"
 		}
 	}
-	v["ay"] = strings.TrimPrefix(strings.Fields(versionString())[1], "v")
+	v["ay"] = strings.TrimPrefix(ownVersion(), "v")
 	if ask {
 		cl, _ := launch.CheckClaude(a.env, a.home, "0", a.versionCache())
 		v["claude"] = cl.Version
@@ -246,7 +252,8 @@ func (a *app) shellName() string {
 	return "other shell"
 }
 
-func macOS() string {
+// a variable for the tests on Linux
+var macOS = func() string {
 	if runtime.GOOS != "darwin" {
 		return ""
 	}

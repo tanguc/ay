@@ -19,7 +19,7 @@
 | `ay statusline [show\|set\|preview\|on\|off\|replace\|keep-mine\|import]` | the line at the bottom of Claude Code (see [statusline.md](statusline.md)). Without an argument it prints the line, which is how Claude Code calls it |
 | `ay mcp` | the MCP server agents use to change the status line, on stdin and stdout |
 | `ay doctor` | check config, `claude`, gateways, credentials and pins |
-| `ay logs [--copy] [--all]` | print versions, checks and recent errors as text to copy and paste when you ask for help (see [Asking for help](#asking-for-help)) |
+| `ay logs [--copy] [--all] [--sent-preview]` | print versions, checks and recent errors as text to copy and paste when you ask for help (see [Asking for help](#asking-for-help)) |
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
 
@@ -52,6 +52,26 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 `ay logs` prints one short report: the versions of `ay`, the gateway, ay-bulkhead, ay-bar and Claude Code, your macOS version, what `ay doctor` finds, and the errors of the last 24 hours, equal ones counted together, newest first. `--all` goes back as far as the logs do, `--copy` puts the report on the clipboard too. It works while the gateway is down or the config is broken.
 
 The errors come from the gateway log, the installer log and the failures of `ay` itself. The report is made to be shared: `ay` keeps known words, numbers, status codes, model ids and the names of public providers, and replaces the rest. Prompts, replies, keys, email addresses, host names, IP addresses and your folder names come out as `<text>`, `<email>`, `<host>`, `<ip>` and `<x>`, your accounts as `account-1`, `account-2`. Read it before you paste it all the same.
+
+## Error reports
+
+A released `ay` sends new errors to `https://ay-telemetry.driftops.cloud/v1/errors`, so that we hear about a problem without a screenshot. It does so after an `ay` command failed and when `ay` starts Claude Code. The errors of a session therefore go with the next start. A separate process sends the report and ends after 3 seconds at most, so nothing waits for it. There is at most one report every 10 minutes, and the same error goes at most once a day.
+
+A report holds:
+
+- the random install ID from `~/.config/ay/install-id`, if the installer made one. It is the ID its install statistics use
+- the versions of `ay`, the gateway, ay-bulkhead, ay-bar and Claude Code, the macOS version, and `arm64` or `amd64`
+- up to 20 errors: the part it comes from, a code such as `model_not_found`, the message cleaned as in `ay logs`, how often it happened, and the first and last time
+
+The server stores it, without a time limit, together with your IP address and the location and network looked up from that address. When the gateway log has a 400 without a reason, `ay` also runs the checks of `ay doctor` to find a model the gateway does not offer.
+
+`ay logs --sent-preview` prints the next report as it would be sent, and sends nothing. To turn reports off, do one of these:
+
+- set `AY_TELEMETRY=0` (or `false`, `no`, `off`)
+- set `DO_NOT_TRACK=1`
+- run `touch ~/.config/ay/no-telemetry`; the installer does it with `--no-telemetry`
+
+`ay logs` works either way. An `ay` you built yourself sends nothing.
 
 ## Profile commands
 
