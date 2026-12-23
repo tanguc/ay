@@ -263,7 +263,7 @@ func TestAddingAnother(t *testing.T) {
 	b := &fakeBackend{who: SignedIn{Identity: "a@b.c", Known: true, Name: "one"}}
 	l := newLogin(b)
 	run(l, run(l, press(l, "enter")))
-	shows(t, l, "one (set up before)")
+	shows(t, l, "This is already ay-claude-one; its sign-in was renewed.")
 	press(l, "y")
 	if l.page != pickPage {
 		t.Fatalf("page %v", l.page)

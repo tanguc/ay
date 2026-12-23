@@ -143,17 +143,17 @@ func (a *app) login(args []string) error {
 		defer tty.Close()
 		return a.loginPages(tty, c, o, acct.Gateway, key)
 	}
-	if err := accounts.Login(c, key, a.now, a.loginIO(o.noBrowser)); err != nil {
+	if err := a.rememberOrgs(c, acct.Gateway, acct.Provider); err != nil {
 		return err
 	}
-	if err := a.setupAccount(c, key); err != nil {
+	cred, err := accounts.LoginAgain(c, key, a.now, a.loginIO(o.noBrowser))
+	if err != nil {
 		return err
 	}
-	ident := acct.Email
-	if cred, err := accounts.Find(acct, c.Gateways[acct.Gateway].AuthDirs); err == nil && ident == "" {
-		ident = accounts.Identity(acct.Provider, cred)
+	if _, err := a.keep(key, acct.Gateway, acct.Provider, "", "", cred); err != nil {
+		return err
 	}
-	a.loginSummary(key, ident)
+	a.loginSummary(key, accounts.Identity(acct.Provider, cred))
 	return nil
 }
 
@@ -222,6 +222,9 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 			}
 		}
 	}
+	if err := a.rememberOrgs(c, gw, o.provider); err != nil {
+		return err
+	}
 	cred, err := accounts.LoginNew(c, gw, o.provider, o.host, a.now, a.loginIO(o.noBrowser))
 	if err != nil {
 		return err
@@ -231,36 +234,28 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 		return err
 	}
 
-	if known := knownAccount(c, gw, o.provider, o.host, ident); known != "" {
-		if o.name != "" {
-			return alreadyAccount(c, ident, known)
-		}
-		fmt.Fprintf(a.stdout, "Signed in as %s, which is account %s.\n", ident, known)
-		if err := accounts.Finish(c, known, a.stdout); err != nil {
-			return err
-		}
-		if err := a.setupAccount(c, known); err != nil {
-			return err
-		}
-		a.loginSummary(known, ident)
-		return nil
-	}
-
 	name := o.name
-	if name == "" {
+	if name == "" && knownAccount(c, gw, o.provider, o.host, ident, accounts.Org(o.provider, cred)) == "" {
 		if name, err = a.askName(in, tty && !o.yes, c, ident, o.provider, o.host); err != nil {
 			return err
 		}
 	}
-	key, err := a.addAccount(c, gw, o.provider, o.host, name, ident)
+	k, err := a.keep("", gw, o.provider, o.host, name, cred)
 	if err != nil {
+		if k.written && !k.known {
+			err = notFinished(c, k.key, err)
+		}
 		return err
 	}
-	if err := a.finishNew(key); err != nil {
-		return err
+	if k.known {
+		fmt.Fprintln(a.stdout, a.renewed(k.key))
 	}
-	a.loginSummary(key, ident)
+	a.loginSummary(k.key, ident)
 	return nil
+}
+
+func notFinished(c *config.Config, key string, err error) error {
+	return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, c.AccountProfile(key))
 }
 
 // checkNew says why o cannot sign in a new account, before any login.
@@ -284,12 +279,8 @@ func newIdentity(provider string, cred *accounts.Credential) (string, error) {
 	return ident, nil
 }
 
-func alreadyAccount(c *config.Config, ident, known string) error {
-	return fmt.Errorf("%s is already account %s; run ay login %s", ident, known, c.AccountProfile(known))
-}
-
 // addAccount writes a new account to the config and returns its key.
-func (a *app) addAccount(c *config.Config, gw, provider, host, name, ident string) (string, error) {
+func (a *app) addAccount(c *config.Config, gw, provider, host, name, ident, org string) (string, error) {
 	key := accounts.NewKey(c, provider, name)
 	entry := config.NewAccount{Provider: provider, Gateway: gw}
 	if provider == "copilot" {
@@ -298,28 +289,13 @@ func (a *app) addAccount(c *config.Config, gw, provider, host, name, ident strin
 			entry.Host = host
 		}
 	} else {
-		entry.Email = ident
+		entry.Email, entry.Org = ident, org
 	}
 	if err := config.PutAccount(c.Path, a.home, key, entry); err != nil {
 		return "", fmt.Errorf("write account %s: %w", key, err)
 	}
 	fmt.Fprintf(a.stdout, "%s: account written to %s\n", key, c.Path)
 	return key, nil
-}
-
-// finishNew sets up an account addAccount wrote.
-func (a *app) finishNew(key string) error {
-	c, err := a.load()
-	if err != nil {
-		return err
-	}
-	if err = accounts.Finish(c, key, a.stdout); err == nil {
-		err = a.setupAccount(c, key)
-	}
-	if err != nil {
-		return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, c.AccountProfile(key))
-	}
-	return nil
 }
 
 func (a *app) input() io.Reader {
@@ -433,7 +409,7 @@ func pickGateway(c *config.Config, want string) (string, error) {
 // knownAccount is the declared account a fresh credential belongs to:
 // same provider and gateway, and the same email or GitHub user. A copilot
 // account with no user in the config is any user of its host.
-func knownAccount(c *config.Config, gw, provider, host, ident string) string {
+func knownAccount(c *config.Config, gw, provider, host, ident, org string) string {
 	if host == "" {
 		host = accounts.GitHubHost
 	}
@@ -452,8 +428,15 @@ func knownAccount(c *config.Config, gw, provider, host, ident string) string {
 				anyone = n
 			}
 		}
-		if ident != "" && strings.EqualFold(who, ident) {
+		if ident == "" || !strings.EqualFold(who, ident) {
+			continue
+		}
+		if x.Org == org {
 			return n
+		}
+		// one side does not say which organization, then the email decides
+		if x.Org == "" || org == "" {
+			anyone = n
 		}
 	}
 	return anyone

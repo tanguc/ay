@@ -143,7 +143,7 @@ func (d *demoBackend) SignIn(ctx context.Context, provider, host string, at func
 		return ui.SignedIn{}, ctx.Err()
 	case <-d.signed:
 	}
-	if key := knownAccount(d.c, "main", provider, host, demoIdentity); key != "" {
+	if key := knownAccount(d.c, "main", provider, host, demoIdentity, ""); key != "" {
 		return ui.SignedIn{Identity: demoIdentity, Known: true, Name: config.AccountName(key, provider)}, nil
 	}
 	return ui.SignedIn{Identity: demoIdentity, Name: accounts.ProposeName(d.c, provider, host, demoIdentity)}, nil
@@ -160,7 +160,7 @@ func (d *demoBackend) Command(provider, name string) string {
 func (d *demoBackend) Save(provider, host, name, _ string) (ui.Account, error) {
 	time.Sleep(300 * time.Millisecond) // so the "Setting up" line can be seen
 	name = accounts.CleanName(provider, name)
-	known := knownAccount(d.c, "main", provider, host, demoIdentity) != ""
+	known := knownAccount(d.c, "main", provider, host, demoIdentity, "") != ""
 	if !known {
 		d.c.Accounts[accounts.NewKey(d.c, provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity, Host: host}
 	}

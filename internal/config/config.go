@@ -129,6 +129,9 @@ type Account struct {
 	// User is the GitHub user name of a copilot account, to tell two
 	// accounts of one host apart
 	User string `yaml:"user"`
+	// Org is a short hash of the organization or workspace a claude or
+	// codex account signs in to: one email can have several. ay writes it
+	Org string `yaml:"org"`
 
 	// ExtraCredentials are account-scope credential ids or globs (a
 	// Console API key entry, for example) the account's pin also lists,
@@ -501,6 +504,9 @@ func (c *Config) validateAccount(name string, a *Account) error {
 	}
 	if a.Provider == "copilot" && a.Email != "" {
 		return errors.New("email is not used for provider copilot, a copilot account is told apart by host and user")
+	}
+	if a.Org != "" && a.Provider != "claude" && a.Provider != "codex" {
+		return errors.New("org is only for providers claude and codex")
 	}
 	if !claude {
 		switch {

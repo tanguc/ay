@@ -121,7 +121,7 @@ func TestLoginOnATerminal(t *testing.T) {
 	s = p.terminal(t, nil, "login", "foobar2")
 	s.see("Waiting for the browser...")
 	p.signedIn(t)
-	wantLines(t, s.end(0), "Name          foobar2 (set up before)", "type:\n\n  ay-claude-foobar2")
+	wantLines(t, s.end(0), "✓ This is already ay-claude-foobar2; its sign-in was renewed.", "type:\n\n  ay-claude-foobar2")
 	if n := len(p.config(t).Accounts); n != 1 {
 		t.Errorf("%d accounts", n)
 	}

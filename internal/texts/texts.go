@@ -33,13 +33,13 @@ const (
 
 // labels of the answered lines
 const (
-	Account    = "Account"
-	GitHub     = "GitHub"
-	SignedIn   = "Signed in"
-	Name       = "Name"
-	Models     = "Models"
-	NameBefore = "%s (set up before)"
-	SomeUser   = "The %s account"
+	Account  = "Account"
+	GitHub   = "GitHub"
+	SignedIn = "Signed in"
+	Name     = "Name"
+	Models   = "Models"
+	Renewed  = "This is already %s; its sign-in was renewed."
+	SomeUser = "The %s account"
 )
 
 // yes and no questions

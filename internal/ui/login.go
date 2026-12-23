@@ -607,11 +607,12 @@ func (l *Login) chosen() tea.Cmd {
 // result is how a finished sign-in reads in the transcript.
 func (l *Login) result() []string {
 	a := l.Accounts[len(l.Accounts)-1]
-	name := a.Name
+	out := []string{answered(texts.SignedIn, l.identity())}
 	if a.Known {
-		name = fmt.Sprintf(texts.NameBefore, name)
+		out = append(out, note(Done, fmt.Sprintf(texts.Renewed, l.Backend.Command(a.Provider, a.Name)), l.width)...)
+	} else {
+		out = append(out, answered(texts.Name, a.Name))
 	}
-	out := []string{answered(texts.SignedIn, l.identity()), answered(texts.Name, name)}
 	if a.Models != "" {
 		out = append(out, answered(texts.Models, a.Models))
 	}

@@ -133,7 +133,7 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 	if code := p.run(t, true, "1\n", "login"); code != 0 {
 		t.Fatalf("again: exit %d: %s", code, p.errOut.String())
 	}
-	if !strings.Contains(p.out.String(), "which is account acme") || !strings.Contains(p.out.String(), "pin acme already in place") {
+	if !strings.Contains(p.out.String(), "This is already ay-claude-acme; its sign-in was renewed.") || !strings.Contains(p.out.String(), "pin acme already in place") {
 		t.Errorf("again:\n%s", p.out.String())
 	}
 	if n := len(p.config(t).Accounts); n != 1 {
@@ -186,7 +186,7 @@ func TestLoginWithoutTerminalNeedsProvider(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	if !strings.Contains(p.errOut.String(), "pass --provider claude|codex|copilot") {
-		t.Errorf("stderr %q", p.errOut.String())
+		t.Errorf("out %q", p.out.String())
 	}
 	if _, err := os.Stat(filepath.Join(p.dir, "args")); err == nil {
 		t.Error("the gateway login ran")
@@ -241,10 +241,10 @@ func TestLoginNameOfOtherAccount(t *testing.T) {
 	src := strings.Replace(starterCfg, "\nprofiles:", "\naccounts:\n  acme: {provider: claude, gateway: main, email: jane@acme.example}\n\nprofiles:", 1)
 	p := newPinHarness(t, src)
 	p.claudeGateway(t, "jane@acme.example")
-	if code := p.run(t, false, "", "login", "other", "--provider", "claude"); code != 1 {
+	if code := p.run(t, false, "", "login", "other", "--provider", "claude"); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	if !strings.Contains(p.errOut.String(), "is already account acme; run ay login claude-acme") || p.config(t).Accounts["other"] != nil {
+	if !strings.Contains(p.out.String(), "This is already ay-claude-acme; its sign-in was renewed.") || p.config(t).Accounts["other"] != nil {
 		t.Errorf("stderr %q", p.errOut.String())
 	}
 }

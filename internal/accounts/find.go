@@ -75,7 +75,7 @@ func matcher(a *config.Account) (string, func(*Credential) bool) {
 	switch a.Provider {
 	case "claude":
 		return "claude", func(c *Credential) bool {
-			return strings.EqualFold(c.str("email"), a.Email)
+			return strings.EqualFold(c.str("email"), a.Email) && inOrg(a, c)
 		}
 	case "copilot":
 		host := a.CopilotHost()
@@ -89,8 +89,12 @@ func matcher(a *config.Account) (string, func(*Credential) bool) {
 	}
 	// with no email, the newest file
 	return a.Provider, func(c *Credential) bool {
-		return a.Email == "" || strings.EqualFold(c.str("email"), a.Email)
+		return (a.Email == "" || strings.EqualFold(c.str("email"), a.Email)) && inOrg(a, c)
 	}
+}
+
+func inOrg(a *config.Account, c *Credential) bool {
+	return a.Org == "" || Org(a.Provider, c) == a.Org
 }
 
 func newest(cs []*Credential, keep func(*Credential) bool) *Credential {

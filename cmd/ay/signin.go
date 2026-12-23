@@ -245,6 +245,7 @@ type gatewayLogin struct {
 	a         *app
 	gw, key   string
 	noBrowser bool
+	cred      *accounts.Credential // of the last sign-in
 	notes     []string
 	details   []string
 }
@@ -280,6 +281,9 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at fun
 	// -no-browser makes it print the address; ay opens the browser
 	lio := accounts.LoginIO{Ctx: ctx, Stdin: in, Stdout: out, Stderr: out, NoBrowser: true}
 	key := b.key
+	if err := b.a.rememberOrgs(c, b.gw, provider); err != nil {
+		return no, err
+	}
 	var cred *accounts.Credential
 	if key != "" {
 		cred, err = accounts.LoginAgain(c, key, b.a.now, lio)
@@ -296,8 +300,9 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at fun
 	if err != nil {
 		return no, err
 	}
+	b.cred = cred
 	if key == "" {
-		key = knownAccount(c, b.gw, provider, host, ident)
+		key = knownAccount(c, b.gw, provider, host, ident, accounts.Org(provider, cred))
 	}
 	if key != "" {
 		return ui.SignedIn{Identity: ident, Name: config.AccountName(key, provider), Known: true}, nil
@@ -318,37 +323,27 @@ func (b *gatewayLogin) Command(provider, name string) string {
 }
 
 func (b *gatewayLogin) Save(provider, host, name, ident string) (ui.Account, error) {
-	c, err := b.a.load()
-	if err != nil {
-		return ui.Account{}, err
-	}
 	name = accounts.CleanName(provider, name)
-	acct := ui.Account{Provider: provider, Name: name, Identity: ident}
 	// what the setup prints would land in the middle of the questions
 	var out bytes.Buffer
 	a := *b.a
 	a.stdout, a.stderr = &out, &out
-	key := b.key
-	if key == "" {
-		key = knownAccount(c, b.gw, provider, host, ident)
+	k, err := a.keep(b.key, b.gw, provider, host, name, b.cred)
+	if err != nil && !k.written {
+		return ui.Account{}, err
 	}
-	if acct.Known = key != ""; acct.Known {
-		if err = accounts.Finish(c, key, a.stdout); err == nil {
-			err = a.setupAccount(c, key)
-		}
-	} else {
-		if key, err = a.addAccount(c, b.gw, provider, host, name, ident); err != nil {
-			return ui.Account{}, err
-		}
-		err = a.finishNew(key)
+	key := k.key
+	if k.known {
+		name = config.AccountName(key, provider)
 	}
+	acct := ui.Account{Provider: provider, Name: name, Identity: ident, Known: k.known}
 	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
 	b.details = append(b.details, lines...)
 	if err != nil {
-		acct.Problem = strings.TrimSuffix(err.Error(), "; the account is saved, run ay login "+config.ProfileName(provider, name)+" to finish")
+		acct.Problem = err.Error()
 		return acct, nil
 	}
-	if c, err = a.load(); err == nil {
+	if c, err := a.load(); err == nil {
 		acct.Command = a.accountCommand(c, key)
 		acct.Models = accountModelNames(c, key)
 	}

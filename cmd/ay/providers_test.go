@@ -196,7 +196,7 @@ func TestSecondAccountOfAProvider(t *testing.T) {
 	}
 	// signing in the first one again under a new name is refused
 	p.codex(t)
-	if code := p.run(t, false, "", "login", "codex-other"); code != 1 || !strings.Contains(p.errOut.String(), "is already account codex-acme; run ay login codex-acme") {
+	if code := p.run(t, false, "", "login", "codex-other"); code != 0 || !strings.Contains(p.out.String(), "This is already ay-codex-acme; its sign-in was renewed.") {
 		t.Errorf("exit %d %q", code, p.errOut.String())
 	}
 	old := time.Now().Add(-time.Hour)
@@ -424,5 +424,5 @@ func TestGeminiNeedsAGoogleClient(t *testing.T) {
 	delete(p.app.env, "AY_ANTIGRAVITY_CLIENT_ID")
 	delete(p.app.env, "AY_ANTIGRAVITY_CLIENT_SECRET")
 	want(t, p.ok(t, false, "", "login", "gemini-foo"), "run: ay-gemini-foo")
-	want(t, p.ok(t, true, "4\n", "login"), "  4) Gemini (Antigravity)\n", "which is account gemini-foo")
+	want(t, p.ok(t, true, "4\n", "login"), "  4) Gemini (Antigravity)\n", "This is already ay-gemini-foo; its sign-in was renewed.")
 }

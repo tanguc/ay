@@ -78,6 +78,11 @@ func runLogin(gwName string, gw *config.Gateway, a *config.Account, now func() t
 	}
 	// mtimes can be coarser than the clock
 	marker := now().Truncate(time.Second)
+	prefix, _ := matcher(a)
+	before := map[string]time.Time{}
+	for _, cr := range candidates(gw.AuthDirs, prefix) {
+		before[cr.Path] = cr.ModTime
+	}
 	ctx := lio.Ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -91,10 +96,10 @@ func runLogin(gwName string, gw *config.Gateway, a *config.Account, now func() t
 		}
 		return nil, fmt.Errorf("gateway login: %w", err)
 	}
-	prefix, _ := matcher(a)
 	var fresh []*Credential
 	for _, cr := range candidates(gw.AuthDirs, prefix) {
-		if !cr.ModTime.Before(marker) {
+		// written in this second, but before the login, is not this login
+		if old, ok := before[cr.Path]; !cr.ModTime.Before(marker) && !(ok && old.Equal(cr.ModTime)) {
 			fresh = append(fresh, cr)
 		}
 	}
@@ -191,6 +196,10 @@ func Finish(c *config.Config, name string, stdout io.Writer) error {
 // address or the file name (which carries the address).
 func mismatch(c *config.Config, want string, other *Credential) error {
 	provider := c.Accounts[want].Provider
+	if x := c.Accounts[want]; x.Org != "" && strings.EqualFold(x.Email, other.str("email")) {
+		return fmt.Errorf("%s signed in to another organization than account %s, which stays as it was. To use this one too, run ay login --provider %s and give it a name of its own",
+			x.Email, want, provider)
+	}
 	ident := Identity(provider, other)
 	whose := "someone else"
 	if i := strings.LastIndex(ident, "@"); i >= 0 && i < len(ident)-1 {

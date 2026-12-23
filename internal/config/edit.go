@@ -79,8 +79,21 @@ type NewAccount struct {
 	Provider string `yaml:"provider"`
 	Gateway  string `yaml:"gateway"`
 	Email    string `yaml:"email,omitempty"`
+	Org      string `yaml:"org,omitempty"`
 	User     string `yaml:"user,omitempty"`
 	Host     string `yaml:"host,omitempty"` // empty for github.com
+}
+
+// SetAccountOrg writes accounts.<name>.org.
+func SetAccountOrg(path, home, name, org string) error {
+	return editFile(path, home, func(root *yaml.Node) error {
+		a := mapValue(mapValue(root, "accounts", false), name, false)
+		if a == nil || a.Kind != yaml.MappingNode {
+			return fmt.Errorf("account %s not found", name)
+		}
+		setScalar(a, "org", org)
+		return nil
+	})
 }
 
 // PutAccount adds accounts.<name> to the config file at path, keeping the
