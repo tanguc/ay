@@ -61,7 +61,7 @@ After you change `claude_models`, accounts or pools, run `ay fix-aliases` so the
 
 ## Permission prompts
 
-`skip_permissions: true`, at the top level or on one profile, passes `--dangerously-skip-permissions` to `claude`: it then runs commands and edits files without asking you. It is off unless the config says so. Up to ay 0.9 a config without the key had it on; add `skip_permissions: true` to get that back.
+`skip_permissions: true`, at the top level or on one profile, passes `--dangerously-skip-permissions` to `claude`: it then runs commands and edits files without asking you. The installer writes it into a new config, unless you pass it `--ask-permissions`. A config without the key means Claude Code asks. Up to ay 0.9 a config without the key had it on; add `skip_permissions: true` to get that back.
 
 ## Client keys
 

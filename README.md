@@ -12,7 +12,9 @@ On a Mac (Apple silicon or Intel, macOS 13 or later for Claude Code):
 curl -fsSL https://ay.sergentanguc.com/download | bash -s -- --components gateway,bulkhead,ay
 ```
 
-This installs `ay`, the gateway it needs as a background service, and the plugin that keeps your accounts apart. It offers to install Claude Code or update it if yours is missing or too old, asks whether Claude Code may work without asking permission each time (No unless you say yes), and offers to sign you in. Leave out `-s -- --components ...` to get the menu bar app [ay-bar](https://github.com/tanguc/ay-bar) too.
+This installs `ay`, the gateway it needs as a background service, and the plugin that keeps your accounts apart. It offers to install Claude Code or update it if yours is missing or too old, and offers to sign you in. Leave out `-s -- --components ...` to get the menu bar app [ay-bar](https://github.com/tanguc/ay-bar) too.
+
+**On a new install, `ay` starts Claude Code with its permission prompts off: it runs commands and edits files without asking you.** To be asked, set `skip_permissions: false` in `~/.config/ay/config.yaml`, or pass `--ask-permissions` to the installer.
 
 Sign in to each account once:
 
@@ -68,7 +70,7 @@ Run `ay links` once, and `ay-glm` starts it. The settings people change most:
 | `claude_models` | the Claude model behind each of `opus`, `sonnet`, `haiku`, and optionally `fable` |
 | `profiles.<name>.model` | one model for every slot of that profile |
 | `profiles.<name>.label` | the name shown in Claude Code's `/model` menu |
-| `skip_permissions` | `true` starts Claude Code with `--dangerously-skip-permissions`, so it runs commands and edits files without asking. Off by default |
+| `skip_permissions` | `true` starts Claude Code with `--dangerously-skip-permissions`, so it runs commands and edits files without asking. The installer writes `true` into a new config; without the key, Claude Code asks |
 | `env`, `pre` | environment variables, and commands to run before Claude Code starts |
 
 The full example and every other key are in [docs/configuration.md](docs/configuration.md).
