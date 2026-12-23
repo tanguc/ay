@@ -124,7 +124,7 @@ func main() {
 		stderr: os.Stderr,
 		now:    time.Now,
 		exec:   launch.Exec,
-		exe:    exe,
+		exe:    ownName(exe),
 		cache:  cache,
 
 		ask:     askTerminal,
@@ -269,6 +269,15 @@ func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 		profile = p
 	}
 	return a.build(c, profile, args[1:])
+}
+
+// ownName is the ay next to exe when exe is one of its commands: macOS names
+// the link a process was started with, and that link can be renamed meanwhile.
+func ownName(exe string) string {
+	if ay := filepath.Join(filepath.Dir(exe), "ay"); exe != "" && sameFile(exe, ay) {
+		return ay
+	}
+	return exe
 }
 
 func (a *app) run(args []string) error {

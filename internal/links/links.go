@@ -182,8 +182,8 @@ func same(a, b string) bool {
 	return err == nil && os.SameFile(x, y)
 }
 
-// Ours says whether path is a symlink to an ay binary: one named ay, or
-// the running one.
+// Ours says whether path is a symlink to an ay binary: one named ay, the
+// running one, or an ay command of the same dir that is gone.
 func (d Dir) Ours(path string) bool {
 	st, err := os.Lstat(path)
 	if err != nil || st.Mode()&fs.ModeSymlink == 0 {
@@ -197,6 +197,12 @@ func (d Dir) Ours(path string) bool {
 		return true
 	}
 	r, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		if !filepath.IsAbs(t) {
+			t = filepath.Join(filepath.Dir(path), t)
+		}
+		return strings.HasPrefix(filepath.Base(t), Prefix) && sameDir(filepath.Dir(t), filepath.Dir(path))
+	}
 	return err == nil && filepath.Base(r) == "ay"
 }
 
