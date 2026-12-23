@@ -105,6 +105,11 @@ func (a *app) signIn(tty *os.File, l *ui.Login, gw, key string, quiet, verbose b
 		return l.Failed
 	}
 	end.notes = b.notes
+	if len(l.Accounts) > 0 {
+		if err := a.statuslineAfterLogin(tty); err != nil {
+			return err
+		}
+	}
 	if verbose {
 		end.details = b.details
 	}

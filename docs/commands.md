@@ -16,6 +16,8 @@
 | `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | sign in, name the account from its email and write it to the config, then a pin key, a `<provider>-<name>` profile and its command (see [Signing in](#signing-in)) |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays) |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
+| `ay statusline [show\|set\|preview\|on\|off\|replace\|keep-mine\|import]` | the line at the bottom of Claude Code (see [statusline.md](statusline.md)). Without an argument it prints the line, which is how Claude Code calls it |
+| `ay mcp` | the MCP server agents use to change the status line, on stdin and stdout |
 | `ay doctor` | check config, `claude`, gateways, credentials and pins |
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |

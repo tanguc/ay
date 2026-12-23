@@ -56,6 +56,8 @@ profiles:
     window_env: CC_ZAI_WINDOW
 ```
 
+`statusline:` and `mcp:` are described in [statusline.md](statusline.md).
+
 [DESIGN.md](../DESIGN.md) has an example with every key, what each one does, and the rules `ay` follows when it builds the environment for `claude`.
 
 After you change `claude_models`, accounts or pools, run `ay fix-aliases` so the credentials match.

@@ -227,6 +227,9 @@ func mapValue(m *yaml.Node, key string, create bool) *yaml.Node {
 	return v
 }
 
+// ErrChanged is a config somebody else wrote during an edit.
+var ErrChanged = errors.New("changed while ay was editing it")
+
 // editFile applies fn to the config document, checks the result still
 // loads, and replaces the file only if nobody changed it meanwhile.
 func editFile(path, home string, fn func(root *yaml.Node) error) error {
@@ -278,7 +281,7 @@ func editFile(path, home string, fn func(root *yaml.Node) error) error {
 	now, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(now, before) {
 		os.Remove(tmp.Name())
-		return fmt.Errorf("%s changed while ay was editing it, run the command again", path)
+		return fmt.Errorf("%s %w, run the command again", path, ErrChanged)
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		os.Remove(tmp.Name())

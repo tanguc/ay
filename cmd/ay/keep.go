@@ -19,17 +19,14 @@ import (
 // lock lets one ay at a time write accounts, on the folder of the config
 // because the file itself is replaced at each write.
 func (a *app) lock() (func(), error) {
-	p := config.DefaultPath(a.env, a.home)
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		p = real
-	}
-	d, err := os.Open(filepath.Dir(p))
+	dir := config.Dir(config.DefaultPath(a.env, a.home))
+	d, err := os.Open(dir)
 	if err != nil {
 		return nil, err
 	}
 	if err := syscall.Flock(int(d.Fd()), syscall.LOCK_EX); err != nil {
 		d.Close()
-		return nil, fmt.Errorf("lock %s: %w", filepath.Dir(p), err)
+		return nil, fmt.Errorf("lock %s: %w", dir, err)
 	}
 	return func() { d.Close() }, nil
 }

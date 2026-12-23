@@ -107,3 +107,21 @@ const (
 	NothingDone   = "Nothing was installed or changed. To install without signing in, add --no-login; ay login then does it when you are ready."
 	CannotAskHere = "cannot ask here, %s"
 )
+
+// the status line
+const (
+	StatusLine     = "Status line"
+	HaveLine       = "You already have a status line (%s). Use AyStack's in ay sessions?"
+	YourOwn        = "your own"
+	LineYes        = "account, model and context; plain claude keeps yours"
+	LineNo         = "keep mine"
+	DidLineYes     = "AyStack's in ay sessions"
+	DidLineNo      = "yours"
+	LineUndo       = "To go back to yours: ay statusline keep-mine"
+	LineLeft       = "Not in AyStack's line, from %s: %s"
+	LineNotSaved   = "The answer could not be saved: %s"
+	LineManaged    = "Your organization sets the status line of Claude Code, so ay sessions show that one."
+	LineKept       = "You have a status line (%s, %s settings) and ay sessions keep it. To use AyStack's: ay statusline replace"
+	LineUnreadable = "ay sessions get no status line from AyStack, because ay cannot tell whether you have one: %s"
+	LineRestart    = "Sessions that are running keep the line they started with."
+)

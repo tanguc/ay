@@ -47,6 +47,10 @@ type Plan struct {
 	GatewayKey string
 	AuthDirs   []string
 
+	// Config and Args are what the plan came from: Args are the user's own
+	Config *config.Config
+	Args   []string
+
 	// MinClaude is the oldest Claude Code version this plan may start
 	MinClaude string
 }
@@ -216,7 +220,7 @@ func Build(in Input) (*Plan, error) {
 	if p.Pick != nil {
 		return nil, config.Usagef("profile %s only picks a profile at launch, it cannot be built", name)
 	}
-	plan := &Plan{Profile: name, PickedFrom: in.PickedFrom, MinClaude: c.MinClaude()}
+	plan := &Plan{Profile: name, PickedFrom: in.PickedFrom, MinClaude: c.MinClaude(), Config: c, Args: in.Args}
 	if aliasNotice != "" {
 		plan.Notices = append(plan.Notices, aliasNotice)
 	}

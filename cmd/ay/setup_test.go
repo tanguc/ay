@@ -73,7 +73,7 @@ func startAy(t *testing.T, cols, rows uint16, env []string, args ...string) *ses
 	s.modes = filepath.Join(t.TempDir(), "stty")
 	// ay under a shell: the terminal is gone once its first process ends
 	s.cmd = exec.Command("/bin/sh", append([]string{"-c",
-		`trap : TERM; stty -g >"$MODES"; [ -z "$DELAY" ] || sleep "$DELAY"; "$0" "$@"; code=$?; stty -g >>"$MODES"; exit $code`, ayBin}, args...)...)
+		`trap : TERM; [ -z "$DIR" ] || cd "$DIR"; stty -g >"$MODES"; [ -z "$DELAY" ] || sleep "$DELAY"; "$0" "$@"; code=$?; stty -g >>"$MODES"; exit $code`, ayBin}, args...)...)
 	s.cmd.Env = append([]string{"HOME=" + s.home, "PATH=/usr/bin:/bin", "TERM=xterm-256color", "LANG=en_US.UTF-8", "MODES=" + s.modes}, env...)
 	s.cmd.Stdin, s.cmd.Stdout, s.cmd.Stderr = tty, tty, tty
 	s.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}

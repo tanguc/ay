@@ -46,8 +46,8 @@ func TestRunWithEnvPreAndMacros(t *testing.T) {
 	if got := h.preLog(t); got != "top work Work http://127.0.0.1:1 work-team\nprofile work-team\n" {
 		t.Errorf("pre.log %q", got)
 	}
-	want := []string{"claude", "--settings", `{"enabledPlugins":{"mem@example":false}}`, "-c"}
-	if !reflect.DeepEqual(h.plan.Argv, want) {
+	want := []string{"claude", "--settings", `{"enabledPlugins":{"mem@example":false},"statusLine":{"command":"` + h.dir + `/bin/ay statusline","type":"command"}}`, "-c"}
+	if !reflect.DeepEqual(own(h.plan.Argv), want) {
 		t.Errorf("argv %q", h.plan.Argv)
 	}
 	env := h.plan.Env
@@ -90,7 +90,7 @@ func TestEnvCommandMatchesRun(t *testing.T) {
 	for _, want := range []string{
 		"AY_LABEL=Work\n", "AY_PROFILE=work\n", "TEAM=work-team\n", "unset GONE\n",
 		"ANTHROPIC_DEFAULT_FABLE_MODEL=claude-sonnet-5-6\n",
-		`argv: claude --settings '{"enabledPlugins":{"mem@example":false}}'` + "\n",
+		` --settings '{"enabledPlugins":{"mem@example":false},"statusLine":{`,
 		"pre: echo ", "pre: sh -c ",
 	} {
 		if !strings.Contains(out, want) {

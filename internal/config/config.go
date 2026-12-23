@@ -48,6 +48,10 @@ type Config struct {
 	// MinClaudeVersion replaces DefaultMinClaude when set
 	MinClaudeVersion string `yaml:"min_claude_version"`
 
+	Statusline Statusline `yaml:"statusline"`
+	// MCP false keeps the ay mcp server out of sessions
+	MCP *bool `yaml:"mcp"`
+
 	// Path is where the config was loaded from
 	Path string `yaml:"-"`
 
@@ -427,6 +431,9 @@ func isTier(t string) bool {
 func (c *Config) Validate() error {
 	if c.Version != 1 {
 		return fmt.Errorf("version must be 1, got %d", c.Version)
+	}
+	if err := c.Statusline.Validate(); err != nil {
+		return err
 	}
 	for _, name := range c.GatewayNames() {
 		g := c.Gateways[name]

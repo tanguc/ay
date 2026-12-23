@@ -22,6 +22,7 @@ import (
 	"github.com/tanguc/ay/internal/launch"
 	"github.com/tanguc/ay/internal/links"
 	"github.com/tanguc/ay/internal/pins"
+	"github.com/tanguc/ay/internal/statusline"
 	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/ui"
 )
@@ -54,6 +55,8 @@ commands:
                                   flags: --provider p, --name n, --gateway g, --yes, --no-browser
   logout <account>                remove the account's pin, key, profile, command and aliases
   fix-aliases [account...]        rewrite model aliases on account credentials
+  statusline [show|set|on|off]    the line at the bottom of Claude Code: account, model, context
+  mcp                             serve the status line settings to an agent, on stdin and stdout
   doctor                          check config, claude, gateways and credentials
   version                         print version and commit
 `
@@ -77,6 +80,10 @@ type app struct {
 	// plain ones; openURL shows an address in the browser
 	ask     func() (*os.File, error)
 	openURL func(string) error
+
+	// where Claude Code reads settings, for a status line of the user's own
+	cwd     string   // empty: the current folder
+	managed []string // an organization's
 
 	modelWait time.Duration // how long ay login waits for an account's model list, 0 = 30s
 }
@@ -102,6 +109,7 @@ func main() {
 
 		ask:     askTerminal,
 		openURL: openBrowser,
+		managed: statusline.ManagedDirs,
 	}
 	os.Exit(a.dispatch(os.Args[0], os.Args[1:]))
 }
@@ -123,7 +131,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -155,6 +163,10 @@ func (a *app) main(args []string) int {
 		err = a.defaultCmd(rest)
 	case "setup":
 		err = a.setup(rest)
+	case "statusline":
+		err = a.statuslineCmd(rest)
+	case "mcp":
+		err = a.mcp(rest)
 	case "version":
 		fmt.Fprintln(a.stdout, versionString())
 	case "help", "-h", "--help":
@@ -238,6 +250,10 @@ func (a *app) start(plan *launch.Plan) error {
 	if cl.VersionErr != nil {
 		fmt.Fprintf(a.stderr, "warning: cannot tell the Claude Code version (%v), ay needs %s or later\n", cl.VersionErr, plan.MinClaude)
 	}
+	if err := a.offerStatusline(plan); err != nil {
+		return err
+	}
+	a.addSession(plan)
 	for _, n := range plan.Notices {
 		fmt.Fprintln(a.stderr, n)
 	}
@@ -419,6 +435,7 @@ func (a *app) envCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	a.addSession(plan)
 	for _, n := range plan.Notices {
 		fmt.Fprintln(a.stderr, n)
 	}

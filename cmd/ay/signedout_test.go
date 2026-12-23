@@ -91,7 +91,7 @@ func TestSkipPermissionsOnlyWhenTheConfigSaysSo(t *testing.T) {
 		if code := h.app.main([]string{"glm"}); code != 0 {
 			t.Fatalf("%q: exit %d: %s", extra, code, h.errOut.String())
 		}
-		if got := strings.Join(h.plan.Argv, " "); got != want {
+		if got := strings.Join(own(h.plan.Argv), " "); got != want {
 			t.Errorf("%q: argv %q, want %q", extra, got, want)
 		}
 	}

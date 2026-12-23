@@ -40,7 +40,7 @@ func TestNoArgsRunsDefault(t *testing.T) {
 	if h.plan == nil || h.plan.Profile != "glm" || h.plan.Env["ANTHROPIC_MODEL"] != "zai/glm-5.2" {
 		t.Errorf("plan %+v", h.plan)
 	}
-	if got := strings.Join(h.plan.Argv, " "); got != "claude" {
+	if got := strings.Join(own(h.plan.Argv), " "); got != "claude" {
 		t.Errorf("argv %q", got)
 	}
 }
@@ -128,8 +128,8 @@ func TestNamedProfile(t *testing.T) {
 			t.Errorf("%v: exit %d: %s", tc.args, code, h.errOut.String())
 			continue
 		}
-		if h.plan.Profile != tc.profile || strings.Join(h.plan.Argv, " ") != tc.argv {
-			t.Errorf("%v: profile %s argv %q", tc.args, h.plan.Profile, strings.Join(h.plan.Argv, " "))
+		if h.plan.Profile != tc.profile || strings.Join(own(h.plan.Argv), " ") != tc.argv {
+			t.Errorf("%v: profile %s argv %q", tc.args, h.plan.Profile, strings.Join(own(h.plan.Argv), " "))
 		}
 	}
 }

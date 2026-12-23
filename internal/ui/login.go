@@ -66,6 +66,7 @@ type Question struct {
 	Label, Title  string
 	Yes, No       string // what each answer leads to
 	DidYes, DidNo string // the answers as they read afterwards
+	NoIsFine      bool   // no leaves nothing to do later
 }
 
 type loginPage int
@@ -643,7 +644,10 @@ func (l *Login) View() tea.View {
 		item(yes, pad(texts.Yes, wide), hintYes)
 		item(!yes, pad(texts.No, wide), hintNo)
 	}
-	label := l.Providers[l.sel].Label
+	label := ""
+	if l.sel < len(l.Providers) { // none with AskOnly
+		label = l.Providers[l.sel].Label
+	}
 
 	switch {
 	case l.over && l.PickOnly:
@@ -655,6 +659,8 @@ func (l *Login) View() tea.View {
 			if l.Ask != nil {
 				if l.Yes {
 					add(answered(l.Ask.Label, l.Ask.DidYes))
+				} else if l.Ask.NoIsFine {
+					add(answered(l.Ask.Label, l.Ask.DidNo))
 				} else {
 					add(Line(Attention, l.Ask.Label, l.Ask.DidNo))
 				}
@@ -712,7 +718,7 @@ func (l *Login) View() tea.View {
 			add("")
 			keys += texts.BackKeys
 		}
-		add(Paint(Bold, l.Ask.Title))
+		para(Bold, l.Ask.Title)
 		yesOrNo(l.Yes, l.Ask.Yes, l.Ask.No)
 		add(Paint(Faint, keys))
 	case l.page == waitPage && !l.over:
