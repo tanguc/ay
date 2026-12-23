@@ -103,11 +103,11 @@ func TestResolveModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ := c.ResolveModels(c.Profiles["claude"])
-	if m.Opus != "claude-opus-5-5[1m]" || m.Haiku != "claude-haiku-5-5" || m.Main != "claude-opus-5-5[1m]" {
+	if m.Opus != "claude-opus-5-6[1m]" || m.Haiku != "claude-haiku-5-5" || m.Main != "claude-opus-5-6[1m]" {
 		t.Errorf("claude: %+v", m)
 	}
 	m, _ = c.ResolveModels(c.Profiles["claude-work"])
-	if m.Sonnet != "claude-sonnet-5-5-work" || m.Main != "claude-opus-5-5-work" {
+	if m.Sonnet != "claude-sonnet-5-6-work" || m.Main != "claude-opus-5-6-work" {
 		t.Errorf("claude-work: %+v", m)
 	}
 	m, _ = c.ResolveModels(c.Profiles["glm"])

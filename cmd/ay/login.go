@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -115,6 +116,8 @@ func (a *app) loginIO(noBrowser bool) accounts.LoginIO {
 	return lio
 }
 
+var errNoProvider = config.Usagef("ay login asks for the provider on a terminal; without one, pass --provider claude|codex|copilot|antigravity")
+
 func (a *app) login(args []string) error {
 	o, err := parseLoginArgs(args)
 	if err != nil {
@@ -159,9 +162,14 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 	}
 	if o.provider == "" {
 		if !tty {
-			return config.Usagef("ay login asks for the provider on a terminal; without one, pass --provider claude|codex|copilot|antigravity")
+			return errNoProvider
 		}
 		p, err := a.askProvider(in)
+		if errors.Is(err, io.EOF) {
+			// /dev/null is a character device too, so it passes for a terminal
+			fmt.Fprintln(a.stdout)
+			return errNoProvider
+		}
 		if err != nil {
 			return err
 		}

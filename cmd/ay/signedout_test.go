@@ -96,3 +96,16 @@ func TestSkipPermissionsOnlyWhenTheConfigSaysSo(t *testing.T) {
 		}
 	}
 }
+
+func TestLoginWithoutInputNamesTheProviderFlag(t *testing.T) {
+	// ay login </dev/null looks like a terminal and reads EOF at once
+	for _, tty := range []bool{true, false} {
+		p := newPinHarness(t, pinCfg)
+		if code := p.run(t, tty, "", "login"); code != 2 {
+			t.Errorf("tty %v: exit %d", tty, code)
+		}
+		if got := p.errOut.String(); !strings.Contains(got, "pass --provider claude|codex") || strings.Contains(got, "EOF") {
+			t.Errorf("tty %v: stderr %q", tty, got)
+		}
+	}
+}

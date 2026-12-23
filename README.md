@@ -12,7 +12,7 @@ On a Mac (Apple silicon or Intel, macOS 13 or later for Claude Code):
 curl -fsSL https://ay.sergentanguc.com/download | bash -s -- --components gateway,bulkhead,ay
 ```
 
-This installs `ay`, the gateway it needs as a background service, and the plugin that keeps your accounts apart. It offers to install Claude Code or update it if yours is missing or too old, and to sign you in. Leave out `-s -- --components ...` to get all of [AyStack](#aystack).
+This installs `ay`, the gateway it needs as a background service, and the plugin that keeps your accounts apart. It offers to install Claude Code or update it if yours is missing or too old, asks whether Claude Code may work without asking permission each time (No unless you say yes), and offers to sign you in. Leave out `-s -- --components ...` to get the menu bar app [AyBar](https://github.com/tanguc/ay-bar) too.
 
 Add an account whenever you like:
 
@@ -94,7 +94,7 @@ Run the install command again. Your config and accounts stay.
 curl -fsSL https://ay.sergentanguc.com/download | bash -s -- uninstall
 ```
 
-This removes everything the installer put on this Mac, the gateway included, and keeps your config and sign-ins. Use `uninstall --purge` to delete those too, and choose it the first time: a later `--purge` finds nothing. Claude Code stays. To remove only `ay`, see [docs/install.md](docs/install.md#remove-it-by-hand).
+This removes everything the installer put on this Mac, the gateway included, and keeps your config and sign-ins. Use `uninstall --purge` to delete those too, now or later. Claude Code stays. To remove only `ay`, see [docs/install.md](docs/install.md#remove-it-by-hand).
 
 ## Troubleshooting
 
@@ -126,6 +126,7 @@ ay-gateway and the tools around it, each in its own repository:
 - [ay-logbook](https://github.com/tanguc/ay-logbook): optional gateway plugin that archives every request and response
 - [AyBar](https://github.com/tanguc/ay-bar): menu bar app for usage, quotas and reset times
 - [ay-shipyard](https://github.com/tanguc/ay-shipyard): the installer, updater and uninstaller for all of them
+
 ## More documentation
 
 - [docs/configuration.md](docs/configuration.md): every setting, with a full example
