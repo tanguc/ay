@@ -80,22 +80,12 @@ echo "${account:+$account | }$model"
 
 ## Changing it from Claude or another agent
 
-Sessions `ay` starts have a small MCP server, `ay mcp`, next to your own servers. You can ask Claude "show the git branch in my status line" and it changes these settings. It opens no port and needs no key.
+Sessions `ay` starts have a small MCP server, `ay mcp`, next to your own servers. You can ask Claude "show the git branch in my status line" and it changes these settings with three tools:
 
 | Tool | Does |
 |---|---|
 | `statusline_get` | the settings, the items there are and a preview |
 | `statusline_set` | change `enabled`, `items`, `separator` or `replace` |
 | `statusline_preview` | show a line without saving it |
-| `status` | the profile, provider and account name of the session, and whether the gateway answers |
 
-It can write only the `statusline` block. It cannot read or change accounts, keys, models, permissions or anything else, and its answers hold no email address or key.
-
-`mcp: false` in the config turns it off. With `--strict-mcp-config` or `-p`, `ay` does not add it.
-
-To use it from plain Claude Code or Codex:
-
-```sh
-claude mcp add ay -- ay mcp
-codex mcp add ay -- ay mcp
-```
+They can write only the `statusline` block. [mcp.md](mcp.md) has the other tools, how to use them in sessions `ay` did not start, and how to turn all of it off.

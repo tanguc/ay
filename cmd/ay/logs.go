@@ -131,16 +131,21 @@ func (a *app) reportText(all bool) string {
 
 // check runs ay doctor and returns how many checks passed and what failed.
 func (a *app) check() (int, []string) {
+	ok, problems := a.checks()
+	return len(ok), problems
+}
+
+// checks also returns the text of the checks that passed.
+func (a *app) checks() (ok, problems []string) {
 	var out strings.Builder
 	d := *a
 	d.stdout, d.stderr, d.problems, d.quiet = &out, io.Discard, nil, true
 	if err := d.doctor(nil); err != nil && len(d.problems) == 0 {
 		d.problems = []string{err.Error()}
 	}
-	ok := 0
 	for l := range strings.Lines(out.String()) {
-		if strings.HasPrefix(l, "ok ") {
-			ok++
+		if l, yes := strings.CutPrefix(l, "ok "); yes {
+			ok = append(ok, strings.TrimSpace(l))
 		}
 	}
 	return ok, d.problems

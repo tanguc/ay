@@ -56,7 +56,7 @@ profiles:
     window_env: CC_ZAI_WINDOW
 ```
 
-`statusline:` and `mcp:` are described in [statusline.md](statusline.md).
+`statusline:` is described in [statusline.md](statusline.md), `mcp:` in [mcp.md](mcp.md).
 
 [DESIGN.md](../DESIGN.md) has an example with every key, what each one does, and the rules `ay` follows when it builds the environment for `claude`.
 

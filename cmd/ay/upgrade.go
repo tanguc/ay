@@ -128,15 +128,20 @@ func (a *app) saveInstaller(script []byte) (string, error) {
 	return path, os.WriteFile(path, script, 0o600)
 }
 
-// checkNewest prints the installed and the newest versions.
-func (a *app) checkNewest(in *upgrade.Installed) error {
-	newest, err := a.releases().Newest(context.Background())
+type partVersions struct {
+	Name      string `json:"name"`
+	Installed string `json:"installed"`
+	Newest    string `json:"newest"`
+}
+
+// compareNewest lists the installed and the newest versions, and whether
+// one is newer.
+func (a *app) compareNewest(ctx context.Context, in *upgrade.Installed) (parts []partVersions, newer bool, err error) {
+	newest, err := a.releases().Newest(ctx)
 	if err != nil {
-		return fmt.Errorf("ay upgrade --check: %w", err)
+		return nil, false, fmt.Errorf("ay upgrade --check: %w", err)
 	}
 	have := a.installedVersions(in)
-	w := tabwriter.NewWriter(a.stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "COMPONENT\tINSTALLED\tNEWEST")
 	for _, c := range upgrade.Components {
 		v, ok := have[c]
 		switch {
@@ -145,10 +150,24 @@ func (a *app) checkNewest(in *upgrade.Installed) error {
 		case report.Release(v) == "":
 			v = "own build"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\n", upgrade.Shown(c), v, newest[c])
+		parts = append(parts, partVersions{upgrade.Shown(c), v, newest[c]})
+	}
+	return parts, len(updates(have, newest)) > 0, nil
+}
+
+// checkNewest prints the installed and the newest versions.
+func (a *app) checkNewest(in *upgrade.Installed) error {
+	parts, newer, err := a.compareNewest(context.Background(), in)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(a.stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "COMPONENT\tINSTALLED\tNEWEST")
+	for _, p := range parts {
+		fmt.Fprintf(w, "%s\t%s\t%s\n", p.Name, p.Installed, p.Newest)
 	}
 	w.Flush()
-	if len(updates(have, newest)) == 0 {
+	if !newer {
 		fmt.Fprintln(a.stdout, "\nNothing new.")
 		return nil
 	}

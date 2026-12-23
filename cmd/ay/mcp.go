@@ -10,15 +10,17 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tanguc/ay/internal/config"
 )
 
 // ay mcp is an MCP server on stdin and stdout, one JSON-RPC message a line.
-// Its tools reach the statusline block of the config and nothing else.
+// Its tools change the status line, the models of an account and the default
+// profile, and nothing else.
 
-const mcpUsage = "usage: ay mcp   (an MCP client starts it: claude mcp add ay -- ay mcp)"
+const mcpUsage = "usage: ay mcp install | ay mcp uninstall   (ay mcp alone is for the agent)"
 
 var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
@@ -50,6 +52,10 @@ type mcpTool struct {
 	Annotations map[string]any `json:"annotations"`
 
 	run func(*app, json.RawMessage) (any, error)
+
+	slow     bool // answered on the side, so that other calls do not wait
+	clean    bool // the error is the command's, the text goes through scrub
+	noConfig bool // works with a broken config
 }
 
 func mcpTools() []mcpTool {
@@ -68,17 +74,17 @@ func mcpTools() []mcpTool {
 		return map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	}
 	reads := map[string]any{"readOnlyHint": true}
-	return []mcpTool{
-		{"statusline_get", "Settings of ay's status line in Claude Code, and whether the user has a line of their own.", schema(map[string]any{}), reads,
-			func(a *app, raw json.RawMessage) (any, error) {
+	return append([]mcpTool{
+		{Name: "statusline_get", Description: "Settings of ay's status line in Claude Code, and whether the user has a line of their own.", InputSchema: schema(map[string]any{}), Annotations: reads,
+			run: func(a *app, raw json.RawMessage) (any, error) {
 				if err := strict(raw, &struct{}{}); err != nil {
 					return nil, err
 				}
 				return a.statuslineState(false)
 			}},
-		{"statusline_set", "Change ay's status line. Only the given fields change. Returns the new settings with a preview.", schema(all),
-			map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true},
-			func(a *app, raw json.RawMessage) (any, error) {
+		{Name: "statusline_set", Description: "Change ay's status line. Only the given fields change. Returns the new settings with a preview.", InputSchema: schema(all),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true},
+			run: func(a *app, raw json.RawMessage) (any, error) {
 				e, err := mcpEdit(raw, true)
 				if err != nil {
 					return nil, err
@@ -91,8 +97,8 @@ func mcpTools() []mcpTool {
 				}
 				return a.statuslineState(false)
 			}},
-		{"statusline_preview", "Show the status line with sample data. Saves nothing.", schema(look), reads,
-			func(a *app, raw json.RawMessage) (any, error) {
+		{Name: "statusline_preview", Description: "Show the status line with sample data. Saves nothing.", InputSchema: schema(look), Annotations: reads,
+			run: func(a *app, raw json.RawMessage) (any, error) {
 				e, err := mcpEdit(raw, false)
 				if err != nil {
 					return nil, err
@@ -100,14 +106,14 @@ func mcpTools() []mcpTool {
 				line, err := a.previewStatusline(e, false)
 				return map[string]string{"preview": line}, err
 			}},
-		{"status", "The ay profile, provider and account of this session, and whether its gateway answers.", schema(map[string]any{}), reads,
-			func(a *app, raw json.RawMessage) (any, error) {
+		{Name: "status", Description: "The ay profile, provider and account of this session, and whether its gateway answers.", InputSchema: schema(map[string]any{}), Annotations: reads,
+			run: func(a *app, raw json.RawMessage) (any, error) {
 				if err := strict(raw, &struct{}{}); err != nil {
 					return nil, err
 				}
 				return a.mcpStatus()
 			}},
-	}
+	}, accountTools()...)
 }
 
 // strict refuses every argument a tool does not have.
@@ -195,6 +201,9 @@ func answers(url string) bool {
 }
 
 func (a *app) mcp(args []string) error {
+	if len(args) == 1 && (args[0] == "install" || args[0] == "uninstall") {
+		return a.mcpInstall(args[0] == "install")
+	}
 	if len(args) > 0 {
 		return config.Usagef("%s", mcpUsage)
 	}
@@ -202,14 +211,29 @@ func (a *app) mcp(args []string) error {
 	in.Buffer(make([]byte, 64<<10), maxMessage)
 	out := json.NewEncoder(a.stdout)
 	out.SetEscapeHTML(false)
+	var mu sync.Mutex
+	var side sync.WaitGroup
+	defer side.Wait() // a change under way is finished
+	answer := func(line []byte) error {
+		r := a.mcpAnswer(line)
+		if r == nil {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return out.Encode(r)
+	}
 	for in.Scan() {
 		if len(bytes.TrimSpace(in.Bytes())) == 0 {
 			continue
 		}
-		if r := a.mcpAnswer(in.Bytes()); r != nil {
-			if err := out.Encode(r); err != nil {
-				return err
-			}
+		if slowCall(in.Bytes()) {
+			line := bytes.Clone(in.Bytes())
+			side.Go(func() { answer(line) })
+			continue
+		}
+		if err := answer(in.Bytes()); err != nil {
+			return err
 		}
 	}
 	if err := in.Err(); err != nil && !errors.Is(err, io.EOF) {
@@ -218,11 +242,34 @@ func (a *app) mcp(args []string) error {
 	return nil
 }
 
+func slowCall(line []byte) bool {
+	var q struct {
+		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	return json.Unmarshal(line, &q) == nil && q.Method == "tools/call" &&
+		slices.ContainsFunc(mcpTools(), func(t mcpTool) bool { return t.slow && t.Name == q.Params.Name })
+}
+
+// offered is every tool, or none with mcp: false: the user can have added
+// the server to Claude Code or Codex.
+func (a *app) offered() []mcpTool {
+	if c, err := a.load(); err == nil && !c.MCPOn() {
+		return []mcpTool{}
+	}
+	return mcpTools()
+}
+
 // mcpRun keeps what an error of the config or of a file could carry, a
 // path or an email, away from the agent.
 func (a *app) mcpRun(t mcpTool, args json.RawMessage) (any, error) {
-	if _, err := a.load(); err != nil {
+	if _, err := a.load(); err != nil && !t.noConfig {
 		return nil, errors.New("the ay config does not load; ay doctor tells the user why")
+	}
+	if t.clean {
+		return t.run(a.silent(), args)
 	}
 	v, err := t.run(a, args)
 	var file *fs.PathError
@@ -266,14 +313,14 @@ func (a *app) mcpAnswer(line []byte) *rpcReply {
 	case "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
-		r.Result = map[string]any{"tools": mcpTools()}
+		r.Result = map[string]any{"tools": a.offered()}
 	case "tools/call":
 		var p struct {
 			Name string          `json:"name"`
 			Args json.RawMessage `json:"arguments"`
 		}
 		json.Unmarshal(q.Params, &p)
-		tools := mcpTools()
+		tools := a.offered()
 		i := slices.IndexFunc(tools, func(t mcpTool) bool { return t.Name == p.Name })
 		if i < 0 {
 			r.Error = &rpcError{-32602, "unknown tool"}
@@ -289,6 +336,9 @@ func (a *app) mcpAnswer(line []byte) *rpcReply {
 			enc.SetEscapeHTML(false)
 			enc.Encode(v)
 			text = strings.TrimSpace(b.String())
+		}
+		if tools[i].clean {
+			text = a.scrub(text)
 		}
 		r.Result = map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "isError": err != nil}
 	default:

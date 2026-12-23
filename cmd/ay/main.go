@@ -61,7 +61,8 @@ commands:
   logout <account>                remove the account's pin, key, profile, command and aliases
   fix-aliases [account...]        rewrite model aliases on account credentials
   statusline [show|set|on|off]    the line at the bottom of Claude Code: account, model, context
-  mcp                             serve the status line settings to an agent, on stdin and stdout
+  mcp install|uninstall           give Claude Code and Codex ay's tools in sessions ay did not start,
+                                  or take them away; ay mcp alone is the server the agent starts
   doctor                          check config, claude, gateways and credentials
   logs [--copy] [--all]           print versions, checks and recent errors, to copy and paste
                                   when you ask for help; --sent-preview shows the next error report

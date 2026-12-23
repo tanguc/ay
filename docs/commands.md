@@ -18,7 +18,8 @@
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays) |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay statusline [show\|set\|preview\|on\|off\|replace\|keep-mine\|import]` | the line at the bottom of Claude Code (see [statusline.md](statusline.md)). Without an argument it prints the line, which is how Claude Code calls it |
-| `ay mcp` | the MCP server agents use to change the status line, on stdin and stdout |
+| `ay mcp install`, `ay mcp uninstall` | give Claude Code and Codex the [tools of `ay`](mcp.md) in sessions `ay` did not start, or take them away |
+| `ay mcp` | the MCP server with these tools, on stdin and stdout; the agent starts it |
 | `ay doctor` | check config, `claude`, gateways, credentials and pins |
 | `ay logs [--copy] [--all] [--sent-preview]` | print versions, checks and recent errors as text to copy and paste when you ask for help (see [Asking for help](#asking-for-help)) |
 | `ay upgrade [--check \| --dry-run \| --auto on\|off\|status]` | update `ay` and the other parts of AyStack you have; `ay update` is the same (see [Updating](#updating)) |

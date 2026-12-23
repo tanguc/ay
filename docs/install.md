@@ -56,7 +56,7 @@ To update, repeat the same steps. The binary is replaced in place; the config an
 | Where | What | Written by |
 |---|---|---|
 | `~/.local/bin/ay` (or `$GOBIN/ay`) | the binary | you, at install |
-| `~/.config/ay/config.yaml` | the config | the installer or you; `ay login` adds `accounts.<account>` entries and `<provider>-<name>` profiles, `ay logout` removes the profiles; `ay statusline` and `ay mcp` change only the `statusline` block |
+| `~/.config/ay/config.yaml` | the config | the installer or you; `ay login` adds `accounts.<account>` entries and `<provider>-<name>` profiles, `ay logout` removes the profiles; `ay statusline` changes only the `statusline` block; agents can change that block, the models of an account and the default through [`ay mcp`](mcp.md) |
 | `~/.config/ay/<gateway>.management-key` | the gateway management key | the installer, or you; `ay` only reads it |
 | gateway config, through its management API | one client key and one `account-scope` pin per account, `account-scope` enabled and required | `ay login`; `ay logout` removes them |
 | `~/Library/Caches/ay/claude-version.json` | the version of the last `claude` seen, so a launch doesn't run `claude --version` each time | every launch after `claude` changed; safe to delete |

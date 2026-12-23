@@ -140,7 +140,8 @@ ay-gateway and the tools around it, each in its own repository:
 - [docs/configuration.md](docs/configuration.md): every setting, with a full example
 - [docs/accounts.md](docs/accounts.md): what login and logout change, pins, extra credentials
 - [docs/commands.md](docs/commands.md): all commands, `ay-*` links, shell functions
-- [docs/statusline.md](docs/statusline.md): the status line, and changing it from an agent
+- [docs/statusline.md](docs/statusline.md): the status line
+- [docs/mcp.md](docs/mcp.md): the tools `ay` gives to Claude Code and Codex
 - [docs/troubleshooting.md](docs/troubleshooting.md): error messages and fixes
 - [docs/install.md](docs/install.md): install by hand, build, files, removal
 - [DESIGN.md](DESIGN.md): how `ay` builds the environment, for contributors
