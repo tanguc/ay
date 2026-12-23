@@ -36,7 +36,7 @@ const usage = `usage: ay
 
 ay starts claude code on the default profile, ay-claude-work on the Claude
 account called work, ay-codex-work on the ChatGPT account called work.
-ay-codex, ay-copilot and ay-gemini start that provider's first account, and
+ay-codex and ay-copilot start that provider's first account, and
 ay-<profile> any other profile. ay <name> does the same; ay work is enough
 when only one account is called work.
 

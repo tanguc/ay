@@ -14,33 +14,9 @@ import (
 	"github.com/tanguc/ay/internal/config"
 )
 
-const loginUsage = "usage: ay login [account] [--provider claude|codex|copilot|gemini] [--name account] [--gateway name] [--yes] [--no-browser]"
+const loginUsage = "usage: ay login [account] [--provider claude|codex|copilot] [--name account] [--gateway name] [--yes] [--no-browser]"
 
-// loginProviders are the providers ay knows that the gateway has a login
-// flag for, in menu order
-var loginProviders = []struct{ id, label string }{
-	{"claude", "Claude"},
-	{"codex", "ChatGPT / Codex"},
-	{"copilot", "GitHub Copilot"},
-	{"antigravity", "Gemini (Antigravity)"},
-}
-
-var providerAliases = map[string]string{"chatgpt": "codex", "openai": "codex", "github": "copilot", "gemini": "antigravity"}
-
-func providerID(s string) (string, bool) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if id, ok := providerAliases[s]; ok {
-		return id, true
-	}
-	for _, p := range loginProviders {
-		if p.id == s {
-			return s, true
-		}
-	}
-	return "", false
-}
-
-const providerList = "claude, codex, copilot, gemini"
+const providerList = "claude, codex, copilot, or gemini with your own Google OAuth client"
 
 type loginOpts struct {
 	name, provider, gateway string
@@ -94,7 +70,7 @@ func parseLoginArgs(args []string) (loginOpts, error) {
 		o.name = pos[0]
 	}
 	if o.provider != "" {
-		id, ok := providerID(o.provider)
+		id, ok := accounts.ProviderID(o.provider)
 		if !ok {
 			return o, config.Usagef("unknown provider %q (%s)", o.provider, providerList)
 		}
@@ -113,7 +89,7 @@ func (a *app) loginIO(noBrowser bool) accounts.LoginIO {
 	return lio
 }
 
-var errNoProvider = config.Usagef("ay login asks for the provider on a terminal; without one, pass --provider claude|codex|copilot|gemini")
+var errNoProvider = config.Usagef("ay login asks for the provider on a terminal; without one, pass --provider claude|codex|copilot")
 
 func (a *app) login(args []string) error {
 	o, err := parseLoginArgs(args)
@@ -125,7 +101,7 @@ func (a *app) login(args []string) error {
 		return err
 	}
 	// ay login codex: the provider, unless an account is called that
-	if id, ok := providerID(o.name); ok && o.provider == "" && c.Accounts[o.name] == nil && accounts.ValidName(o.name) != nil {
+	if id, ok := accounts.ProviderID(o.name); ok && o.provider == "" && c.Accounts[o.name] == nil && accounts.ValidName(o.name) != nil {
 		o.name, o.provider = "", id
 	}
 	if o.name == "" {
@@ -175,7 +151,7 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 		if !tty {
 			return errNoProvider
 		}
-		p, err := a.askProvider(in)
+		p, err := a.askProvider(in, accounts.LoginProviders(c, a.env))
 		if errors.Is(err, io.EOF) {
 			// /dev/null is a character device too, so it passes for a terminal
 			fmt.Fprintln(a.stdout)
@@ -185,6 +161,9 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 			return err
 		}
 		o.provider = p
+	}
+	if err := accounts.Available(c, o.provider, a.env); err != nil {
+		return config.Usagef("%v", err)
 	}
 	if o.name != "" {
 		if err := accounts.NameTaken(c, o.provider, o.name); err != nil {
@@ -268,10 +247,10 @@ func readLine(in *bufio.Reader) (string, error) {
 	return strings.TrimSpace(line), nil
 }
 
-func (a *app) askProvider(in *bufio.Reader) (string, error) {
+func (a *app) askProvider(in *bufio.Reader, menu []accounts.Provider) (string, error) {
 	fmt.Fprintln(a.stdout, "Which provider?")
-	for i, p := range loginProviders {
-		fmt.Fprintf(a.stdout, "  %d) %s\n", i+1, p.label)
+	for i, p := range menu {
+		fmt.Fprintf(a.stdout, "  %d) %s\n", i+1, p.Label)
 	}
 	for {
 		fmt.Fprint(a.stdout, "Provider [1]: ")
@@ -280,13 +259,13 @@ func (a *app) askProvider(in *bufio.Reader) (string, error) {
 			return "", fmt.Errorf("no provider chosen: %w", err)
 		}
 		if ans == "" {
-			return loginProviders[0].id, nil
+			return menu[0].ID, nil
 		}
-		if n, err := strconv.Atoi(ans); err == nil && n >= 1 && n <= len(loginProviders) {
-			return loginProviders[n-1].id, nil
+		if n, err := strconv.Atoi(ans); err == nil && n >= 1 && n <= len(menu) {
+			return menu[n-1].ID, nil
 		}
-		if id, ok := providerID(ans); ok {
-			return id, nil
+		if id, ok := accounts.ProviderID(ans); ok {
+			return id, nil // one not in the menu is refused with the reason
 		}
 		fmt.Fprintf(a.stdout, "%q is not in the list, type its number\n", ans)
 	}

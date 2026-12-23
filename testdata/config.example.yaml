@@ -1,6 +1,6 @@
 version: 1
 shell_prefix: cc-
-# links_dir: ~/.local/bin  # where ay links puts the ay-<name> commands; default: next to the ay binary
+# links_dir: ~/.local/bin  # where ay links puts the ay-* commands; default: next to the ay binary
 # min_claude_version: 2.1.354  # oldest Claude Code ay starts
 skip_permissions: true
 default: claude-work       # what plain ay runs; ay default <name> changes it
@@ -16,7 +16,7 @@ env:                       # every profile; a profile's env wins, null unsets
   NODE_OPTIONS: null
 pre:                       # run before claude, top level first; a failure stops the launch
   - ~/bin/mark-terminal.sh
-arg_macros:                # ay-work --no-mem
+arg_macros:                # ay-claude-work --no-mem
   --no-mem: [--settings, '{"enabledPlugins":{"mem@example":false}}']
 
 gateways:

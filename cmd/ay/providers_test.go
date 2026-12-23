@@ -37,6 +37,11 @@ func (p *pinHarness) signIn(t *testing.T, file, body string, models []string) {
 	p.gw.Builtin = map[string][]string{"copilot": copilotBuilt}
 }
 
+// googleClient sets the two variables the gateway's antigravity login needs
+func (p *pinHarness) googleClient() {
+	p.app.env["AY_ANTIGRAVITY_CLIENT_ID"], p.app.env["AY_ANTIGRAVITY_CLIENT_SECRET"] = "fake-id", "fake-secret"
+}
+
 func (p *pinHarness) codex(t *testing.T) {
 	p.signIn(t, codexFile, `{"type":"codex","email":"jane@acme.example","access_token":"fake"}`, codexFree)
 }
@@ -78,6 +83,7 @@ func TestLoginEveryProvider(t *testing.T) {
 	} {
 		t.Run(tc.profile+" "+tc.main, func(t *testing.T) {
 			p := newPinHarness(t, starterCfg)
+			p.googleClient()
 			p.signIn(t, tc.file, tc.body, tc.models)
 			out := p.ok(t, true, tc.menu+"\nfoo\n", "login")
 			cmd := "ay-" + tc.profile
@@ -244,6 +250,7 @@ func TestNameWithProviderInFront(t *testing.T) {
 	}
 	// gemini either way
 	p := newPinHarness(t, starterCfg)
+	p.googleClient()
 	p.signIn(t, geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, geminiAll)
 	want(t, p.ok(t, false, "", "login", "antigravity-foo"), "\nrun: ay-gemini-foo,")
 	p.ok(t, false, "", "antigravity-foo")
@@ -377,6 +384,7 @@ func TestListAndDoctorWithAllProviders(t *testing.T) {
 	p := newPinHarness(t, starterCfg)
 	p.codex(t)
 	p.ok(t, false, "", "login", "codex-foo")
+	p.googleClient()
 	p.signIn(t, geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, geminiAll)
 	p.ok(t, false, "", "login", "gemini-foo")
 	want(t, p.ok(t, false, "", "list"), "codex-foo (default)  ay-codex-foo", "ay-gemini-foo")
@@ -384,4 +392,37 @@ func TestListAndDoctorWithAllProviders(t *testing.T) {
 	want(t, p.ok(t, false, "", "links"), "4 unchanged", "1 created") // ay-claude
 	out := p.ok(t, false, "", "doctor")
 	want(t, out, "ok   profile codex-foo: pin codex-foo matches account codex-foo", "ok   profile gemini-foo: pin gemini-foo matches account gemini-foo", "ok   commands in ")
+}
+
+func TestGeminiNeedsAGoogleClient(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.signIn(t, geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, geminiAll)
+	msg := "signing in to Gemini needs your own Google OAuth client: set "
+	refused := func(input, missing string, args ...string) {
+		t.Helper()
+		if code := p.run(t, input != "", input, args...); code != 2 || p.errOut.String() != "ay: "+msg+missing+"\n" {
+			t.Errorf("%v: exit %d %q", args, code, p.errOut.String())
+		}
+		if _, err := os.Stat(filepath.Join(p.dir, "args")); err == nil {
+			t.Fatal("the gateway login ran")
+		}
+	}
+	both := "AY_ANTIGRAVITY_CLIENT_ID and AY_ANTIGRAVITY_CLIENT_SECRET"
+	refused("", both, "login", "--provider", "gemini")
+	refused("", both, "login", "--provider", "antigravity")
+	refused("", both, "login", "gemini-foo")
+	refused("gemini\n", both, "login")
+	if strings.Contains(p.out.String(), "Gemini") {
+		t.Errorf("menu offers Gemini:\n%s", p.out.String())
+	}
+	p.app.env["AY_ANTIGRAVITY_CLIENT_ID"] = "fake-id"
+	refused("", "AY_ANTIGRAVITY_CLIENT_SECRET", "login", "--provider", "gemini")
+	p.googleClient()
+	want(t, p.ok(t, true, "4\nfoo\n", "login"), "  4) Gemini (Antigravity)\n", "run: ay-gemini-foo")
+
+	// a config that has such an account goes on without them
+	delete(p.app.env, "AY_ANTIGRAVITY_CLIENT_ID")
+	delete(p.app.env, "AY_ANTIGRAVITY_CLIENT_SECRET")
+	want(t, p.ok(t, false, "", "login", "gemini-foo"), "run: ay-gemini-foo")
+	want(t, p.ok(t, true, "4\n", "login"), "  4) Gemini (Antigravity)\n", "which is account gemini-foo")
 }

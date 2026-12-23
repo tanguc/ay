@@ -2,7 +2,7 @@
 
 `ay` starts Claude Code on the AI account or model you name.
 
-Use it if you have several Claude accounts, or want Claude Code to run on models from another provider. You sign in to each account once, then type `ay-work` or `ay-personal`; there is no logging in and out, and two terminals can use two accounts at the same time. It works through [ay-gateway](https://github.com/tanguc/ay-gateway), a local server that holds your accounts and passes requests to them.
+Use it if you have several Claude accounts, or want Claude Code to run on your ChatGPT or GitHub Copilot subscription. You sign in to each account once, then type `ay-claude-work` or `ay-codex-work`; there is no logging in and out, and two terminals can use two accounts at the same time. It works through [ay-gateway](https://github.com/tanguc/ay-gateway), a local server that holds your accounts and passes requests to them.
 
 ## Quick start
 
@@ -14,22 +14,23 @@ curl -fsSL https://ay.sergentanguc.com/download | bash -s -- --components gatewa
 
 This installs `ay`, the gateway it needs as a background service, and the plugin that keeps your accounts apart. It offers to install Claude Code or update it if yours is missing or too old, asks whether Claude Code may work without asking permission each time (No unless you say yes), and offers to sign you in. Leave out `-s -- --components ...` to get the menu bar app [ay-bar](https://github.com/tanguc/ay-bar) too.
 
-Sign in to each account once, under the name you want to type:
+Sign in to each account once:
 
 ```sh
-ay login work
-ay login personal
+ay login
 ```
 
-It asks which provider and opens your browser. A Claude account has its own command right after:
+It asks which provider (Claude, ChatGPT / Codex or GitHub Copilot), opens your browser, and asks what to call the account. Say you add a Claude and a ChatGPT account and call both `work`. Each has its own command right after:
 
 ```sh
-ay-work         # Claude Code on the account named work
-ay-personal -c  # anything after the name goes to claude
-ay              # your default account, the first Claude account you added
+ay-claude-work     # Claude Code on the Claude account called work
+ay-codex-work -c   # on the ChatGPT account; anything after the name goes to claude
+ay                 # your default account, the first one you added
 ```
 
-`ay work` does the same as `ay-work`. If you leave the name out, `ay login` proposes one taken from the email you signed in with.
+`ay-codex` and `ay-copilot` start your first account of that provider. `ay codex-work` does the same as `ay-codex-work`, and `ay work` is enough while only one account is called work.
+
+Gemini works too, through Google Antigravity, but only with a Google OAuth client of your own: see [docs/accounts.md](docs/accounts.md#gemini).
 
 The installer sends install statistics that are stored with your IP address; add `--no-telemetry` to turn that off. The short link also logs the IP address of each download, whatever flags you pass. To avoid it, use `https://github.com/tanguc/ay-shipyard/releases/latest/download/install.sh` instead. The [ay-shipyard README](https://github.com/tanguc/ay-shipyard#telemetry) lists every field. To install without it, see [docs/install.md](docs/install.md).
 
@@ -38,27 +39,28 @@ The installer sends install statistics that are stored with your IP address; add
 | Command | Does |
 |---|---|
 | `ay` | start Claude Code on the default profile |
-| `ay-<name> [claude args...]` | start it on another account or profile |
+| `ay-<provider>-<name> [claude args...]` | start it on that account: `ay-claude-work`, `ay-codex-work`, `ay-copilot-work` |
+| `ay-<profile> [claude args...]` | start it on a profile you wrote yourself |
 | `ay list` | show your profiles, and which one is the default |
 | `ay default <name>` | change the default |
-| `ay login [name]` | add an account under that name, or sign it in again if you already have it. Without a name it proposes one |
-| `ay logout <name>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
+| `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email |
+| `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
 | `ay doctor` | check the config, Claude Code, the gateway and every account |
-| `ay env <name>` | show what `ay-<name>` would run, without running it |
+| `ay env <name>` | show what `ay <name>` would run, without running it |
 
 [docs/commands.md](docs/commands.md) has the rest.
 
 ## Settings
 
-A **profile** is what you name after `ay`: an account, or a model. `ay login` writes one per Claude account. You add others in `~/.config/ay/config.yaml`, for example to run Claude Code on a ChatGPT model:
+A **profile** is what you name after `ay`: an account, or a model. `ay login` writes one per account, with models that account has; you can change them there. You add others in `~/.config/ay/config.yaml`, for example for a model behind an API key in the gateway:
 
 ```yaml
 profiles:
-  codex:
+  glm:
     model: <a model ID your gateway lists>
 ```
 
-Run `ay links` once, and `ay-codex` starts it. The settings people change most:
+Run `ay links` once, and `ay-glm` starts it. The settings people change most:
 
 | Setting | What it does |
 |---|---|
@@ -73,7 +75,7 @@ The full example and every other key are in [docs/configuration.md](docs/configu
 
 ## How accounts stay apart
 
-For each Claude account, `ay login` creates a separate client key on the gateway, and [ay-bulkhead](https://github.com/tanguc/ay-bulkhead) lets that key reach only that account. If the account hits its limit, `ay-work` stops there; it does not carry on with another account. Codex, Copilot and Gemini accounts get no key of their own. [docs/accounts.md](docs/accounts.md) describes every step.
+For each account, `ay login` creates a separate client key on the gateway, and [ay-bulkhead](https://github.com/tanguc/ay-bulkhead) lets that key reach only that account. If the account hits its limit, its command stops there; it does not carry on with another account. [docs/accounts.md](docs/accounts.md) describes every step.
 
 ## Update
 
@@ -99,13 +101,13 @@ Run `ay doctor` first.
 | `Claude Code ... is too old` | run `claude update`, or `brew upgrade claude-code` if it came from Homebrew. `ay` needs 2.1.354 or later |
 | `claude not found on PATH` | run the command it prints, then open a new terminal |
 | `FAIL gateway main ... connection refused` | the gateway is not running: `launchctl kickstart -k gui/$(id -u)/com.tanguc.ay-gateway` |
-| `ay-bulkhead ... is not installed on this gateway` | a second Claude account needs the plugin. Run the install command above again |
+| `ay-bulkhead ... is not installed on this gateway` | a second account of the same provider needs the plugin. Run the install command above again |
 
 More messages are in [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## What it touches
 
-`ay` works as your own user, without `sudo` or background jobs. It writes its config, a small version cache, the `ay-<name>` links, and the keys and account settings it adds to the gateway. It never edits your shell files, and stores only the hash of a client key. It sends no telemetry; its network calls go to your gateway. [docs/install.md](docs/install.md#files) lists each file.
+`ay` works as your own user, without `sudo` or background jobs. It writes its config, a small version cache, the `ay-*` links, and the keys and account settings it adds to the gateway. It never edits your shell files, and stores only the hash of a client key. It sends no telemetry; its network calls go to your gateway. [docs/install.md](docs/install.md#files) lists each file.
 
 ## AyStack
 
@@ -122,7 +124,7 @@ ay-gateway and the tools around it, each in its own repository:
 
 - [docs/configuration.md](docs/configuration.md): every setting, with a full example
 - [docs/accounts.md](docs/accounts.md): what login and logout change, pins, extra credentials
-- [docs/commands.md](docs/commands.md): all commands, `ay-<name>` links, shell functions
+- [docs/commands.md](docs/commands.md): all commands, `ay-*` links, shell functions
 - [docs/troubleshooting.md](docs/troubleshooting.md): error messages and fixes
 - [docs/install.md](docs/install.md): install by hand, build, files, removal
 - [DESIGN.md](DESIGN.md): how `ay` builds the environment, for contributors

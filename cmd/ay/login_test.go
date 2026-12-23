@@ -82,7 +82,7 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 	}
 	out := p.out.String()
 	for _, want := range []string{
-		"Which provider?\n  1) Claude\n  2) ChatGPT / Codex\n  3) GitHub Copilot\n  4) Gemini (Antigravity)\nProvider [1]: ",
+		"Which provider?\n  1) Claude\n  2) ChatGPT / Codex\n  3) GitHub Copilot\nProvider [1]: ",
 		"Signed in as jane@acme.example. Account name [acme]: ",
 		"acme: account written to",
 		"acme: pin acme set on gateway main",
@@ -185,7 +185,7 @@ func TestLoginWithoutTerminalNeedsProvider(t *testing.T) {
 	if code := p.run(t, false, "1\n", "login"); code != 2 {
 		t.Fatalf("exit %d", code)
 	}
-	if !strings.Contains(p.errOut.String(), "pass --provider claude|codex|copilot|gemini") {
+	if !strings.Contains(p.errOut.String(), "pass --provider claude|codex|copilot") {
 		t.Errorf("stderr %q", p.errOut.String())
 	}
 	if _, err := os.Stat(filepath.Join(p.dir, "args")); err == nil {

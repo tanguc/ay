@@ -2,7 +2,7 @@
 
 The config is `~/.config/ay/config.yaml`, or the file `$AY_CONFIG` names. The one-command installer writes a starter one; `ay` never creates it. Unknown keys are rejected. If neither exists, `ay` still reads `~/.config/tosun/config.yaml` (or `$TOSUN_CONFIG`), its path before the project was renamed; move that file to the new path, the fallback goes away.
 
-Accounts and their `claude-<account>` profiles need no hand editing: `ay login` adds them and `ay logout` removes the profile.
+Accounts and their `<provider>-<name>` profiles need no hand editing: `ay login` adds them and `ay logout` removes the profile.
 
 - [Example](#example)
 - [Permission prompts](#permission-prompts)
@@ -18,7 +18,7 @@ Accounts and their `claude-<account>` profiles need no hand editing: `ay login` 
 ```yaml
 version: 1
 shell_prefix: cc-       # only for ay shell-init
-# links_dir: ~/bin      # where ay links puts the ay-<name> commands; default: next to the ay binary
+# links_dir: ~/bin      # where ay links puts the ay-* commands; default: next to the ay binary
 # min_claude_version: 2.1.354   # oldest Claude Code ay starts; this is the default
 default: claude-work    # what plain ay runs; ay login sets it for the first Claude account
 
@@ -38,6 +38,10 @@ gateways:
 accounts:            # ay login writes these
   work:
     provider: claude
+    gateway: main
+    email: me@example.com
+  codex-work:
+    provider: codex
     gateway: main
     email: me@example.com
 
@@ -87,7 +91,7 @@ env:                     # set for claude; a profile's env wins per variable
 pre:                     # run in order before claude starts, top level first
   - ~/bin/mark-terminal.sh               # a string runs with /bin/sh -c
   - [~/bin/ensure-model-server, --wait]  # a list runs as is
-arg_macros:              # ay-work --no-mem
+arg_macros:              # ay-claude-work --no-mem
   --no-mem: [--settings, '{"enabledPlugins":{"mem@example":false}}']
 
 profiles:
@@ -128,4 +132,4 @@ The command may ask questions or probe something, ay does not care how it decide
 
 ## Picker names
 
-A profile with an `account` gets `/model` picker names built from each model id and the profile's `label` (else the account name): `Opus 5.6 (Acme)` for `claude-opus-5-6` with `label: Acme`. `names.<tier>` replaces one of them.
+A profile with an `account` gets `/model` picker names built from each model id and the profile's `label` (else the account name): `Opus 5.6 (Acme)` for `claude-opus-5-6` with `label: Acme`, `GPT-6 Luna (work)` for an account called work. `names.<tier>` replaces one of them.
