@@ -73,7 +73,7 @@ func TestNoArgsAmbiguous(t *testing.T) {
 	if strings.Contains(h.out.String(), "(default)") || strings.Contains(h.out.String(), "cc-") {
 		t.Errorf("list:\n%s", h.out.String())
 	}
-	if got := h.errOut.String(); got != "ay: no default profile; run ay <profile>, or choose one with ay default <profile>\n" {
+	if got := h.errOut.String(); got != "ay: no default profile; run one of the commands above, or choose one with ay default <name>\n" {
 		t.Errorf("stderr %q", got)
 	}
 }

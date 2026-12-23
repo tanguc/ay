@@ -3,13 +3,13 @@
 | Command | Does |
 |---|---|
 | `ay` | start Claude Code on the default profile (see below) |
-| `ay <name> [claude args...]` | start Claude Code with the profile `<name>`, else `claude-<name>`: `ay acme`, `ay acme -c`, `ay acme --model x` |
+| `ay-<name> [claude args...]` | start Claude Code with the profile `<name>`, else `claude-<name>`: `ay-work`, `ay-work -c`, `ay-work --model x`. `ay <name>` does the same |
 | `ay run <profile> [claude args...]` | the same with the exact profile name; build the environment, then exec `claude` |
 | `ay default [name]` | show the default profile, or set it (a profile or an account name) |
 | `ay list` | profiles with label, main model, window, gateway, account; the default is marked |
 | `ay links [--dry-run] [--remove] [--strict]` | create, update or remove the `ay-<name>` commands, one per profile (see [Profile commands](#profile-commands)) |
 | `ay shell-init [zsh\|bash]` | optional: one shell function per profile, for `eval "$(ay shell-init zsh)"` |
-| `ay env <name> [claude args...]` | the environment and argv `ay <name>` would use (the profile `<name>`, else `claude-<name>`), secrets redacted |
+| `ay env <name> [claude args...]` | the environment and argv `ay-<name>` would use (the profile `<name>`, else `claude-<name>`), secrets redacted |
 | `ay login [account] [--provider p] [--name n] [--gateway g] [--yes] [--no-browser]` | sign in, name the account from its email and write it to the config, then aliases, and for Claude a pin key and a `claude-<account>` profile |
 | `ay logout <account>` | remove the account's pin key, pin, profile and aliases (the credential stays) |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
@@ -29,14 +29,14 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 ## Profile commands
 
-Every profile can also be a command of its own: `ay links` puts one symlink per profile next to the `ay` binary (or in `links_dir`), all pointing at `ay`. Started under the name `ay-<name>`, `ay` behaves as `ay <name>`, so the commands work in any shell, script or terminal profile without rc edits.
+Every profile can also be a command of its own: `ay links` puts one symlink per profile next to the `ay` binary (or in `links_dir`), all pointing at `ay`. Started under the name `ay-<name>`, `ay` runs that profile, so the commands work in any shell, script or terminal profile without rc edits.
 
-| Profile | Command | Same as |
-|---|---|---|
-| `claude-gmail` (an account profile) | `ay-gmail` | `ay gmail` |
-| `claude-acme-fable` (an account profile) | `ay-acme-fable` | `ay acme-fable` |
-| `codex` | `ay-codex` | `ay codex` |
-| `claude` (no account) | `ay-claude` | `ay claude` |
+| Profile | Command |
+|---|---|
+| `claude-gmail` (an account profile) | `ay-gmail` |
+| `claude-acme-fable` (an account profile) | `ay-acme-fable` |
+| `codex` | `ay-codex` |
+| `claude` (no account) | `ay-claude` |
 
 A `claude-<x>` profile with an `account` gets `ay-<x>`, any other profile `ay-<profile>`. When two profiles would get the same command, the one whose name is not shortened wins and the other keeps its full name (`ay-claude-gmail`); `ay links` says so. A profile named like an ay command (`list`, `login` and the rest) gets no command.
 
@@ -50,7 +50,7 @@ ay links --remove    # remove every ay-* link it made
 
 ## Shell functions
 
-You do not need these: `ay`, `ay <name>` and the `ay-<name>` commands start Claude Code on their own. If you like one command per profile, `ay shell-init` prints one function per profile, named `<shell_prefix><profile>`, so `cc-glm` runs `ay run glm`. For zsh, add to `~/.zshrc` after the `PATH` line (the ay-shipyard installer does it with `--shell-functions`):
+You do not need these: `ay` and the `ay-<name>` commands start Claude Code on their own. If you like one command per profile, `ay shell-init` prints one function per profile, named `<shell_prefix><profile>`, so `cc-glm` runs `ay run glm`. For zsh, add to `~/.zshrc` after the `PATH` line (the ay-shipyard installer does it with `--shell-functions`):
 
 ```sh
 command -v ay >/dev/null && eval "$(ay shell-init zsh)"

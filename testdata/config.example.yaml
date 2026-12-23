@@ -16,7 +16,7 @@ env:                       # every profile; a profile's env wins, null unsets
   NODE_OPTIONS: null
 pre:                       # run before claude, top level first; a failure stops the launch
   - ~/bin/mark-terminal.sh
-arg_macros:                # ay work --no-mem
+arg_macros:                # ay-work --no-mem
   --no-mem: [--settings, '{"enabledPlugins":{"mem@example":false}}']
 
 gateways:

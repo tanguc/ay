@@ -272,3 +272,37 @@ func TestDoctorNotesLinks(t *testing.T) {
 		t.Errorf("after ay links:\n%s", h.out.String())
 	}
 }
+
+// the real binary in a home laid out like an install: ay login work leaves a
+// working ay-work, with no ay links in between
+func TestLoginCommandWorksRightAway(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	p := newPinHarness(t, starterCfg)
+	p.claudeGateway(t, "jane@acme.example")
+	bin := filepath.Join(p.dir, ".local", "bin")
+	os.MkdirAll(bin, 0o755)
+	build := exec.Command("go", "build", "-o", filepath.Join(bin, "ay"), ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && echo 2.1.354 && exit\necho \"profile=$AY_PROFILE args=$*\"\n"), 0o755)
+	sh := func(line string) string {
+		cmd := exec.Command("/bin/sh", "-c", line)
+		cmd.Dir = p.dir
+		cmd.Env = []string{"HOME=" + p.dir, "AY_CONFIG=" + filepath.Join(p.dir, "config.yaml"), "PATH=" + bin + ":/usr/bin:/bin"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", line, err, out)
+		}
+		p.syncGateway(t)
+		return string(out)
+	}
+	if out := sh("ay login work --provider claude"); !strings.HasSuffix(out, "\nrun: ay-work, or ay (the default)\n") {
+		t.Errorf("login:\n%s", out)
+	}
+	if out := sh("ay-work -p hi"); !strings.Contains(out, "profile=claude-work args=") || !strings.Contains(out, "-p hi") {
+		t.Errorf("ay-work ran:\n%s", out)
+	}
+}

@@ -87,7 +87,7 @@ env:                     # set for claude; a profile's env wins per variable
 pre:                     # run in order before claude starts, top level first
   - ~/bin/mark-terminal.sh               # a string runs with /bin/sh -c
   - [~/bin/ensure-model-server, --wait]  # a list runs as is
-arg_macros:              # ay work --no-mem
+arg_macros:              # ay-work --no-mem
   --no-mem: [--settings, '{"enabledPlugins":{"mem@example":false}}']
 
 profiles:
@@ -107,7 +107,7 @@ A macro name must start with `-`. An argument that is exactly a macro name is re
 
 ## Picking a profile at launch
 
-A profile with `pick` is a chooser. `ay local` runs the command first, with the terminal on stdin and stderr and stdout captured. What it prints, trimmed, must be the name of another profile, and ay runs that profile as if you had typed its name: its own env, `pre` and models, and your claude arguments.
+A profile with `pick` is a chooser. `ay-local` runs the command first, with the terminal on stdin and stderr and stdout captured. What it prints, trimmed, must be the name of another profile, and ay runs that profile as if you had typed its name: its own env, `pre` and models, and your claude arguments.
 
 ```yaml
 profiles:

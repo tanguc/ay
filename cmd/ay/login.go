@@ -383,13 +383,12 @@ func (a *app) loginSummary(c *config.Config, name, ident string) {
 		if c.Profiles[pname] != nil {
 			cmd = a.linkProfile(c, name, pname)
 		}
-		switch d, _ := c.DefaultProfile(); {
-		case d == pname:
-			run = "ay"
-		case cmd != "":
-			run = cmd
-		default:
+		run = cmd
+		if run == "" {
 			run = "ay " + name
+		}
+		if d, _ := c.DefaultProfile(); d == pname {
+			run += ", or ay (the default)"
 		}
 	}
 	fmt.Fprintf(w, "\nDone.\n  account    %s (%s, gateway %s)\n", name, acct.Provider, acct.Gateway)

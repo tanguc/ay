@@ -89,7 +89,7 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 		"profile claude-acme written",
 		"  account    acme (claude, gateway main)\n  signed in  jane@acme.example\n",
 		"acme: default profile set to claude-acme",
-		"\nrun: ay\n",
+		"\nrun: ay-acme, or ay (the default)\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -153,7 +153,7 @@ func TestLoginTypedNameAndClash(t *testing.T) {
 		"Account name [acme-2]: ",
 		`account name "Bad Name": use lower-case letters, digits and dashes`,
 		"account acme already exists",
-		"\nrun: ay\n",
+		"\nrun: ay-team, or ay (the default)\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -203,7 +203,7 @@ func TestLoginNonInteractiveFlags(t *testing.T) {
 	if strings.Contains(p.out.String(), "Account name") || strings.Contains(p.out.String(), "Which provider") {
 		t.Errorf("asked:\n%s", p.out.String())
 	}
-	if !strings.Contains(p.out.String(), "\nrun: ay\n") {
+	if !strings.Contains(p.out.String(), "\nrun: ay-ci, or ay (the default)\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 	args, _ := os.ReadFile(filepath.Join(p.dir, "args"))
@@ -221,7 +221,7 @@ func TestLoginUndeclaredNameAsksProvider(t *testing.T) {
 	if code := p.run(t, true, "1\n", "login", "lab"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if strings.Contains(p.out.String(), "Account name") || !strings.Contains(p.out.String(), "\nrun: ay\n") {
+	if strings.Contains(p.out.String(), "Account name") || !strings.Contains(p.out.String(), "\nrun: ay-lab, or ay (the default)\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 	if a := p.config(t).Accounts["lab"]; a == nil || a.Email != "jane@acme.example" {
@@ -298,7 +298,7 @@ func TestLoginNewOnlyAccountWithoutManagementKey(t *testing.T) {
 	if code := p.run(t, false, "", "login", "--provider", "claude"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if !strings.Contains(p.out.String(), "acme: no pin (gateway main has no management key)") || !strings.Contains(p.out.String(), "\nrun: ay\n") {
+	if !strings.Contains(p.out.String(), "acme: no pin (gateway main has no management key)") || !strings.Contains(p.out.String(), "\nrun: ay-acme, or ay (the default)\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 	if prof := p.config(t).Profiles["claude-acme"]; prof == nil || prof.KeySHA256 != "" {
@@ -315,7 +315,7 @@ func TestLoginDeclaredAccountChecksProvider(t *testing.T) {
 	if code := p.run(t, false, "", "login", "work"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if !strings.Contains(p.out.String(), "work: logged in") || !strings.Contains(p.out.String(), "\nrun: ay\n") {
+	if !strings.Contains(p.out.String(), "work: logged in") || !strings.Contains(p.out.String(), "\nrun: ay-work, or ay (the default)\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 }
@@ -340,7 +340,7 @@ func TestLoginSetsDefaultOnlyWhenUnset(t *testing.T) {
 	if d := p.config(t).Default; d != "claude-work" {
 		t.Fatalf("default %q", d)
 	}
-	if !strings.Contains(p.out.String(), "\nrun: ay\n") {
+	if !strings.Contains(p.out.String(), "\nrun: ay-work, or ay (the default)\n") {
 		t.Errorf("first account:\n%s", p.out.String())
 	}
 
@@ -355,8 +355,8 @@ func TestLoginSetsDefaultOnlyWhenUnset(t *testing.T) {
 		t.Errorf("second account:\n%s", p.out.String())
 	}
 
-	// logging in again to the default account still says run: ay
-	if code := p.login(t, "work", "me@example.com"); code != 0 || !strings.Contains(p.out.String(), "\nrun: ay\n") {
+	// logging in again to the default account still says ay runs it
+	if code := p.login(t, "work", "me@example.com"); code != 0 || !strings.Contains(p.out.String(), "\nrun: ay-work, or ay (the default)\n") {
 		t.Errorf("relogin exit %d:\n%s", code, p.out.String())
 	}
 
@@ -388,7 +388,7 @@ func TestLoginNewAccountWithoutPinSetsDefault(t *testing.T) {
 	if code := p.run(t, false, "", "login", "--provider", "claude"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if d := p.config(t).Default; d != "claude-acme" || !strings.Contains(p.out.String(), "\nrun: ay\n") {
+	if d := p.config(t).Default; d != "claude-acme" || !strings.Contains(p.out.String(), "\nrun: ay-acme, or ay (the default)\n") {
 		t.Errorf("default %q:\n%s", d, p.out.String())
 	}
 }

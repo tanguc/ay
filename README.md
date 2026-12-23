@@ -2,7 +2,7 @@
 
 `ay` starts Claude Code on the AI account or model you name.
 
-Use it if you have several Claude accounts, or want Claude Code to run on models from another provider. You sign in to each account once, then type `ay work` or `ay personal`; there is no logging in and out, and two terminals can use two accounts at the same time. It works through [ay-gateway](https://github.com/tanguc/ay-gateway), a local server that holds your accounts and passes requests to them.
+Use it if you have several Claude accounts, or want Claude Code to run on models from another provider. You sign in to each account once, then type `ay-work` or `ay-personal`; there is no logging in and out, and two terminals can use two accounts at the same time. It works through [ay-gateway](https://github.com/tanguc/ay-gateway), a local server that holds your accounts and passes requests to them.
 
 ## Quick start
 
@@ -14,31 +14,22 @@ curl -fsSL https://ay.sergentanguc.com/download | bash -s -- --components gatewa
 
 This installs `ay`, the gateway it needs as a background service, and the plugin that keeps your accounts apart. It offers to install Claude Code or update it if yours is missing or too old, asks whether Claude Code may work without asking permission each time (No unless you say yes), and offers to sign you in. Leave out `-s -- --components ...` to get the menu bar app [ay-bar](https://github.com/tanguc/ay-bar) too.
 
-Add an account whenever you like:
+Sign in to each account once, under the name you want to type:
 
 ```sh
-ay login
+ay login work
+ay login personal
 ```
 
-It asks which provider, opens your browser, and proposes a name taken from the email you signed in with:
-
-```text
-Which provider?
-  1) Claude
-  2) ChatGPT / Codex
-  3) GitHub Copilot
-  4) Gemini (Antigravity)
-Provider [1]:
-Signed in as jane@acme.example. Account name [acme]:
-```
-
-Then start Claude Code:
+It asks which provider and opens your browser. A Claude account has its own command right after:
 
 ```sh
-ay              # on your default account, the first Claude account you added
-ay acme         # on the account named acme
-ay acme -c      # anything after the name goes to claude
+ay-work         # Claude Code on the account named work
+ay-personal -c  # anything after the name goes to claude
+ay              # your default account, the first Claude account you added
 ```
+
+`ay work` does the same as `ay-work`. If you leave the name out, `ay login` proposes one taken from the email you signed in with.
 
 The installer sends install statistics that are stored with your IP address; add `--no-telemetry` to turn that off. The short link also logs the IP address of each download, whatever flags you pass. To avoid it, use `https://github.com/tanguc/ay-shipyard/releases/latest/download/install.sh` instead. The [ay-shipyard README](https://github.com/tanguc/ay-shipyard#telemetry) lists every field. To install without it, see [docs/install.md](docs/install.md).
 
@@ -47,13 +38,13 @@ The installer sends install statistics that are stored with your IP address; add
 | Command | Does |
 |---|---|
 | `ay` | start Claude Code on the default profile |
-| `ay <name> [claude args...]` | start it on another account or profile. `ay-<name>` does the same |
+| `ay-<name> [claude args...]` | start it on another account or profile |
 | `ay list` | show your profiles, and which one is the default |
 | `ay default <name>` | change the default |
-| `ay login` | add an account. `ay login <name>` signs an existing one in again |
+| `ay login [name]` | add an account under that name, or sign it in again if you already have it. Without a name it proposes one |
 | `ay logout <name>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
 | `ay doctor` | check the config, Claude Code, the gateway and every account |
-| `ay env <name>` | show what `ay <name>` would run, without running it |
+| `ay env <name>` | show what `ay-<name>` would run, without running it |
 
 [docs/commands.md](docs/commands.md) has the rest.
 
@@ -67,7 +58,7 @@ profiles:
     model: <a model ID your gateway lists>
 ```
 
-Now `ay codex` works; run `ay links` once if you also want the `ay-codex` command. The settings people change most:
+Run `ay links` once, and `ay-codex` starts it. The settings people change most:
 
 | Setting | What it does |
 |---|---|
@@ -82,7 +73,7 @@ The full example and every other key are in [docs/configuration.md](docs/configu
 
 ## How accounts stay apart
 
-For each Claude account, `ay login` creates a separate client key on the gateway, and [ay-bulkhead](https://github.com/tanguc/ay-bulkhead) lets that key reach only that account. If the account hits its limit, `ay acme` stops there; it does not carry on with another account. Codex, Copilot and Gemini accounts get no key of their own. [docs/accounts.md](docs/accounts.md) describes every step.
+For each Claude account, `ay login` creates a separate client key on the gateway, and [ay-bulkhead](https://github.com/tanguc/ay-bulkhead) lets that key reach only that account. If the account hits its limit, `ay-work` stops there; it does not carry on with another account. Codex, Copilot and Gemini accounts get no key of their own. [docs/accounts.md](docs/accounts.md) describes every step.
 
 ## Update
 

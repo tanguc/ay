@@ -30,12 +30,15 @@ var (
 	commit  = ""
 )
 
-const usage = `usage: ay [profile [claude args...]]
+const usage = `usage: ay
+       ay-<name> [claude args...]
        ay <command> [args]
 
-  (no arguments)                  start claude code on the default profile
-  <profile> [claude args...]      start claude code with a profile; acme also finds claude-acme
-  run <profile> [claude args...]  same, the profile name must be exact
+ay starts claude code on the default profile, ay-<name> on the account or
+profile called <name>: ay-work, ay-codex. ay <name> does the same.
+
+commands:
+  run <profile> [claude args...]  start a profile by its exact name
   default [profile]               show the default profile, or set it
   list                            list profiles
   links [--dry-run] [--remove]    make an ay-<name> command per profile next to ay
@@ -334,9 +337,9 @@ func (a *app) runDefault() error {
 			return err
 		}
 		if out && len(c.Accounts) == 0 {
-			return config.Usagef("no default profile; sign in with ay login, or run ay <profile>")
+			return config.Usagef("no default profile; sign in with ay login, or run one of the commands above")
 		}
-		return config.Usagef("no default profile; run ay <profile>, or choose one with ay default <profile>")
+		return config.Usagef("no default profile; run one of the commands above, or choose one with ay default <name>")
 	}
 	plan, err := a.build(c, profile, nil)
 	if err != nil {
@@ -355,7 +358,7 @@ func (a *app) defaultCmd(args []string) error {
 	}
 	if len(args) == 0 {
 		if c.Default == "" {
-			return errors.New("no default profile set; ay default <profile> sets one")
+			return errors.New("no default profile set; ay default <name> sets one")
 		}
 		fmt.Fprintln(a.stdout, c.Default)
 		return nil
