@@ -96,6 +96,9 @@ func (a *app) reportText(all bool) string {
 	for _, p := range problems {
 		fmt.Fprintf(&b, "  FAIL %s\n", clean.Text(p))
 	}
+	if n := a.news(); n != "" {
+		fmt.Fprintf(&b, "  note %s\n", n)
+	}
 
 	since, title, limit := now.Add(-24*time.Hour), "errors in the last 24 hours", logsRecent
 	if all {
@@ -125,7 +128,7 @@ func (a *app) reportText(all bool) string {
 func (a *app) check() (int, []string) {
 	var out strings.Builder
 	d := *a
-	d.stdout, d.stderr, d.problems = &out, io.Discard, nil
+	d.stdout, d.stderr, d.problems, d.quiet = &out, io.Discard, nil, true
 	if err := d.doctor(nil); err != nil && len(d.problems) == 0 {
 		d.problems = []string{err.Error()}
 	}
@@ -215,6 +218,8 @@ func (a *app) noteFailure(err error) {
 		switch {
 		case a.cmd == "login" || a.cmd == "setup":
 			code = "login_failed"
+		case a.cmd == "upgrade" || a.cmd == "update":
+			code = "upgrade_failed"
 		case config.IsUsage(err):
 			code = "usage_error"
 		}

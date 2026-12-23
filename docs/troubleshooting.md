@@ -5,6 +5,13 @@
 | You see | Cause and fix |
 |---|---|
 | `API Error: 400 unknown provider for model ...` in Claude Code | The gateway does not offer that model for the account. Run `ay doctor`; for a Claude account, `ay fix-aliases` repairs it. |
+| `ay version` still shows the old version after an upgrade | A second `ay` comes first on `PATH`. `ay doctor` names both files (`FAIL two ay on this Mac`); an old `ay` cannot, so run `which -a ay`. Remove the one that is not in `~/.local/bin`, then open a new terminal. |
+| `this ay was built from a checkout, so ay upgrade leaves it alone` | Update the checkout and build it again. |
+| `the AyStack installer did not install this ay` | You put this file there by hand. Remove it, then run the install command the message shows. |
+| `this is ..., but the ay the installer keeps up to date is ...` | You have two. Remove the first one, or run the upgrade with the full path the message shows. |
+| `ay upgrade: cannot reach ...` | No internet connection, or a company proxy. Set `HTTPS_PROXY` to the address of the proxy; it has to let `github.com` and `release-assets.githubusercontent.com` through. |
+| `... answered with a web page instead of the installer` | A company proxy wants you to sign in. Open any page in your browser, sign in there, and run `ay upgrade` again. |
+| `the installer does not match the checksum of its release` | The file was changed or damaged on the way. Nothing was run. Try again, on another network if it stays. |
 | `ay: command not found` | `~/.local/bin` is not on `PATH`. Add the `PATH` line from [docs/install.md](install.md#install-by-hand) and open a new terminal. |
 | `ay: read config: open .../config.yaml: no such file or directory` (exit 2) | No config yet. Write `~/.config/ay/config.yaml`, or set `AY_CONFIG`. `ay` never creates one. |
 | `ay: config: yaml: unmarshal errors: ... field X not found` (exit 2) | Unknown or misspelled key. Unknown keys are rejected. |

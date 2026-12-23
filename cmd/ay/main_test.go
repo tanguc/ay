@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tanguc/ay/internal/launch"
+	"github.com/tanguc/ay/internal/upgrade"
 )
 
 const cfg = `
@@ -50,6 +51,7 @@ func newHarness(t *testing.T, src string) *harness {
 		stdout: &h.out,
 		stderr: &h.errOut,
 		now:    time.Now,
+		source: &upgrade.Source{Download: "https://127.0.0.1:1", Releases: "https://127.0.0.1:1"}, // never the real one
 		exe:    filepath.Join(dir, "bin", "ay"),
 		exec: func(p *launch.Plan) error {
 			h.plan = p

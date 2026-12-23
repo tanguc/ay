@@ -51,6 +51,7 @@ The installer sends install statistics that are stored with your IP address; add
 | `ay default <name>` | change the default |
 | `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email. Signing in again with the same account renews it and keeps your settings |
 | `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
+| `ay upgrade` | update `ay`, the gateway and the other parts you have |
 | `ay doctor` | check the config, Claude Code, the gateway and every account |
 | `ay logs` | print versions, checks and recent errors, cleaned of private data, to paste when you ask for help |
 | `ay env <name>` | show what `ay <name>` would run, without running it |
@@ -87,7 +88,11 @@ For each account, `ay login` creates a separate client key on the gateway, and [
 
 ## Update
 
-Run the install command again. Your config and accounts stay.
+```sh
+ay upgrade
+```
+
+It updates `ay`, the gateway and the other parts you have, and keeps your config and accounts. `ay upgrade --check` only shows what is new. An `ay` before 0.13 doesn't have this command: run the install command again instead. Claude Code windows that are open keep the old version until you start them again.
 
 ## Uninstall
 
@@ -115,7 +120,7 @@ More messages are in [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## What it touches
 
-`ay` works as your own user, without `sudo` or background jobs. It writes its config, a small version cache, a list of its own recent errors, the `ay-*` links, and the keys and account settings it adds to the gateway. It never edits your shell files, and stores only the hash of a client key. Released versions send error reports to `ay-telemetry.driftops.cloud`: the install ID the installer made, versions, macOS version, processor type, and recent error messages with prompts, keys, emails and names taken out. They are stored with your IP address; `AY_TELEMETRY=0`, `DO_NOT_TRACK=1` or an empty file `~/.config/ay/no-telemetry` turns them off, and `ay logs --sent-preview` shows the next one. Its other network calls go to your gateway. [docs/install.md](docs/install.md#files) lists each file.
+`ay` works as your own user, without `sudo` or background jobs. It writes its config, a small version cache, a list of its own recent errors, the `ay-*` links, and the keys and account settings it adds to the gateway. It never edits your shell files, and stores only the hash of a client key. Released versions send error reports to `ay-telemetry.driftops.cloud`: the install ID the installer made, versions, macOS version, processor type, and recent error messages with prompts, keys, emails and names taken out. They are stored with your IP address; `AY_TELEMETRY=0`, `DO_NOT_TRACK=1` or an empty file `~/.config/ay/no-telemetry` turns them off, and `ay logs --sent-preview` shows the next one. `ay doctor` and `ay logs` look for a new version on GitHub, once a day at most. Its other network calls go to your gateway, but for `ay upgrade`. [docs/install.md](docs/install.md#files) lists each file.
 
 ## AyStack
 

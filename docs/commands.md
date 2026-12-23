@@ -20,6 +20,7 @@
 | `ay mcp` | the MCP server agents use to change the status line, on stdin and stdout |
 | `ay doctor` | check config, `claude`, gateways, credentials and pins |
 | `ay logs [--copy] [--all] [--sent-preview]` | print versions, checks and recent errors as text to copy and paste when you ask for help (see [Asking for help](#asking-for-help)) |
+| `ay upgrade [--check \| --dry-run]` | update `ay` and the other parts of AyStack you have; `ay update` is the same (see [Updating](#updating)) |
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
 
@@ -46,6 +47,27 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 `AY_ACCOUNT_LOGIN=0` turns off the account login token for one run.
 
 `ay doctor` prints one `ok` or `FAIL` line each for the config, `claude`, every gateway, every account credential and every pinned profile (its key is in the gateway, a pin lists it, the pin matches the account's credential, no pin is left without a profile), and exits 1 if any failed.
+
+## Updating
+
+`ay upgrade` downloads the newest [AyStack installer](https://github.com/tanguc/ay-shipyard) and runs it. It checks first that the file is complete and matches the checksum of its release. The installer then takes the place of `ay` in your terminal. It updates the parts you have, repairs older sign-ins, keeps your config and accounts, and puts the previous gateway back when the new one does not start.
+
+`ay` passes on the choices the installer would not make by itself: another `--prefix`, the parts you left out, no background service, no `PATH` line in your startup files, no telemetry. What you built from a checkout stays as it is.
+
+| Flag | Does |
+|---|---|
+| `--check` | show the installed and the newest version of every part, change nothing. Exit code 0: nothing new, 10: there is a newer version, 1: the check failed |
+| `--dry-run` | run the installer with `--dry-run`: it prints what it would do and changes nothing |
+
+Claude Code windows that are open during an upgrade keep the old version until you close them and start `ay` again.
+
+`ay upgrade` refuses to run when the installer did not install this `ay`, and when you built it from a checkout.
+
+`ay doctor` and `ay logs` tell you when there is a new version. They look at GitHub once a day at most, and not at all when [error reports](#error-reports) are off. Nothing else looks for new versions by itself.
+
+`ay doctor` also fails when your terminal starts another `ay` than the one that gets the updates, and names both files.
+
+The installer comes from `ay.sergentanguc.com/download`, which counts downloads with their IP address, or from GitHub when that does not answer. With error reports turned off, `ay` goes to GitHub right away.
 
 ## Asking for help
 

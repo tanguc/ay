@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/tanguc/ay/internal/statusline"
 	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/ui"
+	"github.com/tanguc/ay/internal/upgrade"
 )
 
 // set with -ldflags "-X main.version=... -X main.commit=..."
@@ -61,6 +63,7 @@ commands:
   doctor                          check config, claude, gateways and credentials
   logs [--copy] [--all]           print versions, checks and recent errors, to copy and paste
                                   when you ask for help; --sent-preview shows the next error report
+  upgrade [--check] [--dry-run]   update ay and the rest of AyStack; --check only says what is new
   version                         print version and commit
 `
 
@@ -93,6 +96,11 @@ type app struct {
 	cmd      string   // the command that runs, for error reports
 	problems []string // what doctor found
 
+	source  *upgrade.Source                             // where new versions come from, nil = the public one
+	replace func(path string, argv, env []string) error // exec
+
+	quiet bool // doctor runs for a report, without the notice
+
 	background func() // starts the process that sends error reports, nil = none
 }
 
@@ -118,6 +126,7 @@ func main() {
 		ask:     askTerminal,
 		openURL: openBrowser,
 		managed: statusline.ManagedDirs,
+		replace: syscall.Exec,
 	}
 	if len(os.Args) == 2 && os.Args[1] == reportCmd {
 		time.AfterFunc(reportLimit, func() { os.Exit(0) })
@@ -145,7 +154,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -185,6 +194,8 @@ func (a *app) main(args []string) int {
 		err = a.statuslineCmd(rest)
 	case "mcp":
 		err = a.mcp(rest)
+	case "upgrade", "update":
+		err = a.upgradeCmd(rest)
 	case "logs":
 		err = a.logs(rest)
 	case "version":
@@ -209,6 +220,8 @@ func (a *app) finish(err error) int {
 		return exitLeft
 	case errors.Is(err, ui.ErrTerminated):
 		return exitTerminated
+	case errors.Is(err, errNewer): // printed already
+		return exitNewer
 	}
 	var no *ui.Unusable
 	if errors.As(err, &no) {
@@ -612,10 +625,6 @@ func (a *app) doctor(args []string) error {
 	if len(args) > 0 {
 		return config.Usagef("usage: ay doctor")
 	}
-	c, err := a.load()
-	if err != nil {
-		return err
-	}
 	bad := 0
 	report := func(ok bool, format string, v ...any) {
 		state := "ok  "
@@ -625,6 +634,16 @@ func (a *app) doctor(args []string) error {
 			a.problems = append(a.problems, fmt.Sprintf(format, v...))
 		}
 		fmt.Fprintf(a.stdout, "%s %s\n", state, fmt.Sprintf(format, v...))
+	}
+	if two := a.secondAy(); two != "" {
+		report(false, "%s", two)
+	}
+	c, err := a.load()
+	if err != nil {
+		if bad > 0 {
+			a.problems = append(a.problems, err.Error())
+		}
+		return err
 	}
 	report(true, "config %s", c.Path)
 	// no cache here: doctor reports what claude says now
@@ -669,6 +688,11 @@ func (a *app) doctor(args []string) error {
 	}
 	a.doctorPins(c, report)
 	a.doctorLinks(c)
+	if !a.quiet {
+		if n := a.news(); n != "" {
+			fmt.Fprintf(a.stdout, "note %s\n", n)
+		}
+	}
 	if bad > 0 {
 		fmt.Fprintln(a.stdout, "note ay logs prints a report you can copy and paste when you ask for help")
 		return fmt.Errorf("doctor found %d problem(s)", bad)
