@@ -171,7 +171,15 @@ func (s *session) end(code int) string {
 	if got := s.cmd.ProcessState.ExitCode(); got != code {
 		s.t.Errorf("exit %d, want %d:\n%s", got, code, s.screen())
 	}
-	time.Sleep(50 * time.Millisecond) // the last output
+	// the last output, which a busy machine reads late: until nothing came for a while
+	for last, still := s.screen(), 0; still < 5; {
+		time.Sleep(50 * time.Millisecond)
+		if now := s.screen(); now != last {
+			last, still = now, 0
+		} else {
+			still++
+		}
+	}
 	modes, _ := os.ReadFile(s.modes)
 	if m := strings.Fields(string(modes)); len(m) != 2 || m[0] != m[1] {
 		s.t.Errorf("the terminal mode was not restored: %q", m)
