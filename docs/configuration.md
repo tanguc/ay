@@ -40,6 +40,7 @@ accounts:            # ay login writes these
     provider: claude
     gateway: main
     email: me@example.com
+    org: 1a2b3c4d    # which organization of that email, a short hash
   codex-work:
     provider: codex
     gateway: main

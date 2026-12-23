@@ -13,12 +13,28 @@
 | `ay links [--dry-run] [--remove] [--strict]` | create, update or remove the `ay-<profile>` commands, one per profile (see [Profile commands](#profile-commands)) |
 | `ay shell-init [zsh\|bash]` | optional: one shell function per profile, for `eval "$(ay shell-init zsh)"` |
 | `ay env <name> [claude args...]` | the environment and argv `ay <name>` would use, secrets redacted |
-| `ay login [account] [--provider p] [--name n] [--gateway g] [--yes] [--no-browser]` | sign in, name the account from its email and write it to the config, then a pin key, a `<provider>-<name>` profile and its command |
+| `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | sign in, name the account from its email and write it to the config, then a pin key, a `<provider>-<name>` profile and its command (see [Signing in](#signing-in)) |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays) |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay doctor` | check config, `claude`, gateways, credentials and pins |
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
+
+## Signing in
+
+On a terminal, `ay login` asks one question at a time: Up, Down or the number and Enter to choose, Left to go back, Ctrl-C to leave. It prints the sign-in address as well as opening the browser. Over ssh, or with no display, it only prints it; after a while you can paste the address the browser ended on. `TERM=dumb`, a pipe or `--yes` gives plain lines instead.
+
+| Flag | Does |
+|---|---|
+| `--provider p` | `claude`, `codex` or `copilot`; skips the question |
+| `--host h` | with `--provider copilot`: the GitHub it is on, `github.com` or your company's `acme.ghe.com`. A copied page address works, only the host is kept |
+| `--name n` | the account name; skips the question |
+| `--gateway g` | the gateway, when the config has several (default `main`) |
+| `--yes` | take the proposed name, ask nothing |
+| `--no-browser` | print the address, open nothing |
+| `--verbose` | also show what `ay` sets up: aliases, key, pin, profile, command |
+
+## The default profile
 
 Plain `ay` runs the profile named by `default:` in the config. Without it, `ay` runs the only `claude-<account>` profile when there is exactly one. Otherwise it prints the profile list and a hint, and exits 2. Without a config it fails with `read config`, as every command does. `ay login` sets `default:` to the profile of the first account. It never changes one that is set, and when plain `ay` was already running a profile without it, it writes that one. `ay logout` clears it when it pointed at the profile it removes. `ay default <name>` changes it by hand and keeps the comments in the file.
 

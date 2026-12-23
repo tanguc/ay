@@ -20,7 +20,9 @@
 | `work: no credential found` from `ay fix-aliases`, or `FAIL account work` | No `claude-*.json` with that `email` in the gateway's `auth_dirs`. Check `email:` and `auth_dirs:`, then `ay login claude-work`. |
 | `ay: gateway login: fork/exec ...: no such file or directory` | The gateway's `binary:` path is wrong. |
 | `ay: ay login asks for the provider on a terminal; without one, pass --provider ...` (exit 2) | `ay login` ran from a script or a pipe. Add `--provider claude` (or `codex`, `copilot`). |
-| `ay: jane@acme.example is already account acme; run ay login claude-acme` | You asked for a new name, but that sign-in is an account you already have. Run the command it names. |
+| `This is already ay-claude-acme; its sign-in was renewed.` | You asked for a new account, but that sign-in is one you already have. Nothing else changed. To add another, sign out in the browser or pick the other organization there, and run `ay login` again. |
+| `... signed in to another organization than account acme, which stays as it was` | Your email has several organizations. Pick the right one in the browser, or add this one with `ay login --provider claude`. |
+| `--host is only for --provider copilot`, `only addresses like acme.ghe.com work` (exit 2) | Give `--host` with Copilot only, as `github.com` or your company's address ending in `.ghe.com`. |
 | `ay: the new claude credential belongs to an account at @domain ...` | The browser was signed in to a different account. Move that credential file out of the auth dir, sign in to the right one, rerun `ay login`. |
 | `ay: gateway main: no management key (set management_key_file ...)` | A second account of the same provider needs a pin, and the gateway has no management key `ay` can read. Write it to a 0600 file and set `management_key_file:` (see [Management key file](configuration.md#management-key-file)). |
 | `management key file ... is mode 0644, want 0600` | `chmod 600` the file. |

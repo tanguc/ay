@@ -18,8 +18,9 @@ The proposed name comes from the sign-in:
 | a company address, `jane@acme.example` | the organization label of the domain: `acme` (also for `eu.acme.example` and `acme.co.uk`) |
 | a webmail address (Gmail, Outlook, Hotmail, iCloud, Proton, Yahoo, GMX and a few others), `jane.doe@gmail.com` | the first word of the local part, `jane`; the whole local part when that word is a single letter (`j.doe` gives `j-doe`), `+tags` dropped |
 | a GitHub user (Copilot), `Octo_Cat` | the user name, `octo-cat` |
+| Copilot on a company GitHub, `acme.ghe.com` | the company, `acme` |
 
-Names use lower-case letters, digits and dashes, 40 characters at most, and cannot be a provider's name. A name already used by an account of the same provider, or by a `<provider>-<name>` profile, gets `-2`, `-3` and so on. Two providers can each have an account called `work`. If you type the provider too (`codex-work` for a ChatGPT account), it is not repeated in the command. If the email or GitHub user already belongs to an account of that provider on that gateway, `ay login` sets that account up again instead of adding a new one.
+Names use lower-case letters, digits and dashes, 40 characters at most, and cannot be a provider's name. A name already used by an account of the same provider, or by a `<provider>-<name>` profile, gets `-2`, `-3` and so on. Two providers can each have an account called `work`. If you type the provider too (`codex-work` for a ChatGPT account), it is not repeated in the command.
 
 In the config, a Claude account is listed under its name (`work`) and any other under `<provider>-<name>` (`codex-work`). A Claude account gets `claude-work` when `work` is already used there. Commands that take an account accept both forms. When several accounts have the short name, they list the full ones and exit 2.
 
@@ -35,6 +36,20 @@ The whole run is:
 It ends with a short summary: the account, who signed in and the command to run, `run: ay-codex-work` (`run: ay codex-work` when the command could not be made, with the reason above it). When the account is the default it adds that plain `ay` runs it too.
 
 `ay login <name>` does the same for a name of your choice: an account already in the config logs in again as before, a new one skips the name question. `ay login codex-work` names the provider as well, `ay login codex` only the provider, and `ay login work` asks for it when no account is called work. For scripts and installers, `ay login --provider claude [--name N] [--yes]` asks nothing: without a terminal the proposed name is taken, and on a terminal `--yes` takes it. Without a terminal and without `--provider`, `ay login` stops with exit 2 before any login. `--gateway` picks the gateway when the config has several (default: `main`), and `--no-browser` makes the gateway print the URL instead of opening it.
+
+## GitHub Copilot on a company GitHub
+
+Companies with GitHub Enterprise Cloud and data residency have their own address, such as `acme.ghe.com`. `ay login` asks for it after you choose Copilot, or takes it from `ay login --provider copilot --host acme.ghe.com`. You can paste any page of it: `ay` keeps the host and drops the rest. A GitHub Enterprise Server on a domain of its own does not work with Copilot sign-in. The page to open and the code are the company's, and its own sign-in page may come first.
+
+`ay` tells two Copilot accounts apart by host and user, so github.com and a company account stay separate, each with its key. The host is saved as `host:` on the account, and `ay login copilot-acme` uses it without asking.
+
+## Signing in again
+
+Signing in with an account you already have renews it: `ay` says `This is already ay-claude-work; its sign-in was renewed.`, whatever `--name` you gave, and keeps the key, the profile and your edits to it. An interrupted `ay login` can be repeated the same way.
+
+An account is one email in one organization. The same Claude or ChatGPT email in another organization or workspace is another account, with a name of its own (`acme-2` is proposed). `ay` records which one as `org:`, a short hash. For an account written by an older version it reads that from the credential the account is pinned to, at your next `ay login`.
+
+When your ChatGPT plan changes, the new sign-in gets a new file. `ay login` moves the account to it, and deletes the older file of the same workspace and email once the gateway lists models for the new one. If it cannot check that, it keeps the file and says where it is.
 
 ## Models of Codex, Copilot and Gemini accounts
 
@@ -58,7 +73,7 @@ A later `ay login` keeps your models and says when the account does not list one
 
 Copilot models have IDs that start with `copilot/`, and no aliases are needed for them. `aliases:` under a Copilot account adds more names; run `ay fix-aliases <account>` after changing them.
 
-`ay` tells two Copilot accounts apart by the GitHub user name, `user:`. An entry without one, from an older version, stands for any user on its host; add `user:` before you sign in a second one.
+A Copilot entry without `user:`, from an older version, stands for any user on its host; add `user:` before you sign in a second one.
 
 ## Gemini
 

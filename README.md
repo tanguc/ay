@@ -22,7 +22,7 @@ Sign in to each account once:
 ay login
 ```
 
-It asks which provider (Claude, ChatGPT / Codex or GitHub Copilot), opens your browser, and asks what to call the account. Say you add a Claude and a ChatGPT account and call both `work`. Each has its own command right after:
+It asks which provider (Claude, ChatGPT / Codex or GitHub Copilot), opens your browser, and asks what to call the account. For Copilot it also asks where your GitHub account is: github.com, or a company address such as `acme.ghe.com`. Say you add a Claude and a ChatGPT account and call both `work`. Each has its own command right after:
 
 ```sh
 ay-claude-work     # Claude Code on the Claude account called work
@@ -45,7 +45,7 @@ The installer sends install statistics that are stored with your IP address; add
 | `ay-<profile> [claude args...]` | start it on a profile you wrote yourself |
 | `ay list` | show your profiles, and which one is the default |
 | `ay default <name>` | change the default |
-| `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email |
+| `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email. Signing in again with the same account renews it and keeps your settings |
 | `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
 | `ay doctor` | check the config, Claude Code, the gateway and every account |
 | `ay env <name>` | show what `ay <name>` would run, without running it |
