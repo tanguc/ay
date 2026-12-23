@@ -45,12 +45,16 @@ func quits(cmd tea.Cmd) bool {
 }
 
 // run feeds a command's message back, as the program would, and returns
-// what that leads to
+// what that leads to. A list with nothing to choose from is passed over
 func run(l *Login, cmd tea.Cmd) tea.Cmd {
 	if cmd == nil {
 		return nil
 	}
-	_, next := l.Update(cmd())
+	msg := cmd()
+	_, next := l.Update(msg)
+	if m, ok := msg.(modelsMsg); ok && m.models == nil {
+		return run(l, next) // nothing to choose, straight to the save
+	}
 	return next
 }
 
@@ -71,6 +75,8 @@ type fakeBackend struct {
 	saved   []string
 	pasted  <-chan string
 	host    string
+	models  *Models
+	chosen  []*Models
 }
 
 func (b *fakeBackend) SignIn(ctx context.Context, p, host string, at func(Address), pasted <-chan string) (SignedIn, error) {
@@ -83,8 +89,10 @@ func (b *fakeBackend) Check(p, n string) error {
 	}
 	return nil
 }
-func (b *fakeBackend) Command(p, n string) string { return "ay-" + p + "-" + n }
-func (b *fakeBackend) Save(p, host, n, who string) (Account, error) {
+func (b *fakeBackend) Command(p, n string) string       { return "ay-" + p + "-" + n }
+func (b *fakeBackend) Models(p, host, n string) *Models { return b.models }
+func (b *fakeBackend) Save(p, host, n, who string, models *Models) (Account, error) {
+	b.chosen = append(b.chosen, models)
 	b.host = host
 	b.saved = append(b.saved, p+"/"+n+"/"+who)
 	return Account{Provider: p, Name: n, Identity: who, Command: b.Command(p, n), Known: b.who.Known}, b.saveErr
@@ -438,4 +446,124 @@ func TestHostFromTheCaller(t *testing.T) {
 		t.Error("signed in before asking")
 	}
 	shows(t, l, "Where is your GitHub account?")
+}
+
+func modelsFor() *Models {
+	list := []Model{{ID: "a-5", Name: "Alpha 5", Hint: "a-5"}, {ID: "b-5", Name: "Beta 5", Hint: "b-5"}, {ID: "c-5", Name: "Gamma 5", Hint: "c-5"}, {ID: "d-5", Name: "Delta 5", Hint: "d-5"}}
+	slot := func(key string, sel int, first ...Model) Slot {
+		return Slot{Key: key, Models: append(append([]Model{}, first...), list...), Sel: sel}
+	}
+	return &Models{Command: "ay-codex-foobar", Main: 1, Slots: []Slot{slot("opus", 0), slot("sonnet", 1), slot("haiku", 2), slot("fable", 0, Model{Name: "none"})}}
+}
+
+func atModels(t *testing.T) (*Login, *fakeBackend) {
+	t.Helper()
+	l, b := signedIn(t)
+	b.models = modelsFor()
+	run(l, press(l, "enter"))
+	if l.page != modelsPage {
+		t.Fatalf("page %v:\n%s", l.page, screen(l))
+	}
+	return l, b
+}
+
+func TestModelsEnterAccepts(t *testing.T) {
+	l, b := atModels(t)
+	shows(t, l, "Name          foobar", "Which models should ay-codex-foobar use?", "  Strongest (opus)   Alpha 5  hard problems", "  Extra (fable)      none", "  Starts on          Beta 5   everyday", "> Use these", "Left to go back")
+	if run(l, press(l, "enter")); l.page != donePage || len(b.saved) != 1 || b.chosen[0] != b.models {
+		t.Errorf("page %v saved %q", l.page, b.saved)
+	}
+}
+
+func TestChangingModels(t *testing.T) {
+	l, _ := atModels(t)
+	m := l.models
+	press(l, "down", "enter") // round to the first row
+	shows(t, l, "Strongest (opus): hard problems", "> Alpha 5  a-5, now", "  Delta 5  d-5")
+	press(l, "down", "left")
+	shows(t, l, "> Strongest (opus)   Alpha 5")
+	press(l, "enter", "up", "enter")
+	shows(t, l, "> Strongest (opus)   Delta 5")
+	// the start follows the model of its slot, and can be another slot
+	press(l, "down", "enter", "down", "enter")
+	shows(t, l, "Starts on          Gamma 5  everyday")
+	press(l, "down", "down", "enter", "2", "down", "enter") // a fourth
+	press(l, "down", "enter")
+	shows(t, l, "Which one does it start on?", "  Delta 5  strongest", "Gamma 5  everyday, now")
+	press(l, "up", "enter")
+	if m.Start().Name != "Delta 5" || m.Slots[3].Chosen().Name != "Alpha 5" {
+		t.Errorf("start %q\n%s", m.Start().Name, screen(l))
+	}
+}
+
+func TestEmptyingTheStartSlot(t *testing.T) {
+	m := modelsFor()
+	m.Pick(3, 4)
+	m.Main = 3
+	if m.Pick(3, 0); m.Main != 0 {
+		t.Errorf("starts on slot %d", m.Main)
+	}
+}
+
+func TestLeavingTheModels(t *testing.T) {
+	l, _ := atModels(t)
+	press(l, "left")
+	shows(t, l, "Name this account", "> foobar")
+	l, b := atModels(t)
+	press(l, "down", "enter", "down", "enter")
+	if next := run(l, press(l, "ctrl+c")); !quits(next) || b.chosen[0] != nil || len(l.Accounts) != 1 {
+		t.Errorf("ctrl+c: saved %q with %v", b.saved, b.chosen)
+	}
+	// a list that comes after the user left does nothing
+	l, b = signedIn(t)
+	b.models = modelsFor()
+	late := press(l, "enter")
+	shows(t, l, "Asking the gateway")
+	save := press(l, "ctrl+c")
+	l.Update(late())
+	if l.page != savePage || !quits(run(l, save)) || len(b.saved) != 1 {
+		t.Errorf("page %v saved %q", l.page, b.saved)
+	}
+	// an account that is there keeps its name
+	b = &fakeBackend{who: SignedIn{Identity: "a@b.c", Known: true, Name: "one"}, models: modelsFor()}
+	b.models.Gone, b.models.Slots[0].Was = "Omega 4", "Omega 4"
+	l = newLogin(b)
+	run(l, run(l, press(l, "enter")))
+	shows(t, l, "! No longer in this account: Omega 4.", "Alpha 5  was Omega 4", "Ctrl-C to leave")
+	if press(l, "left"); l.page != modelsPage {
+		t.Errorf("left went to page %v", l.page)
+	}
+}
+
+func TestModelsInASmallWindow(t *testing.T) {
+	l, b := atModels(t)
+	b.models.Notes = []string{"A note that has no room."}
+	for i := range 20 {
+		b.models.Slots[0].Models = append(b.models.Slots[0].Models, Model{ID: fmt.Sprint(i), Name: fmt.Sprintf("Model %d with quite a long name to cut off", i)})
+	}
+	l.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+	fits := func() {
+		t.Helper()
+		lines := strings.Split(screen(l), "\n")
+		if len(lines) > 12 {
+			t.Errorf("%d lines:\n%s", len(lines), screen(l))
+		}
+		for _, x := range lines {
+			if ansi.StringWidth(x) > 40 {
+				t.Errorf("too wide: %q", x)
+			}
+		}
+	}
+	fits()
+	shows(t, l, "> Use these", "Starts on          Beta 5")
+	press(l, "down", "enter")
+	shows(t, l, "> Alpha 5", "more below")
+	for range 12 {
+		press(l, "down")
+		fits()
+		shows(t, l, "> ")
+	}
+	shows(t, l, "more above", "> Model 8 with")
+	press(l, "up", "up", "enter")
+	fits()
 }

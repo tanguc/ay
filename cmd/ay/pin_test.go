@@ -297,7 +297,7 @@ func TestRemoteGatewayProfileUsesKeyEnv(t *testing.T) {
 	// login needs the gateway config for its own flag; this test only covers the setup step
 	c := p.config(t)
 	os.WriteFile(filepath.Join(p.dir, "auth", "claude-me@example.com.json"), []byte(`{"email":"me@example.com"}`), 0o600)
-	if err := p.app.setupAccount(c, "work"); err != nil {
+	if err := p.app.setupAccount(c, "work", nil); err != nil {
 		t.Fatal(err)
 	}
 	prof := p.config(t).Profiles["claude-work"]

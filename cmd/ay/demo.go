@@ -9,6 +9,7 @@ import (
 
 	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/gateway"
 	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/ui"
 )
@@ -97,17 +98,18 @@ type demoBackend struct {
 	signed chan struct{}
 }
 
-var demoModels = map[string]string{
-	"claude":  "claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5",
-	"codex":   "gpt-6-luna, gpt-5.6-luna",
-	"copilot": "claude-opus-5.6, claude-sonnet-5.6, claude-haiku-5.5",
+var demoModels = map[string][]string{
+	"claude":  {"claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"},
+	"codex":   {"gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"},
+	"copilot": {"copilot/claude-opus-5.6", "copilot/claude-opus-5.5", "copilot/claude-sonnet-5.6", "copilot/claude-haiku-5.5", "copilot/gpt-6.2-sol", "copilot/gpt-6-luna"},
 }
 
 const demoIdentity = "foobar@gmail.com"
 
 func newDemoBackend() *demoBackend {
 	// work is there for each provider so a taken name can be tried
-	c := &config.Config{Accounts: map[string]*config.Account{}}
+	c := &config.Config{Accounts: map[string]*config.Account{},
+		ClaudeModels: config.ClaudeModels{Opus: "claude-opus-5-6", Sonnet: "claude-sonnet-5-6", Haiku: "claude-haiku-5-5"}}
 	for _, p := range []string{"claude", "codex", "copilot"} {
 		c.Accounts[p+"-work"] = &config.Account{Provider: p, Gateway: "main", Email: "someone@example.com", User: "someone"}
 	}
@@ -153,12 +155,33 @@ func (d *demoBackend) Command(provider, name string) string {
 	return newCommand(provider, accounts.CleanName(provider, name))
 }
 
-func (d *demoBackend) Save(provider, host, name, _ string) (ui.Account, error) {
+func (d *demoBackend) menu(provider, name string) *ui.Models {
+	var list []gateway.Model
+	for _, id := range demoModels[provider] {
+		list = append(list, gateway.Model{ID: id})
+	}
+	m, _ := modelMenu(d.c, menuOf{provider: provider, list: list, cred: &accounts.Credential{Data: map[string]any{"plan_type": "free"}}})
+	m.Command = d.Command(provider, name)
+	return m
+}
+
+func (d *demoBackend) Models(provider, host, name string) *ui.Models {
+	if knownAccount(d.c, "main", provider, host, demoIdentity, "") != "" {
+		return nil
+	}
+	time.Sleep(300 * time.Millisecond)
+	return d.menu(provider, name)
+}
+
+func (d *demoBackend) Save(provider, host, name, _ string, models *ui.Models) (ui.Account, error) {
+	if models == nil {
+		models = d.menu(provider, name)
+	}
 	time.Sleep(300 * time.Millisecond) // so the "Setting up" line can be seen
 	name = accounts.CleanName(provider, name)
 	known := knownAccount(d.c, "main", provider, host, demoIdentity, "") != ""
 	if !known {
 		d.c.Accounts[accounts.NewKey(d.c, provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity, Host: host}
 	}
-	return ui.Account{Provider: provider, Name: name, Identity: demoIdentity, Command: newCommand(provider, name), Known: known, Models: demoModels[provider]}, nil
+	return ui.Account{Provider: provider, Name: name, Identity: demoIdentity, Command: newCommand(provider, name), Known: known, Models: modelNames(d.c, &config.Profile{Models: chosenModels(models)})}, nil
 }

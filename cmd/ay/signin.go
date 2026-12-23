@@ -260,6 +260,7 @@ type gatewayLogin struct {
 	a       *app
 	gw, key string
 	cred    *accounts.Credential // of the last sign-in
+	looked  *lookedUp            // the models of cred
 	notes   []string
 	details []string
 }
@@ -309,7 +310,7 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at fun
 	if err != nil {
 		return no, err
 	}
-	b.cred = cred
+	b.cred, b.looked = cred, nil
 	if key == "" {
 		key = knownAccount(c, b.gw, provider, host, ident, accounts.Org(provider, cred))
 	}
@@ -331,13 +332,13 @@ func (b *gatewayLogin) Command(provider, name string) string {
 	return newCommand(provider, accounts.CleanName(provider, name))
 }
 
-func (b *gatewayLogin) Save(provider, host, name, ident string) (ui.Account, error) {
+func (b *gatewayLogin) Save(provider, host, name, ident string, models *ui.Models) (ui.Account, error) {
 	name = accounts.CleanName(provider, name)
 	// what the setup prints would land in the middle of the questions
 	var out bytes.Buffer
 	a := *b.a
-	a.stdout, a.stderr = &out, &out
-	k, err := a.keep(b.key, b.gw, provider, host, name, b.cred)
+	a.stdout, a.stderr, a.looked = &out, &out, b.looked
+	k, err := a.keep(b.key, b.gw, provider, host, name, b.cred, chosenModels(models))
 	if err != nil && !k.written {
 		return ui.Account{}, err
 	}
@@ -354,7 +355,7 @@ func (b *gatewayLogin) Save(provider, host, name, ident string) (ui.Account, err
 	}
 	if c, err := a.load(); err == nil {
 		acct.Command = a.accountCommand(c, key)
-		acct.Models = accountModelNames(c, key)
+		acct.Models = modelNames(c, c.Profiles[c.AccountProfile(key)])
 	}
 	if acct.Command == "" {
 		// it says why there is no profile and what to write
@@ -369,9 +370,8 @@ func (b *gatewayLogin) Save(provider, host, name, ident string) (ui.Account, err
 	return acct, nil
 }
 
-// accountModelNames are the models the profile of an account runs on.
-func accountModelNames(c *config.Config, key string) string {
-	p := c.Profiles[c.AccountProfile(key)]
+// modelNames are the models a profile runs on, by the names people know.
+func modelNames(c *config.Config, p *config.Profile) string {
 	if p == nil {
 		return ""
 	}
@@ -380,9 +380,9 @@ func accountModelNames(c *config.Config, key string) string {
 		return ""
 	}
 	var ids []string
-	for _, id := range []string{r.Opus, r.Sonnet, r.Haiku} {
-		if id != "" && !slices.Contains(ids, id) {
-			ids = append(ids, id)
+	for _, id := range []string{r.Opus, r.Sonnet, r.Haiku, r.Fable} {
+		if name := readable(plainID(id), ""); id != "" && !slices.Contains(ids, name) {
+			ids = append(ids, name)
 		}
 	}
 	return strings.Join(ids, ", ")

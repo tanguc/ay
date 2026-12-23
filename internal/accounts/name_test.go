@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tanguc/ay/internal/config"
@@ -125,7 +126,7 @@ func TestCleanName(t *testing.T) {
 }
 
 func TestPickModels(t *testing.T) {
-	if _, ok := PickModels("codex", []string{"gpt-9", "gemini-4-hydrogen-xhigh"}); ok {
+	if _, ok := PickModels("codex", []string{"gpt-image-9", "gemini-4-hydrogen-xhigh"}); ok {
 		t.Error("picked a model of another provider")
 	}
 	// one model fills every slot; haiku takes half the prompt on copilot
@@ -133,9 +134,51 @@ func TestPickModels(t *testing.T) {
 	if m := p.Models; !ok || m.Opus != m.Haiku || m.Sonnet != m.Haiku || m.Main != "copilot/claude-haiku-4.5" || p.Window != 95000 {
 		t.Errorf("%+v %v", p, ok)
 	}
-	p.Limit(0)
-	p.Limit(1000000)
-	if p.Window != 95000 {
-		t.Errorf("window %d", p.Window)
+	if w := Window("copilot", p.Models, map[string]int{"copilot/claude-haiku-4.5": 1000000}); w != 95000 {
+		t.Errorf("window %d", w)
+	}
+}
+
+func TestPickModelsByFamily(t *testing.T) {
+	cp := func(ids ...string) []string {
+		for i := range ids {
+			ids[i] = "copilot/" + ids[i]
+		}
+		return ids
+	}
+	for _, tc := range []struct {
+		provider            string
+		listed              []string
+		opus, sonnet, haiku string
+	}{
+		{"copilot", cp("claude-opus-5.5", "claude-opus-5.6", "claude-opus-4.8-fast", "claude-sonnet-5.6", "claude-sonnet-5", "claude-haiku-5.5"), "copilot/claude-opus-5.6", "copilot/claude-sonnet-5.6", "copilot/claude-haiku-5.5"},
+		{"copilot", cp("claude-opus-5.9", "claude-opus-5.10", "gpt-7-sol"), "copilot/claude-opus-5.10", "copilot/claude-opus-5.10", "copilot/claude-opus-5.10"},
+		{"copilot", cp("gpt-7.1-sol", "gpt-6-luna", "gpt-5.6-luna", "gpt-7-terra"), "copilot/gpt-7.1-sol", "copilot/gpt-7-terra", "copilot/gpt-6-luna"},
+		{"codex", []string{"gpt-6-chat-thinking", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna", "codex-auto-review"}, "gpt-6-luna", "gpt-6-luna", "gpt-5.6-luna"},
+		{"codex", []string{"gpt-6.2-sol", "gpt-6.3-sol", "gpt-6.1-terra", "gpt-6-luna"}, "gpt-6.3-sol", "gpt-6.1-terra", "gpt-6-luna"},
+		// no family ay knows
+		{"codex", []string{"gpt-8-nova", "gpt-9-nova", "gpt-9-mini", "gpt-image-10"}, "gpt-9-nova", "gpt-9-nova", "gpt-9-mini"},
+		{"antigravity", []string{"gemini-5-flash-lite", "gemini-5-helium", "gpt-oss-120b-medium"}, "gemini-5-helium", "gemini-5-helium", "gemini-5-flash-lite"},
+		{"claude", []string{"claude-haiku-4-5-20251001", "claude-opus-4-20250514", "claude-opus-4-8", "claude-sonnet-5"}, "claude-opus-4-8", "claude-sonnet-5", "claude-haiku-4-5-20251001"},
+	} {
+		p, ok := PickModels(tc.provider, tc.listed)
+		if m := p.Models; !ok || m.Opus != tc.opus || m.Sonnet != tc.sonnet || m.Haiku != tc.haiku {
+			t.Errorf("%s %v: %+v", tc.provider, tc.listed, m)
+		}
+	}
+}
+
+func TestUsable(t *testing.T) {
+	got := Usable([]string{"gpt-6-luna", "gpt-image-2", "text-embedding-3-small", "gpt-6-realtime", "gemini-3.1-flash-image", "whisper-1", "codex-auto-review", "imagen-4.0-generate-001", "gpt-6-luna", "claude-opus-5-6"})
+	if strings.Join(got, " ") != "gpt-6-luna claude-opus-5-6" {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestPlan(t *testing.T) {
+	for in, want := range map[string]string{"Plus": "plus", "free": "free", "enterprise": "", "": ""} {
+		if got := Plan(&Credential{Data: map[string]any{"plan_type": in}}); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
 	}
 }

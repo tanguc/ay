@@ -14,6 +14,7 @@
 | `ay shell-init [zsh\|bash]` | optional: one shell function per profile, for `eval "$(ay shell-init zsh)"` |
 | `ay env <name> [claude args...]` | the environment and argv `ay <name>` would use, secrets redacted |
 | `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | sign in, name the account from its email and write it to the config, then a pin key, a `<provider>-<name>` profile and its command (see [Signing in](#signing-in)) |
+| `ay models [account] [--opus m] [--sonnet m] [--haiku m] [--fable m] [--main slot]` | show which models an account uses, or change them (see [Changing models](#changing-models)) |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays) |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay statusline [show\|set\|preview\|on\|off\|replace\|keep-mine\|import]` | the line at the bottom of Claude Code (see [statusline.md](statusline.md)). Without an argument it prints the line, which is how Claude Code calls it |
@@ -34,9 +35,25 @@ On a terminal, `ay login` asks one question at a time: Up, Down or the number an
 | `--host h` | with `--provider copilot`: the GitHub it is on, `github.com` or your company's `acme.ghe.com`. A copied page address works, only the host is kept |
 | `--name n` | the account name; skips the question |
 | `--gateway g` | the gateway, when the config has several (default `main`) |
-| `--yes` | take the proposed name, ask nothing |
+| `--yes` | take the proposed name and models, ask nothing |
 | `--no-browser` | the browser is on another machine: Enter opens nothing, and the address it ended on can be pasted |
 | `--verbose` | also show what `ay` sets up: aliases, key, pin, profile, command |
+
+After the name comes the choice of models, with a proposal that Enter accepts (see [Choosing models](accounts.md#choosing-models)).
+
+## Changing models
+
+`ay models work` opens the selection of `ay login` for an account you have. Without a name it takes the account plain `ay` runs. Esc leaves it as it is. Without a terminal it prints the models in use and the ones to choose from.
+
+With flags it asks nothing:
+
+```sh
+ay models copilot-acme --opus copilot/claude-opus-5.6 --main opus
+ay models copilot-acme --fable none      # no fourth slot
+ay models claude-work --opus default     # back to claude_models
+```
+
+`--main` names the slot Claude Code starts on. A model the account does not have is refused with the list of those it has, and nothing is changed. Running sessions keep the models they started with.
 
 ## The default profile
 

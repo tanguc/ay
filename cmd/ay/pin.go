@@ -32,8 +32,9 @@ func keyEnvName(account string) string {
 // setupAccount runs after a login: pin key, pin, models and profile. The
 // only account of its provider on a gateway may go without a pin when the
 // gateway has no management key or no account-scope plugin; it then gets a
-// profile on the gateway key.
-func (a *app) setupAccount(c *config.Config, name string) error {
+// profile on the gateway key. models is what the user chose, nil to keep the
+// profile's or take the proposal.
+func (a *app) setupAccount(c *config.Config, name string, models *config.Models) error {
 	acct := c.Accounts[name]
 	gw := c.Gateways[acct.Gateway]
 	pname := c.AccountProfile(name)
@@ -57,10 +58,17 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	unpinned := func(why string) error {
 		fmt.Fprintf(a.stdout, "%s: no pin (%s); the only %s account on gateway %s uses the gateway key\n", name, why, acct.Provider, acct.Gateway)
 		if existing != nil {
+			if models != nil && existing.Models != nil {
+				_, err := a.saveModels(c, name, models)
+				return err
+			}
 			return nil
 		}
-		if acct.Provider != "claude" && pick == nil {
-			if pick = a.pickModels(c, nil, name, ""); pick == nil {
+		if acct.Provider == "claude" && models != nil {
+			pick = &accounts.Pick{Models: *models}
+		}
+		if pick == nil && acct.Provider != "claude" {
+			if pick = a.pickModels(c, nil, name, credentialID(cred, gw), models); pick == nil {
 				return nil
 			}
 		}
@@ -76,10 +84,14 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	}
 	m.HTTP = a.http
 	// before the pin: an account with no profile gets none
-	if existing == nil && acct.Provider != "claude" {
-		if pick = a.pickModels(c, m, name, credentialID(cred, gw)); pick == nil {
+	switch {
+	case existing != nil:
+	case acct.Provider != "claude":
+		if pick = a.pickModels(c, m, name, credentialID(cred, gw), models); pick == nil {
 			return nil
 		}
+	case models != nil:
+		pick = &accounts.Pick{Models: *models}
 	}
 	pin, err := pins.PinName(name)
 	if err != nil {
@@ -128,6 +140,17 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 		fmt.Fprintf(a.stdout, "%s: profile %s now uses the pin key\n", name, pname)
 	}
 	if existing != nil {
+		if models != nil && existing.Models != nil {
+			if c, err = a.load(); err != nil {
+				return err
+			}
+			if _, err := a.saveModels(c, name, models); err != nil {
+				return err
+			}
+			if c, err = a.load(); err != nil {
+				return err
+			}
+		}
 		a.noteUnlisted(c, m, name, credentialID(cred, gw))
 	}
 	if acct.Provider == "claude" {
@@ -141,7 +164,7 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 		miss, err := a.missingModels(c, m, name, credentialID(cred, gw), wait)
 		// an older gateway cannot tell
 		if err == nil && len(miss) > 0 {
-			return fmt.Errorf("gateway %s does not offer %s for this account", acct.Gateway, strings.Join(miss, ", "))
+			return fmt.Errorf("gateway %s does not offer %s for this account; choose others with ay models %s", acct.Gateway, strings.Join(miss, ", "), pname)
 		}
 	}
 	if keyEnv != "" {
@@ -151,8 +174,8 @@ func (a *app) setupAccount(c *config.Config, name string) error {
 	return nil
 }
 
-// writeProfile writes an account's profile, with the models in pick for a
-// provider other than claude, and makes the first one plain ay's default.
+// writeProfile writes an account's profile, with the models in pick, nil
+// for claude_models, and makes the first one plain ay's default.
 func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string, pick *accounts.Pick) error {
 	pname := c.AccountProfile(name)
 	prof := config.NewAccountProfile(name, sum, keyEnv, c.ClaudeModels.Fable != "")
@@ -163,9 +186,12 @@ func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string, pick *acc
 		return fmt.Errorf("write profile %s: %w", pname, err)
 	}
 	fmt.Fprintf(a.stdout, "%s: profile %s written to %s\n", name, pname, c.Path)
-	if pick != nil {
-		fmt.Fprintf(a.stdout, "%s: models %s (opus), %s (sonnet), %s (haiku), window %d; change them in that profile\n",
-			name, pick.Models.Opus, pick.Models.Sonnet, pick.Models.Haiku, pick.Window)
+	if pick != nil && pick.Window > 0 {
+		fmt.Fprintf(a.stdout, "%s: models %s (opus), %s (sonnet), %s (haiku), window %d; change them with ay models %s\n",
+			name, pick.Models.Opus, pick.Models.Sonnet, pick.Models.Haiku, pick.Window, pname)
+	}
+	if err := a.aliasModels(name); err != nil {
+		return err
 	}
 	// the first account profile becomes what plain ay runs. A later one
 	// never does: when plain ay was running the only account profile, that
@@ -371,7 +397,7 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 			case err != nil:
 				fmt.Fprintf(a.stdout, "note profile %s: models not checked: %v\n", n, err)
 			case len(miss) > 0:
-				report(false, "profile %s: the gateway does not offer %s for this account; run ay fix-aliases, then ay doctor again", n, strings.Join(miss, ", "))
+				report(false, "profile %s: the gateway does not offer %s for this account; run ay fix-aliases, then ay doctor again, or choose others with ay models %s", n, strings.Join(miss, ", "), n)
 			default:
 				report(true, "profile %s: the gateway offers its models", n)
 			}

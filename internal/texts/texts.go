@@ -85,6 +85,46 @@ const (
 	Stopped   = "it was interrupted"
 )
 
+// the models. Claude Code calls the slots opus, sonnet, haiku and fable
+const (
+	WhichModels   = "Which models should %s use?"
+	AskingModels  = "Asking the gateway which models this account has..."
+	UseThese      = "Use these"
+	StartsOn      = "Starts on"
+	WhichStart    = "Which one does it start on? /model changes it in a session."
+	NoModel       = "none"
+	ModelNow      = "now"
+	ModelWas      = "was %s"
+	ModelsKeys    = "Enter to accept, Up/Down and Enter to change one, "
+	ModelKeys     = "Up/Down, Enter to choose, Left to go back"
+	KeysBack      = "Left to go back"
+	KeysLeave     = "Esc to leave it as it is"
+	MoreAbove     = "... %d more above"
+	MoreBelow     = "... %d more below"
+	OneModel      = "This account has one model for Claude Code, so every row uses it."
+	FewModels     = "This account has two models for Claude Code, so some rows share one."
+	ModelsGone    = "No longer in this account: %s. Those rows have a new proposal."
+	ClaudeList    = "Claude does not say which models your plan includes. This is the gateway's general list."
+	ChatGPTPlan   = "The gateway's list for the ChatGPT %s plan."
+	ChatGPTList   = "The gateway's general ChatGPT list. Your plan may not have all of them."
+	DefaultModel  = "Default (%s)"
+	DefaultMoves  = "moves to new versions"
+	ShortModel    = "shorter conversations"
+	ShortHaiku    = "background work, shorter conversations"
+	ModelsSaved   = "Models saved. A session that is running keeps the ones it started with."
+	ModelsAsWere  = "The models stay as they were."
+	ModelsChange  = "To change them, type: ay models %s"
+	ModelsMissing = "the account does not list %s; choose others with ay models %s"
+)
+
+// SlotLabel, SlotUse and SlotWord name a slot of Claude Code: its row, what
+// it is for, and one word for it.
+var (
+	SlotLabel = map[string]string{"opus": "Strongest (opus)", "sonnet": "Everyday (sonnet)", "haiku": "Fast (haiku)", "fable": "Extra (fable)"}
+	SlotUse   = map[string]string{"opus": "hard problems", "sonnet": "most work", "haiku": "small tasks, background work", "fable": "optional fourth"}
+	SlotWord  = map[string]string{"opus": "strongest", "sonnet": "everyday", "haiku": "fast", "fable": "extra"}
+)
+
 // the end. The commands to type stand on lines of their own below these
 const (
 	Type          = "To start, type:"

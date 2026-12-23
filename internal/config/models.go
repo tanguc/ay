@@ -79,6 +79,22 @@ func (c *Config) ResolveModels(p *Profile) (Models, error) {
 	return m, fmt.Errorf("no models")
 }
 
+// Set puts id in the slot of a tier or "main".
+func (m *Models) Set(tier, id string) {
+	switch tier {
+	case "opus":
+		m.Opus = id
+	case "sonnet":
+		m.Sonnet = id
+	case "haiku":
+		m.Haiku = id
+	case "fable":
+		m.Fable = id
+	case "main":
+		m.Main = id
+	}
+}
+
 // Get returns the model id for a tier or "main".
 func (m Models) Get(tier string) string {
 	switch tier {

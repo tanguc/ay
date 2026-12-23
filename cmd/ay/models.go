@@ -9,6 +9,7 @@ import (
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/gateway"
 	"github.com/tanguc/ay/internal/pins"
+	"github.com/tanguc/ay/internal/texts"
 )
 
 // accountModels is what an account lists. The gateway loads a new
@@ -16,7 +17,10 @@ import (
 // waits for one. m is nil for a gateway with no management key: the only
 // account of its provider then uses the gateway key, and whatever
 // /v1/models lists is what that key reaches.
-func (a *app) accountModels(m *gateway.Mgmt, gw *config.Gateway, provider, credID string) ([]string, error) {
+func (a *app) accountModels(m *gateway.Mgmt, gw *config.Gateway, provider, credID string) ([]gateway.Model, error) {
+	if x := a.looked; x != nil && x.cred == credID {
+		return x.list, x.err
+	}
 	wait, poll := a.modelWait, a.pinOpts.Poll
 	if wait == 0 {
 		wait = 30 * time.Second
@@ -24,7 +28,7 @@ func (a *app) accountModels(m *gateway.Mgmt, gw *config.Gateway, provider, credI
 	if poll == 0 {
 		poll = 500 * time.Millisecond
 	}
-	read := func() ([]string, error) { return a.credentialModels(m, provider, credID) }
+	read := func() ([]gateway.Model, error) { return a.credentialModels(m, provider, credID) }
 	if m == nil {
 		if provider == "copilot" {
 			return nil, fmt.Errorf("the gateway tells what a copilot account has only with a management key")
@@ -33,37 +37,42 @@ func (a *app) accountModels(m *gateway.Mgmt, gw *config.Gateway, provider, credI
 		if err != nil {
 			return nil, err
 		}
-		read = func() ([]string, error) { return gateway.Listed(gw.URL, key) }
+		read = func() ([]gateway.Model, error) {
+			ids, err := gateway.Listed(gw.URL, key)
+			var list []gateway.Model
+			for _, id := range accounts.Ours(provider, ids) {
+				list = append(list, gateway.Model{ID: id})
+			}
+			return list, err
+		}
 	}
 	for deadline := time.Now().Add(wait); ; time.Sleep(poll) {
-		ids, err := read()
+		list, err := read()
 		if m == nil && err == nil {
 			// other providers are in this list: wait for one we know
-			if _, ok := accounts.PickModels(provider, ids); !ok && time.Now().Before(deadline) {
+			if !accounts.Known(provider, modelIDs(list)) && time.Now().Before(deadline) {
 				continue
 			}
 		}
-		if err != nil || len(ids) > 0 || time.Now().After(deadline) {
-			return ids, err
+		if err != nil || len(list) > 0 || time.Now().After(deadline) {
+			return list, err
 		}
 	}
 }
 
 // credentialModels is one reading of a credential's list, empty while the
 // gateway does not know it.
-func (a *app) credentialModels(m *gateway.Mgmt, provider, credID string) ([]string, error) {
+func (a *app) credentialModels(m *gateway.Mgmt, provider, credID string) ([]gateway.Model, error) {
 	list, err := m.CredentialModels(credID)
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
 	names := map[string]string{}
-	var ids []string
 	for _, x := range list {
-		ids = append(ids, x.ID)
 		names[x.ID] = x.DisplayName
 	}
 	if provider != "copilot" {
-		return ids, nil
+		return list, nil
 	}
 	// until it has asked GitHub, the gateway lists every copilot model it
 	// was built with, under its own names
@@ -74,24 +83,34 @@ func (a *app) credentialModels(m *gateway.Mgmt, provider, credID string) ([]stri
 	for _, b := range builtin {
 		got, ok := names[b.ID]
 		if !ok || strings.TrimSuffix(got, " (Copilot)") != strings.TrimSuffix(b.DisplayName, " (Copilot)") {
-			return ids, nil
+			return list, nil
 		}
 	}
 	return nil, nil
 }
 
-// pickModels chooses the models of a new profile, nil after saying why
-// there are none and what to write.
-func (a *app) pickModels(c *config.Config, m *gateway.Mgmt, key, credID string) *accounts.Pick {
+// lookedUp is the list the user just chose from, so the setup after it does
+// not ask, and maybe wait, again.
+type lookedUp struct {
+	cred string // the credential's id
+	list []gateway.Model
+	err  error
+}
+
+// pickModels chooses the models of a new profile, those in want when the
+// user did, nil after saying why there are none and what to write.
+func (a *app) pickModels(c *config.Config, m *gateway.Mgmt, key, credID string, want *config.Models) *accounts.Pick {
 	acct := c.Accounts[key]
 	gw := c.Gateways[acct.Gateway]
+	if want != nil {
+		return &accounts.Pick{Models: *want, Window: accounts.Window(acct.Provider, *want, a.promptLimits(gw)), Pct: accounts.Pct(acct.Provider)}
+	}
 	fmt.Fprintf(a.stdout, "%s: asking the gateway which models this account has\n", key)
-	ids, err := a.accountModels(m, gw, acct.Provider, credID)
+	list, err := a.accountModels(m, gw, acct.Provider, credID)
+	ids := modelIDs(list)
 	if err == nil {
 		if p, ok := accounts.PickModels(acct.Provider, ids); ok {
-			if gwKey, err := gateway.ReadKey(gw.Config, gw.KeyEnv, a.env); err == nil {
-				p.Limit(gateway.PromptLimit(gw.URL, gwKey, p.Models.Main))
-			}
+			p.Window = accounts.Window(acct.Provider, p.Models, a.promptLimits(gw))
 			return &p
 		}
 	}
@@ -105,7 +124,7 @@ func (a *app) pickModels(c *config.Config, m *gateway.Mgmt, key, credID string) 
 		if len(ids) > 12 {
 			ids = append(ids[:12:12], "...")
 		}
-		why = "none ay knows, it lists " + strings.Join(ids, ", ")
+		why = "none for Claude Code, it lists " + strings.Join(ids, ", ")
 	}
 	pname, ex := c.AccountProfile(key), accounts.Example(acct.Provider)
 	fmt.Fprintf(a.stdout, `%s: no profile written, ay found no models for this account: %s
@@ -133,12 +152,12 @@ func (a *app) noteUnlisted(c *config.Config, m *gateway.Mgmt, key, credID string
 	if err != nil {
 		return
 	}
-	ids, err := a.accountModels(m, c.Gateways[acct.Gateway], acct.Provider, credID)
-	if err != nil || len(ids) == 0 {
+	list, err := a.accountModels(m, c.Gateways[acct.Gateway], acct.Provider, credID)
+	if err != nil || len(list) == 0 {
 		return
 	}
-	if miss := accounts.Unlisted(models, ids); len(miss) > 0 {
-		fmt.Fprintf(a.stdout, "%s: note: the account does not list %s; change it under profiles.%s in %s\n", key, strings.Join(miss, ", "), pname, c.Path)
+	if miss := accounts.Unlisted(models, modelIDs(list)); len(miss) > 0 {
+		fmt.Fprintf(a.stdout, "%s: note: "+texts.ModelsMissing+"\n", key, strings.Join(miss, ", "), pname)
 	}
 }
 
@@ -155,11 +174,11 @@ func (a *app) missingModels(c *config.Config, m *gateway.Mgmt, key, credID strin
 		poll = 500 * time.Millisecond
 	}
 	for deadline := time.Now().Add(wait); ; time.Sleep(poll) {
-		ids, err := a.credentialModels(m, c.Accounts[key].Provider, credID)
+		list, err := a.credentialModels(m, c.Accounts[key].Provider, credID)
 		if err != nil {
 			return nil, err
 		}
-		if miss := accounts.Unlisted(models, ids); len(miss) == 0 || time.Now().After(deadline) {
+		if miss := accounts.Unlisted(models, modelIDs(list)); len(miss) == 0 || time.Now().After(deadline) {
 			return miss, nil
 		}
 	}

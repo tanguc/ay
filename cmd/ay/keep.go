@@ -42,9 +42,9 @@ type kept struct {
 
 // keep makes a finished sign-in an account, or renews the account it
 // belongs to. key is that account when the caller knows it; name is for a
-// new one. The config is read again under the lock: another sign-in may
+// new one, models what the user chose, nil for the proposal. The config is read again under the lock: another sign-in may
 // have just added the account.
-func (a *app) keep(key, gw, provider, host, name string, cred *accounts.Credential) (kept, error) {
+func (a *app) keep(key, gw, provider, host, name string, cred *accounts.Credential, models *config.Models) (kept, error) {
 	unlock, err := a.lock()
 	if err != nil {
 		return kept{}, err
@@ -78,7 +78,7 @@ func (a *app) keep(key, gw, provider, host, name string, cred *accounts.Credenti
 	if err := accounts.Finish(c, k.key, a.stdout); err != nil {
 		return k, err
 	}
-	if err := a.setupAccount(c, k.key); err != nil {
+	if err := a.setupAccount(c, k.key, models); err != nil {
 		return k, err
 	}
 	a.dropSuperseded(c, k.key, cred)
@@ -184,12 +184,12 @@ func (a *app) dropSuperseded(c *config.Config, key string, cred *accounts.Creden
 		return
 	}
 	m.HTTP = a.http
-	ids, err := a.accountModels(m, gw, acct.Provider, credentialID(cred, gw))
+	list, err := a.accountModels(m, gw, acct.Provider, credentialID(cred, gw))
 	if err != nil {
 		keepIt(err.Error())
 		return
 	}
-	if len(ids) == 0 {
+	if len(list) == 0 {
 		keepIt("the gateway lists no models for the new one yet")
 		return
 	}

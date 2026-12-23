@@ -28,7 +28,7 @@ The whole run is:
 
 1. Runs the gateway login and reads the email from the new credential. For an account already in the config, the credential must belong to it. A new account is written into your config (`provider`, `gateway`, and `email`, or `user` for a GitHub user), keeping its comments.
 2. For Claude, writes the `<model>-<account>` aliases on the credential, for clients that cannot send a key (iTerm, for example).
-3. For the other providers, picks the models (see [Models](#models-of-codex-copilot-and-gemini-accounts)).
+3. Takes the models you chose, or the proposal (see [Choosing models](#choosing-models)).
 4. Makes a pin: a new random client key in the gateway's `access.api-keys`, and an ay-bulkhead pin named after the account that lets that key reach only the account's credential file. It enables `account-scope` and adds it to `plugins.require` if needed. All of that goes to the gateway in one management API call, guarded by the config's ETag, so a running gateway picks it up without a restart.
 5. Writes profile `<provider>-<name>` into your config, which runs Claude Code with the pin key. The first account's profile becomes the default. When there is no `default:` but plain `ay` was running the only Claude account profile, that one is written as the default, so it stays what plain `ay` runs. If the profile already exists for the account, only its `key_sha256` is set. A profile of that name you wrote for something else is left alone.
 6. Links the command (see [Profile commands](commands.md#profile-commands)), and `ay-claude` for all Claude accounts when this is the second one. An `ay-<name>` command an older version made for a Claude account is replaced by `ay-claude-<name>`.
@@ -51,9 +51,23 @@ An account is one email in one organization. The same Claude or ChatGPT email in
 
 When your ChatGPT plan changes, the new sign-in gets a new file. `ay login` moves the account to it, and deletes the older file of the same workspace and email once the gateway lists models for the new one. If it cannot check that, it keeps the file and says where it is.
 
-## Models of Codex, Copilot and Gemini accounts
+## Choosing models
 
-A Claude account runs the models in `claude_models`. For any other account, `ay login` asks the gateway which models that account has (this uses no quota) and picks opus, sonnet and haiku from a built-in order of preference, never one the account does not list. It writes the IDs and a context window that fits them into the profile, so you can change both there:
+Claude Code has fixed model slots, which you switch between with `/model`: opus, sonnet, haiku and an optional fable. It starts on one of them, and also uses haiku for small background jobs. After the account name, `ay login` shows which of the account's models would fill them. Enter accepts everything; Up, Down and Enter on a row open the list of models this account has.
+
+```
+Which models should ay-copilot-acme use?
+  Strongest (opus)   Opus 5.6    hard problems
+  Everyday (sonnet)  Sonnet 5.6  most work
+  Fast (haiku)       Haiku 5.5   background work, shorter conversations
+  Extra (fable)      none        optional fourth
+  Starts on          Sonnet 5.6  everyday
+> Use these
+```
+
+`ay models acme` shows the same screen later, or takes flags (see [Changing models](commands.md#changing-models)). Without a terminal, or with `--yes`, `ay login` takes the proposal. The proposal is the newest version of each family `ay` knows (Opus, Sonnet and Haiku, or Sol, Terra and Luna), so a new release needs no new `ay`. For an account with none of those it is the newest chat model. Image, audio, video, embedding and review models are never offered. With only one or two models the slots share them.
+
+The choice is in the profile, where you can also change it by hand:
 
 ```yaml
 profiles:
@@ -69,7 +83,25 @@ profiles:
     key_sha256: ...
 ```
 
-A later `ay login` keeps your models and says when the account does not list one of them. If the gateway lists no model `ay` knows, or none within 30 seconds, the account is still added, and `ay login` prints the profile to write. After writing it, run `ay login codex-work` again to give it its key.
+A later `ay login` keeps your choice. When the account no longer has one of the models, it says which and shows the screen again; without a terminal it only says so.
+
+`window` is the longest conversation before Claude Code compacts it. `ay` makes it fit the models in opus, sonnet and fable and the one it starts on: 250000 on ChatGPT, 190000 on Copilot, 950000 on Gemini, or less when the gateway reports a lower limit. Haiku on Copilot takes 95000 only. That counts when Claude Code starts on it, not when it only does the background jobs, so before you switch to it with `/model` in a long session, run `/compact`. `ay models` keeps a smaller window you set yourself.
+
+### Claude accounts
+
+A slot set to "Default" follows `claude_models`, the list all Claude accounts share, and moves to a new version when that list does. Any other choice is for this account only and stays on its version until you change it. The credential gets a `<model>-<account>` alias for it as well.
+
+### Where the list comes from
+
+`ay` asks the gateway, which uses no quota. What that says depends on the provider:
+
+| Account | The list is |
+|---|---|
+| GitHub Copilot | what GitHub offers this account, with your company's policy applied |
+| ChatGPT / Codex | the gateway's list for the plan named in the sign-in (free, Go, Plus, Pro, Team, Business). For any other plan it is the Pro list, which can hold models you do not have |
+| Claude | the gateway's general list. Claude does not say which models a plan includes, and `ay` does not claim to know |
+
+If the gateway lists no chat model within 30 seconds, the account is still added, and `ay login` prints the profile to write. After writing it, run `ay login codex-work` again to give it its key.
 
 Copilot models have IDs that start with `copilot/`, and no aliases are needed for them. `aliases:` under a Copilot account adds more names; run `ay fix-aliases <account>` after changing them.
 

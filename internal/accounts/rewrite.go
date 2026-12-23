@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/tanguc/ay/internal/config"
@@ -30,6 +32,18 @@ func Aliases(c *config.Config, name string, a *config.Account) ([]Alias, bool) {
 			// fable is optional
 			if id := c.ClaudeModels.ID(t); id != "" {
 				out = append(out, Alias{Name: id, Alias: id + "-" + name, Fork: a.Fork == nil || *a.Fork})
+			}
+		}
+		// the models chosen for this account only
+		if p := c.Profiles[c.AccountProfile(name)]; p != nil && p.Account == name && p.Models != nil {
+			if m, err := c.ResolveModels(p); err == nil {
+				for _, t := range config.Tiers {
+					id := strings.TrimSuffix(m.Get(t), "[1m]")
+					known := slices.ContainsFunc(out, func(x Alias) bool { return x.Name == id || x.Alias == id })
+					if strings.HasPrefix(id, "claude-") && !known {
+						out = append(out, Alias{Name: id, Alias: id + "-" + name, Fork: a.Fork == nil || *a.Fork})
+					}
+				}
 			}
 		}
 		for _, x := range a.ExtraAliases {

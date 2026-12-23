@@ -150,12 +150,12 @@ func Listed(url, key string) ([]string, error) {
 	return ids, nil
 }
 
-// PromptLimit is the longest prompt the gateway knows model takes, 0 when
-// it does not say. Only the Gemini shape of the list has it.
-func PromptLimit(url, key, model string) int {
+// PromptLimits is the longest prompt each model takes, as far as the gateway
+// says. Only the Gemini shape of the list has it.
+func PromptLimits(url, key string) map[string]int {
 	body, err := get(context.Background(), url, "/v1beta/models", key, 5*time.Second)
 	if err != nil {
-		return 0
+		return nil
 	}
 	var list struct {
 		Models []struct {
@@ -164,10 +164,9 @@ func PromptLimit(url, key, model string) int {
 		} `json:"models"`
 	}
 	json.Unmarshal(body, &list)
+	out := map[string]int{}
 	for _, m := range list.Models {
-		if strings.TrimPrefix(m.Name, "models/") == model {
-			return m.Limit
-		}
+		out[strings.TrimPrefix(m.Name, "models/")] = m.Limit
 	}
-	return 0
+	return out
 }

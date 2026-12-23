@@ -299,9 +299,9 @@ func TestLoginLeavesOwnProfileAlone(t *testing.T) {
 
 func TestLoginNoKnownModels(t *testing.T) {
 	p := newPinHarness(t, starterCfg)
-	p.signIn(t, codexFile, `{"type":"codex","email":"jane@acme.example"}`, []string{"gpt-9-nova", "gpt-9-dust"})
+	p.signIn(t, codexFile, `{"type":"codex","email":"jane@acme.example"}`, []string{"gpt-image-9", "codex-auto-review"})
 	out := p.ok(t, false, "", "login", "codex-foo")
-	want(t, out, "none ay knows, it lists gpt-9-nova, gpt-9-dust", "  codex-foo:\n    account: codex-foo\n", "then run ay login codex-foo again", "command    none yet")
+	want(t, out, "none for Claude Code, it lists gpt-image-9, codex-auto-review", "  codex-foo:\n    account: codex-foo\n", "then run ay login codex-foo again", "command    none yet")
 	c := p.config(t)
 	if c.Accounts["codex-foo"] == nil || c.Profiles["codex-foo"] != nil || len(p.pins(t)) != 0 || strings.Contains(out, "\nrun:") {
 		t.Errorf("profiles %v pins %v", c.Profiles, p.pins(t))
@@ -314,7 +314,8 @@ func TestLoginNoKnownModels(t *testing.T) {
 	f, _ := os.OpenFile(filepath.Join(p.dir, "config.yaml"), os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString("  codex-foo:\n    account: codex-foo\n    models: {opus: gpt-9-nova, sonnet: gpt-9-nova, haiku: gpt-9-old}\n    window: 100000\n")
 	f.Close()
-	want(t, p.ok(t, false, "", "login", "codex-foo"), "profile codex-foo now uses the pin key", "the account does not list gpt-9-old", "\nrun: ay-codex-foo")
+	p.gw.Models[codexFile] = []string{"gpt-9-nova"}
+	want(t, p.ok(t, false, "", "login", "codex-foo"), "profile codex-foo now uses the pin key", "the account does not list gpt-9-old; choose others with ay models codex-foo", "\nrun: ay-codex-foo")
 	p.ok(t, false, "", "codex-foo")
 	if p.plan.Env["ANTHROPIC_MODEL"] != "gpt-9-nova" {
 		t.Errorf("model %s", p.plan.Env["ANTHROPIC_MODEL"])

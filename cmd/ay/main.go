@@ -56,6 +56,8 @@ commands:
   login [account] [flags]         sign in, name the account, then give it a key of its
                                   own, a <provider>-<name> profile and its command
                                   flags: --provider p, --name n, --gateway g, --yes, --no-browser
+  models [account] [flags]        show which models an account uses, or change them
+                                  flags: --opus m, --sonnet m, --haiku m, --fable m, --main slot
   logout <account>                remove the account's pin, key, profile, command and aliases
   fix-aliases [account...]        rewrite model aliases on account credentials
   statusline [show|set|on|off]    the line at the bottom of Claude Code: account, model, context
@@ -92,6 +94,8 @@ type app struct {
 	managed []string // an organization's
 
 	modelWait time.Duration // how long ay login waits for an account's model list, 0 = 30s
+
+	looked *lookedUp // the model list of this sign-in
 
 	cmd      string   // the command that runs, for error reports
 	problems []string // what doctor found
@@ -154,7 +158,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "models"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -196,6 +200,8 @@ func (a *app) main(args []string) int {
 		err = a.mcp(rest)
 	case "upgrade", "update":
 		err = a.upgradeCmd(rest)
+	case "models":
+		err = a.models(rest)
 	case "logs":
 		err = a.logs(rest)
 	case "version":

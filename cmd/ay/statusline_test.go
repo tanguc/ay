@@ -251,6 +251,8 @@ func TestStatuslineQuestionAfterSignIn(t *testing.T) {
 	p.signedIn(t)
 	s.see("Enter to save")
 	s.keys(kEnter)
+	s.see("> Use these")
+	s.keys(kEnter)
 	s.see("Add another account?")
 	s.keys("n")
 	s.see("You already have a status line (ccstatusline).")

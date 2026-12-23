@@ -236,7 +236,7 @@ _challenge_method=S256&state=0123456789abcdef0123456789abcdef
 
 ✓ Signed in     foobar@gmail.com
 ✓ Name          foobar
-✓ Models        claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5
+✓ Models        Opus 5.6, Sonnet 5.6, Haiku 5.5
 
 ! Claude Code will run commands and edit files without asking you. To let it use
   its own permission mode, set skip_permissions: false in
@@ -256,6 +256,8 @@ func TestDemoEnterAllTheWay(t *testing.T) {
 	s.see("Waiting for you to sign in")
 	s.keys(kEnter)
 	s.see("Command: ay-claude-foobar")
+	s.keys(kEnter)
+	s.see("> Use these")
 	s.keys(kEnter)
 	s.see("Add another account?")
 	s.keys(kEnter)
@@ -297,6 +299,8 @@ func TestDemoGoingBackChangesAnswers(t *testing.T) {
 	s.see("copilot account work already exists")
 	s.keys(kEnter, "2")
 	s.see("Command: ay-copilot-work2")
+	s.keys(kEnter)
+	s.see("> Use these")
 	s.keys(kEnter)
 	s.see("Add another account?")
 	s.keys(kEnter)
@@ -355,6 +359,8 @@ func TestDemoNarrowAtTheBottomAndResized(t *testing.T) {
 	s.see("Waiting for you to sign in")
 	s.keys(kEnter)
 	s.see("Command: ay-codex-foobar")
+	s.keys(kEnter)
+	s.see("> Use these")
 	s.keys(kEnter)
 	s.see("> No")
 	s.keys(kEnter)
@@ -437,6 +443,8 @@ func TestDemoPlainMarks(t *testing.T) {
 	s.see("Waiting for you to sign in")
 	s.keys(kEnter)
 	s.see("Command: ay-claude-foobar")
+	s.keys(kEnter)
+	s.see("> Use these")
 	s.keys(kEnter)
 	s.see("Add another account?")
 	s.keys(kEnter)

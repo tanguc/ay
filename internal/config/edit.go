@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"gopkg.in/yaml.v3"
 )
@@ -141,6 +142,28 @@ func SetProfileKey(path, home, name, sum, keyEnv string) error {
 		setScalar(p, "key_sha256", sum)
 		if keyEnv != "" {
 			setScalar(p, "key_env", keyEnv)
+		}
+		return nil
+	})
+}
+
+// SetProfileModels sets the slots of profiles.<name>.models named in set
+// ("" removes one) and, above 0, its window, keeping everything else.
+func SetProfileModels(path, home, name string, set map[string]string, window int) error {
+	return editFile(path, home, func(root *yaml.Node) error {
+		p := mapValue(mapValue(root, "profiles", false), name, false)
+		m := mapValue(p, "models", false)
+		if m == nil || m.Kind != yaml.MappingNode {
+			return fmt.Errorf("profile %s has no models to change", name)
+		}
+		for _, t := range append(append([]string{}, Tiers...), "main") {
+			if v, ok := set[t]; ok {
+				setScalar(m, t, v)
+			}
+		}
+		if window > 0 {
+			setScalar(p, "window", strconv.Itoa(window))
+			mapValue(p, "window", false).Tag = "!!int"
 		}
 		return nil
 	})

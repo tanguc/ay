@@ -56,9 +56,13 @@ type Backend interface {
 	Check(provider, name string) error
 	// Command is the command a name would get
 	Command(provider, name string) string
-	// Save writes the account and sets it up, again when it is known. An
-	// error means nothing was written and another name can be tried
-	Save(provider, host, name, identity string) (Account, error)
+	// Models is the proposal to show before Save, nil when there is nothing
+	// to choose: no list, or an account whose own choice still works
+	Models(provider, host, name string) *Models
+	// Save writes the account and sets it up, again when it is known, with
+	// the models chosen, nil for the proposal. An error means nothing was
+	// written and another name can be tried
+	Save(provider, host, name, identity string, models *Models) (Account, error)
 }
 
 // Question is a yes or no asked after the provider, Yes preselected.
@@ -78,6 +82,8 @@ const (
 	askPage
 	waitPage
 	namePage
+	listPage   // waiting for the account's models
+	modelsPage // choosing among them
 	savePage
 	donePage
 )
@@ -145,6 +151,8 @@ type Login struct {
 	from     int  // provider who signed in with
 	naming   bool // who has no saved account yet
 	after    func() tea.Cmd
+	name     string  // chosen on namePage
+	models   *Models // of who, nil when nothing was asked
 	input    textinput.Model
 	again    bool
 	over     bool // leaving, or done
@@ -161,6 +169,11 @@ type signedInMsg struct {
 	run int
 	who SignedIn
 	err error
+}
+
+type modelsMsg struct {
+	run    int
+	models *Models
 }
 
 type savedMsg struct {
@@ -252,13 +265,24 @@ func (l *Login) signIn() tea.Cmd {
 	}
 }
 
+// choose asks for the models of the account that signed in, then saves it.
+func (l *Login) choose(name string) tea.Cmd {
+	l.name, l.models, l.err = name, nil, ""
+	l.input.SetValue(name)
+	l.page = listPage
+	l.run++
+	run, id, host := l.run, l.Providers[l.from].ID, l.fromHost
+	return func() tea.Msg { return modelsMsg{run, l.Backend.Models(id, host, name)} }
+}
+
 // save names the account that signed in, then goes on with after.
 func (l *Login) save(name string, after func() tea.Cmd) tea.Cmd {
 	id, host, who := l.Providers[l.from].ID, l.fromHost, l.who.Identity
 	l.page, l.err, l.after = savePage, "", after
 	l.input.SetValue(name)
+	models := l.models
 	return func() tea.Msg {
-		a, err := l.Backend.Save(id, host, name, who)
+		a, err := l.Backend.Save(id, host, name, who, models)
 		return savedMsg{a, err}
 	}
 }
@@ -282,8 +306,12 @@ func (l *Login) leave() tea.Cmd {
 	case l.page == savePage:
 		l.over, l.after = true, l.finish
 		return nil
+	case l.page == listPage || l.page == modelsPage:
+		// the name is settled, the models stay as proposed
+		l.over, l.models = true, nil
+		return l.save(l.name, l.finish)
 	case l.naming:
-		l.over = true
+		l.over, l.models = true, nil
 		return l.save(l.who.Name, l.finish)
 	}
 	return l.quit()
@@ -335,10 +363,18 @@ func (l *Login) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		l.input.Focus()
 		switch {
 		case m.who.Known:
-			return l, l.save(m.who.Name, l.showDone)
+			return l, l.choose(m.who.Name)
 		case l.Name != "":
-			return l, l.save(l.Name, l.showDone)
+			return l, l.choose(l.Name)
 		}
+	case modelsMsg:
+		if m.run != l.run || l.page != listPage {
+			return l, nil
+		}
+		if l.models = m.models; l.models == nil {
+			return l, l.save(l.name, l.showDone)
+		}
+		l.page = modelsPage
 	case savedMsg:
 		if m.err != nil {
 			l.err = clean(m.err.Error())
@@ -536,16 +572,26 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 		case "up", "shift+tab":
 			l.page, l.err = pickPage, ""
 		case "esc":
-			return l.save(l.who.Name, l.showDone)
+			return l.choose(l.who.Name)
 		case "enter":
 			name := l.input.Value()
 			if l.Backend.Check(l.Providers[l.from].ID, name) != nil {
 				return nil
 			}
-			return l.save(name, l.showDone)
+			return l.choose(name)
 		default:
 			l.err = ""
 			typeInto(&l.input, m)
+		}
+	case modelsPage:
+		if back && !l.models.open && (l.who.Known || l.Name != "") {
+			return nil // there was no name to go back to
+		}
+		switch l.models.key(k) {
+		case modelsDone:
+			return l.save(l.name, l.showDone)
+		case modelsBack:
+			l.page, l.models = namePage, nil
 		}
 	case donePage:
 		if k == "esc" {
@@ -593,6 +639,7 @@ func (l *Login) chosen() tea.Cmd {
 		l.Picked = true
 		return l.quit()
 	case l.naming:
+		l.models = nil
 		return l.save(l.who.Name, l.signIn)
 	default:
 		if l.Name != "" {
@@ -756,6 +803,20 @@ func (l *Login) View() tea.View {
 			}
 		}
 		add(Paint(Faint, fmt.Sprintf(texts.NameKeys, l.who.Name)))
+	case l.page == listPage:
+		add(answered(texts.SignedIn, l.identity()), answered(texts.Name, l.name))
+		para(Faint, texts.AskingModels)
+	case l.page == modelsPage && !l.over:
+		keys := texts.KeysBack
+		if l.who.Known || l.Name != "" {
+			keys = texts.WaitKeysOnly
+		}
+		body := l.models.view(l.width, l.height, keys)
+		// a low window has room for the question only
+		if len(body)+3 <= l.height {
+			add(answered(texts.SignedIn, l.identity()), answered(texts.Name, l.name), "")
+		}
+		add(body...)
 	case l.page == savePage:
 		add(answered(texts.SignedIn, l.identity()), answered(texts.Name, l.input.Value()))
 		if l.over {

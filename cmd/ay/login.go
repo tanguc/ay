@@ -150,7 +150,7 @@ func (a *app) login(args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := a.keep(key, acct.Gateway, acct.Provider, "", "", cred); err != nil {
+	if _, err := a.keep(key, acct.Gateway, acct.Provider, "", "", cred, nil); err != nil {
 		return err
 	}
 	a.loginSummary(key, accounts.Identity(acct.Provider, cred))
@@ -240,7 +240,7 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 			return err
 		}
 	}
-	k, err := a.keep("", gw, o.provider, o.host, name, cred)
+	k, err := a.keep("", gw, o.provider, o.host, name, cred, nil)
 	if err != nil {
 		if k.written && !k.known {
 			err = notFinished(c, k.key, err)
