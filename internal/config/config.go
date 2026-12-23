@@ -290,12 +290,10 @@ func (c *Config) Prefix() string {
 	return *c.ShellPrefix
 }
 
-// SkipPerms is skip_permissions, true when unset
+// SkipPerms is skip_permissions, false when unset: claude asks before it
+// runs commands or edits files unless the config says otherwise
 func (c *Config) SkipPerms() bool {
-	if c.SkipPermissions == nil {
-		return true
-	}
-	return *c.SkipPermissions
+	return c.SkipPermissions != nil && *c.SkipPermissions
 }
 
 // ResolveProfile maps what a user typed to a profile: the profile of that

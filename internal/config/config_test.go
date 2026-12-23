@@ -186,15 +186,16 @@ func TestDefaultPathNewFileBeatsOldEnv(t *testing.T) {
 	}
 }
 
-func TestSkipPermsDefaultsOn(t *testing.T) {
+func TestSkipPermsDefaultsOff(t *testing.T) {
 	var c Config
-	if !c.SkipPerms() {
-		t.Error("unset skip_permissions should be on")
-	}
-	off := false
-	c.SkipPermissions = &off
 	if c.SkipPerms() {
-		t.Error("skip_permissions: false should be off")
+		t.Error("unset skip_permissions should be off")
+	}
+	for _, v := range []bool{true, false} {
+		c.SkipPermissions = &v
+		if c.SkipPerms() != v {
+			t.Errorf("skip_permissions: %v ignored", v)
+		}
 	}
 }
 

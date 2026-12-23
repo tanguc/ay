@@ -102,7 +102,7 @@ func TestRunAliasOf(t *testing.T) {
 	if h.plan.Profile != "glm" || h.plan.Env["ANTHROPIC_MODEL"] != "zai/glm-5.2[1m]" {
 		t.Errorf("plan %s %v", h.plan.Profile, h.plan.Env["ANTHROPIC_MODEL"])
 	}
-	if got := strings.Join(h.plan.Argv, " "); got != "claude --dangerously-skip-permissions -p hi" {
+	if got := strings.Join(h.plan.Argv, " "); got != "claude -p hi" {
 		t.Errorf("argv %q", got)
 	}
 }

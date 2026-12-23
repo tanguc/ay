@@ -155,14 +155,14 @@ func TestAccountPickerNames(t *testing.T) {
 func TestArgMacros(t *testing.T) {
 	f := setupExtras(t)
 	p := f.build(t, "claude-acme", nil, "--no-mem", "-p", "say --no-mem", "--fast", "--no-memory", "--", "--no-mem")
-	want := []string{"claude", "--dangerously-skip-permissions",
+	want := []string{"claude",
 		"--settings", `{"enabledPlugins":{"mem@example":false}}`, "-p", "say --no-mem", "--model", "haiku", "--no-memory", "--", "--no-mem"}
 	if !reflect.DeepEqual(p.Argv, want) {
 		t.Errorf("argv\n%q\nwant\n%q", p.Argv, want)
 	}
 	// claude_args from the profile are not macros
 	p = f.build(t, "glm", nil)
-	if got := strings.Join(p.Argv, " "); got != "claude --dangerously-skip-permissions --no-mem" {
+	if got := strings.Join(p.Argv, " "); got != "claude --no-mem" {
 		t.Errorf("argv %q", got)
 	}
 	for _, src := range []string{
@@ -236,7 +236,7 @@ func TestFormatShowsEverythingRunSets(t *testing.T) {
 	out := Format(p, map[string]string{"KEPT": "k"})
 	for _, want := range []string{
 		"AY_PROFILE=claude-acme\n", "AY_LABEL=Acme\n", "OVERRIDDEN=profile\n", "ONLY_HERE=1\n",
-		"argv: claude --dangerously-skip-permissions --model haiku\n",
+		"argv: claude --model haiku\n",
 		"pre: echo top\n", "pre: touch " + filepath.Join(f.dir, "marker") + "\n",
 	} {
 		if !strings.Contains(out, want) {

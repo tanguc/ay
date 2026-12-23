@@ -182,7 +182,7 @@ func TestDispatchThroughSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ay-codex: %v\n%s", err, out)
 	}
-	if got := string(out); !strings.Contains(got, "profile=codex model=gpt-6-luna args=--dangerously-skip-permissions -p hi") {
+	if got := string(out); !strings.Contains(got, "profile=codex model=gpt-6-luna args=-p hi") {
 		t.Errorf("ay-codex ran %q", got)
 	}
 }

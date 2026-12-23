@@ -153,8 +153,8 @@ shell_prefix: cc-       # only for ay shell-init
 default: claude-work    # what plain ay runs; ay login sets it for the first Claude account
 
 claude_models:
-  opus: claude-opus-5-5
-  sonnet: claude-sonnet-5-5
+  opus: claude-opus-5-6
+  sonnet: claude-sonnet-5-6
   haiku: claude-haiku-5-5
 
 gateways:
@@ -237,7 +237,7 @@ The command may ask questions or probe something, ay does not care how it decide
 
 A profile with an `account` gets `/model` picker names built from each model id and the profile's `label` (else the account name): `Opus 5.6 (Acme)` for `claude-opus-5-6` with `label: Acme`. `names.<tier>` replaces one of them.
 
-`skip_permissions` defaults to on, so every `ay run` passes `--dangerously-skip-permissions` to `claude`. Set `skip_permissions: false` at the top level (or on one profile) to stop that.
+`skip_permissions: true`, at the top level or on one profile, passes `--dangerously-skip-permissions` to `claude`: it then runs commands and edits files without asking you. It is off unless the config says so. Up to ay 0.9 a config without the key had it on; add `skip_permissions: true` to get that back.
 
 The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. `ay` never stores a key, only its hash.
 
@@ -358,7 +358,7 @@ What `ay` puts on the machine:
 | each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |
 | `.ay-*.tmp` next to a credential | temporary copy, renamed over the credential or deleted within the same run | `ay fix-aliases`; only a crash can leave one |
 
-`ay` creates no other files or background jobs, and does no telemetry. Its only network calls go to the configured gateway URLs: the `GET /v1/models` that `ay doctor` sends, and the management API calls of `ay login`, `ay logout` and `ay doctor`.
+`ay` creates no other files or background jobs, and does no telemetry. Its only network calls go to the configured gateway URLs: the `GET /v1/models` that `ay doctor` sends (a launch too, but only while no credential is in the auth dirs), and the management API calls of `ay login`, `ay logout` and `ay doctor`.
 
 To remove it:
 
@@ -396,6 +396,7 @@ None. Install, update, run and uninstall all work as your own user, in your home
 | `ay: read config: open .../config.yaml: no such file or directory` (exit 2) | No config yet. Write `~/.config/ay/config.yaml`, or set `AY_CONFIG`. `ay` never creates one. |
 | `ay: config: yaml: unmarshal errors: ... field X not found` (exit 2) | Unknown or misspelled key. Unknown keys are rejected. |
 | `ay: unknown profile or command "x"` (exit 2) | Not a command, and neither `x` nor `claude-x` is in `profiles`. `ay list` shows the names. |
+| `ay: no account is signed in; run: ay login` (exit 1) | The gateway has no credential and serves no model yet. Run `ay login`. |
 | `ay: no default profile; ...` (exit 2) | Plain `ay` with no `default:` and not exactly one `claude-<account>` profile. Run `ay default <name>`. |
 | `ay: claude not found on PATH; install Claude Code with: ...` (exit 1) | Run the command it prints, then open a new terminal. If `claude` is already in `~/.local/bin`, the message says to add that directory to `PATH` instead. |
 | `ay: Claude Code 2.1.300 is too old, ay needs 2.1.354 or later` (exit 1) | Run `claude update`. A Homebrew install isn't updated by that command: use `brew upgrade claude-code`. If the newest version you can get is still older, set `min_claude_version` in the config. |

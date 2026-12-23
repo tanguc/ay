@@ -40,7 +40,7 @@ func TestNoArgsRunsDefault(t *testing.T) {
 	if h.plan == nil || h.plan.Profile != "glm" || h.plan.Env["ANTHROPIC_MODEL"] != "zai/glm-5.2" {
 		t.Errorf("plan %+v", h.plan)
 	}
-	if got := strings.Join(h.plan.Argv, " "); got != "claude --dangerously-skip-permissions" {
+	if got := strings.Join(h.plan.Argv, " "); got != "claude" {
 		t.Errorf("argv %q", got)
 	}
 }
@@ -112,15 +112,15 @@ func TestNamedProfile(t *testing.T) {
 		profile string
 		argv    string
 	}{
-		{[]string{"glm"}, "glm", "claude --dangerously-skip-permissions"},
-		{[]string{"acme"}, "claude-acme", "claude --dangerously-skip-permissions"},
-		{[]string{"claude-acme"}, "claude-acme", "claude --dangerously-skip-permissions"},
-		{[]string{"acme", "-c"}, "claude-acme", "claude --dangerously-skip-permissions -c"},
-		{[]string{"acme", "--model", "x", "-p", "hi there"}, "claude-acme", "claude --dangerously-skip-permissions --model x -p hi there"},
+		{[]string{"glm"}, "glm", "claude"},
+		{[]string{"acme"}, "claude-acme", "claude"},
+		{[]string{"claude-acme"}, "claude-acme", "claude"},
+		{[]string{"acme", "-c"}, "claude-acme", "claude -c"},
+		{[]string{"acme", "--model", "x", "-p", "hi there"}, "claude-acme", "claude --model x -p hi there"},
 		// the same args through ay run
-		{[]string{"run", "claude-acme", "--model", "x"}, "claude-acme", "claude --dangerously-skip-permissions --model x"},
+		{[]string{"run", "claude-acme", "--model", "x"}, "claude-acme", "claude --model x"},
 		// a profile named claude wins over claude-<name>, and claude is a profile here
-		{[]string{"claude", "-c"}, "claude", "claude --dangerously-skip-permissions -c"},
+		{[]string{"claude", "-c"}, "claude", "claude -c"},
 	}
 	for _, tc := range cases {
 		h := newHarness(t, oneAccountCfg)
