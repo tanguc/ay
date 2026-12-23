@@ -110,10 +110,12 @@ func (a *app) signIn(tty *os.File, l *ui.Login, gw, key string, quiet, verbose b
 
 // ending is what stays on the terminal after the last question.
 type ending struct {
-	path   string   // ok, new (in a new terminal), missing; empty: look at PATH
-	config string   // set to mention that permission prompts are off
-	claude string   // missing or old when Claude Code has to come first
-	notes  []string // what the setup said that needs the user
+	path string // ok, new (in a new terminal), missing; empty: look at PATH
+	// pathNote is the line to add by hand when PATH is missing
+	pathNote string
+	config   string   // set to mention that permission prompts are off
+	claude   string   // missing or old when Claude Code has to come first
+	notes    []string // what the setup said that needs the user
 	// details is everything it said, for --verbose
 	details []string
 }
@@ -154,12 +156,7 @@ func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
 			ui.Note(w, tty, ui.Attention, fmt.Sprintf(texts.NotReady, x.Identity, config.ProfileName(x.Provider, x.Name)))
 			continue
 		}
-		cmd := x.Command
-		if e.path == "missing" {
-			if d := a.commandDir(); d != "" {
-				cmd = tilde(d, a.home) + "/" + cmd
-			}
-		}
+		cmd := e.full(a, x.Command)
 		if !slices.Contains(cmds, cmd) {
 			cmds = append(cmds, cmd)
 		}
@@ -171,13 +168,18 @@ func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
 	if len(cmds) == 0 && unfinished {
 		return errNotReady
 	}
+	if e.pathNote != "" {
+		gap()
+		ui.Note(w, tty, ui.Attention, texts.AddPath)
+		fmt.Fprintf(w, "\n  %s\n", ui.Paint(ui.Accent, e.pathNote))
+	}
 	gap()
 	newTerminal := e.path == "new" || e.path == "" && !onPath(a.commandDir(), a.env["PATH"])
 	where := texts.Type
 	var err error
 	switch {
 	case len(cmds) == 0:
-		cmds, err = []string{texts.Login}, errLeft
+		cmds, err = []string{e.full(a, texts.Login)}, errLeft
 		if where = texts.NoAccount; e.claude != "" || newTerminal {
 			ui.Say(w, tty, texts.NoAccountYet)
 			gap()
@@ -205,6 +207,15 @@ func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
 		fmt.Fprintln(w, indent+ui.Paint(ui.Accent, c))
 	}
 	return err
+}
+
+// full is the command with its directory when PATH does not have that. Not
+// with ~, which some shells do not expand.
+func (e ending) full(a *app, cmd string) string {
+	if d := a.commandDir(); e.path == "missing" && d != "" {
+		return d + "/" + cmd
+	}
+	return cmd
 }
 
 var errNotReady = errors.New("the sign-in is not finished, see above")

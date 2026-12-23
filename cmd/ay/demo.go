@@ -51,7 +51,7 @@ func (a *app) setupDemo(o setupOpts) error {
 	step("gateway", "installed, runs in the background")
 	step("bulkhead", "installed")
 	step("ay", "installed")
-	step("ay-bar", "installed, it is in the menu bar")
+	step("ay-bar", "installed, open it from /Applications")
 	rc := a.demoRC()
 	if rc != "" {
 		step("PATH", "~/.local/bin added in "+rc)

@@ -87,6 +87,7 @@ const (
 	Update        = "Update Claude Code:"
 	GetClaude     = "curl -fsSL https://claude.ai/install.sh | bash"
 	UpdateClaude  = "claude update"
+	AddPath       = "ay is not on your PATH. To type its commands without their folder, add this line to the startup file of your shell:"
 	NoPrompts     = "Claude Code will run commands and edit files without asking you. To be asked, set skip_permissions: false in %s"
 	NothingDone   = "Nothing was installed or changed. To install without signing in, add --no-login; ay login then does it when you are ready."
 	CannotAskHere = "cannot ask here, %s"

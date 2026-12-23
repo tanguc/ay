@@ -203,7 +203,7 @@ off). Details: https://github.com/tanguc/ay-shipyard#telemetry
 ✓ gateway       installed, runs in the background
 ✓ bulkhead      installed
 ✓ ay            installed
-✓ ay-bar        installed, it is in the menu bar
+✓ ay-bar        installed, open it from /Applications
 ✓ PATH          ~/.local/bin added in ~/.zshrc
 ✓ Claude Code   installed
 

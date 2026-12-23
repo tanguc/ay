@@ -285,6 +285,20 @@ func TestSetupLogin(t *testing.T) {
 	}
 }
 
+func TestSetupEnd(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	bin := filepath.Dir(ayBin)
+	out := p.terminal(t, nil, "setup", "end", "--path", "missing", "--path-note", "export PATH=x").end(0)
+	wantLines(t, out, "! ay is not on your PATH.", "\n  export PATH=x\n", "No account was added. To add one later, type:")
+	if flat := strings.ReplaceAll(out, "\n", ""); !strings.HasSuffix(flat, bin+"/ay login") {
+		t.Errorf("the end:\n%s", out)
+	}
+	out = p.terminal(t, nil, "setup", "end", "--path", "new", "--claude", "old").end(0)
+	if !strings.HasSuffix(out, "1. Update Claude Code:\n\n   claude update\n\n2. Open a new terminal and type:\n\n   ay login") {
+		t.Errorf("the end:\n%s", out)
+	}
+}
+
 func TestLoginOutput(t *testing.T) {
 	var got []ui.Address
 	o := &loginOutput{found: func(a ui.Address) { got = append(got, a) }}

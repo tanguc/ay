@@ -20,11 +20,12 @@ const setupProtocol = "ay-setup 1"
 const setupUsage = `usage: ay setup --demo [--claude missing|old|current]
        ay setup probe
        ay setup ask --answers file [--claude missing|old|current] [--no-provider]
-       ay setup login --provider p [--path ok|new|missing] [--claude missing|old|current] [--no-browser] [--verbose]`
+       ay setup login --provider p [--path ok|new|missing] [--claude missing|old|current] [--path-note line] [--no-browser] [--verbose]
+       ay setup end [--path ok|new|missing] [--path-note line] [--claude missing|old|current]`
 
 type setupOpts struct {
-	cmd, claude, answers, provider, path string
-	noProvider, noBrowser, verbose       bool
+	cmd, claude, answers, provider, path, pathNote string
+	noProvider, noBrowser, verbose                 bool
 }
 
 func parseSetup(args []string) (setupOpts, error) {
@@ -34,7 +35,7 @@ func parseSetup(args []string) (setupOpts, error) {
 		key, val, hasVal := strings.Cut(args[i], "=")
 		var dst *string
 		switch key {
-		case "--demo", "probe", "ask", "login":
+		case "--demo", "probe", "ask", "login", "end":
 			if o.cmd != "" || hasVal {
 				return o, bad
 			}
@@ -55,6 +56,8 @@ func parseSetup(args []string) (setupOpts, error) {
 			dst = &o.answers
 		case "--provider":
 			dst = &o.provider
+		case "--path-note":
+			dst = &o.pathNote
 		case "--path":
 			dst = &o.path
 		default:
@@ -90,6 +93,8 @@ func (a *app) setup(args []string) error {
 		return a.setupDemo(o)
 	case "login":
 		return a.setupLogin(o)
+	case "end":
+		return a.setupEnd(o)
 	}
 	return a.setupAsk(o)
 }
@@ -170,15 +175,38 @@ func (a *app) setupLogin(o setupOpts) error {
 		return err
 	}
 	defer tty.Close()
-	end := ending{path: o.path, claude: o.claude}
+	end := a.installEnd(c, o)
+	l := &ui.Login{Providers: menu(c, a.env), Provider: id, SignInNow: true}
+	return a.signIn(tty, l, gw, "", o.noBrowser, o.verbose, end)
+}
+
+// installEnd is the ending of an install: what is left to do comes with o.
+func (a *app) installEnd(c *config.Config, o setupOpts) ending {
+	end := ending{path: o.path, pathNote: o.pathNote, claude: o.claude}
 	if o.claude == "current" {
 		end.claude = ""
 	}
 	if c.SkipPermissions != nil && *c.SkipPermissions {
 		end.config = tilde(c.Path, a.home)
 	}
-	l := &ui.Login{Providers: menu(c, a.env), Provider: id, SignInNow: true}
-	return a.signIn(tty, l, gw, "", o.noBrowser, o.verbose, end)
+	return end
+}
+
+// setupEnd is the end of an install that signed nobody in.
+func (a *app) setupEnd(o setupOpts) error {
+	c, err := a.load()
+	if err != nil {
+		return err
+	}
+	tty, err := a.setupTerminal()
+	if err != nil {
+		return err
+	}
+	defer tty.Close()
+	if err := a.installEnd(c, o).print(a, tty, &ui.Login{}); err != errLeft {
+		return err
+	}
+	return nil
 }
 
 func tilde(path, home string) string {
