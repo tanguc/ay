@@ -409,7 +409,7 @@ func TestSetupLogin(t *testing.T) {
 	s.see("Add another account?")
 	s.keys(kEnter)
 	out := s.end(0)
-	flat := strings.ReplaceAll(out, "\n", " ")
+	flat := strings.Join(strings.Fields(out), " ") // however it wraps
 	wantLines(t, flat, "Claude Code will run commands and edit files without asking you.", "skip_permissions: false in", "asks you to confirm this", "1. Install Claude Code:", "2. Open a new terminal and type:", "key sha256")
 	if !strings.HasSuffix(strings.ReplaceAll(out, "\n", ""), "/ay-claude-foobar") {
 		t.Errorf("the end:\n%s", out)

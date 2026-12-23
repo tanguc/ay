@@ -125,7 +125,7 @@ Every profile can also be a command of its own: `ay links` puts one symlink per 
 
 `ay codex` starts the first Codex account under `accounts:`, unless a profile has that name; the same goes for `copilot` and `gemini`. A profile named like an ay command (`list`, `login` and the rest) gets no command.
 
-Older versions made `ay-<name>` for Claude accounts. `ay links` and the next `ay login` replace those with `ay-claude-<name>`, and `ay-codex`, `ay-copilot` and `ay-gemini` with the command of the account.
+Older versions made `ay-<name>` for Claude accounts. The installer, `ay links`, `ay login` and the next start of a session replace those with `ay-claude-<name>`, and `ay-codex`, `ay-copilot` and `ay-gemini` with the command of the account.
 
 ```sh
 ay links             # create or update the links, remove the ones no profile has anymore

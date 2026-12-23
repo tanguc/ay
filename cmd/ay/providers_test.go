@@ -402,6 +402,37 @@ func TestClaudeCommandNeedsTwoAccounts(t *testing.T) {
 	}
 }
 
+// whoever updates ay by hand gets the new names with the next start
+func TestStartReplacesOldCommands(t *testing.T) {
+	p := newPinHarness(t, strings.Replace(pinCfg, "profiles:\n", "profiles:\n  claude: {gateway: main, models: {opus: \"{opus}\", sonnet: \"{sonnet}\", haiku: \"{haiku}\", main: \"{opus}\"}}\n", 1))
+	p.login(t, "work", "me@example.com")
+	os.Remove(p.bin("ay-claude-work"))
+	for _, n := range []string{"ay-work", "ay-claude"} {
+		os.Symlink("ay", p.bin(n))
+	}
+	p.errOut.Reset()
+	if code := p.app.dispatch(p.bin("ay-claude"), nil); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.errOut.String())
+	}
+	if p.plan.Profile != "claude-work" {
+		t.Errorf("ay-claude ran %s", p.plan.Profile)
+	}
+	want(t, p.errOut.String(), "ay-claude is now ay-claude-work\n", "ay-work is now ay-claude-work\n")
+	for _, n := range []string{"ay-work", "ay-claude"} {
+		if _, err := os.Lstat(p.bin(n)); err == nil {
+			t.Errorf("%s is still there", n)
+		}
+	}
+	if p.linkTarget(t, "ay-claude-work") != "ay" {
+		t.Error("no ay-claude-work")
+	}
+	p.errOut.Reset()
+	p.app.dispatch(p.bin("ay-claude-work"), nil)
+	if strings.Contains(p.errOut.String(), "is now") {
+		t.Errorf("said it twice: %s", p.errOut.String())
+	}
+}
+
 func TestListAndDoctorWithAllProviders(t *testing.T) {
 	p := newPinHarness(t, starterCfg)
 	p.codex(t)

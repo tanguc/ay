@@ -25,6 +25,11 @@ func (a *app) dispatch(argv0 string, args []string) int {
 	if err != nil {
 		return a.finish(err)
 	}
+	// ay-claude of an older version, with one account: that account
+	m := links.Commands(c, reserved)
+	if now := links.Renamed(c, m)[links.Command(name)]; now != "" {
+		name = m.Profiles()[now]
+	}
 	if _, err := c.ResolveProfile(name); errors.As(err, new(*config.UnknownError)) {
 		return a.finish(config.Usagef("%s: no profile %s (profiles: %s); ay links removes commands whose profile is gone",
 			filepath.Base(argv0), name, profileList(c)))
@@ -171,6 +176,33 @@ func (a *app) linkProfile(c *config.Config, account, profile string) string {
 		}
 	}
 	return name
+}
+
+// renameOld replaces the commands an older ay made, before a session starts,
+// for whoever updated ay without its installer. Without any it only looks.
+func (a *app) renameOld() {
+	c, err := a.load()
+	if err != nil {
+		return
+	}
+	d, err := a.linkDir(c)
+	if err != nil {
+		return
+	}
+	renamed := links.Renamed(c, links.Commands(c, reserved))
+	for _, old := range slices.Sorted(maps.Keys(renamed)) {
+		if !d.Ours(filepath.Join(d.Path, old)) {
+			continue
+		}
+		now := renamed[old]
+		acts, err := d.Plan([]string{now}, false)
+		if err != nil || acts[0].Kind == links.Conflict || d.Apply(acts) != nil {
+			continue
+		}
+		if removed, _, err := d.Remove([]string{old}); err == nil && len(removed) > 0 {
+			fmt.Fprintf(a.stderr, "%s is now %s\n", old, now)
+		}
+	}
 }
 
 // link makes one command and reports whether it is there now.

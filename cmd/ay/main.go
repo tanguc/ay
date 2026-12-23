@@ -293,6 +293,7 @@ func (a *app) start(plan *launch.Plan) error {
 	if err := a.offerStatusline(plan); err != nil {
 		return err
 	}
+	a.renameOld()
 	a.addSession(plan)
 	for _, n := range plan.Notices {
 		fmt.Fprintln(a.stderr, n)
