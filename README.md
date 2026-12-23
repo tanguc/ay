@@ -18,7 +18,7 @@ curl -fsSL https://ay.sergentanguc.com/download | bash -s -- --components gatewa
 
 This installs `ay`, the gateway it needs as a background service, and the plugin that keeps your accounts apart. It offers to install Claude Code or update it if yours is missing or too old, and offers to sign you in. Leave out `-s -- --components ...` to get the menu bar app [ay-bar](https://github.com/tanguc/ay-bar) too.
 
-**On a new install, `ay` starts Claude Code with its permission prompts off: it runs commands and edits files without asking you.** To be asked, set `skip_permissions: false` in `~/.config/ay/config.yaml`, or pass `--ask-permissions` to the installer.
+**On a new install, `ay` starts Claude Code with its permission prompts off: it runs commands and edits files without asking you.** The first time, Claude Code asks you to confirm this: choose **Yes, I accept**. "No, exit" is preselected, so Enter alone quits. To use Claude Code's own permission mode instead, set `skip_permissions: false` in `~/.config/ay/config.yaml`, or pass `--ask-permissions` to the installer.
 
 Sign in to each account once:
 
@@ -74,7 +74,7 @@ Run `ay links` once, and `ay-glm` starts it. The settings people change most:
 | `claude_models` | the Claude model behind each of `opus`, `sonnet`, `haiku`, and optionally `fable` |
 | `profiles.<name>.model` | one model for every slot of that profile |
 | `profiles.<name>.label` | the name shown in Claude Code's `/model` menu |
-| `skip_permissions` | `true` starts Claude Code with `--dangerously-skip-permissions`, so it runs commands and edits files without asking. The installer writes `true` into a new config; without the key, Claude Code asks |
+| `skip_permissions` | `true` starts Claude Code with `--dangerously-skip-permissions`, so it runs commands and edits files without asking. The installer writes `true` into a new config; without the key, Claude Code uses its own permission mode |
 | `statusline` | the line at the bottom of Claude Code: account, model and context. If you have your own, `ay` asks before it uses this one. See [docs/statusline.md](docs/statusline.md) |
 | `env`, `pre` | environment variables, and commands to run before Claude Code starts |
 

@@ -379,7 +379,7 @@ func TestSetupLogin(t *testing.T) {
 	s.keys(kEnter)
 	out := s.end(0)
 	flat := strings.ReplaceAll(out, "\n", " ")
-	wantLines(t, flat, "Claude Code will run commands and edit files without asking you.", "skip_permissions: false in", "1. Install Claude Code:", "2. Open a new terminal and type:", "key sha256")
+	wantLines(t, flat, "Claude Code will run commands and edit files without asking you.", "skip_permissions: false in", "asks you to confirm this", "1. Install Claude Code:", "2. Open a new terminal and type:", "key sha256")
 	if !strings.HasSuffix(strings.ReplaceAll(out, "\n", ""), "/ay-claude-foobar") {
 		t.Errorf("the end:\n%s", out)
 	}
@@ -395,6 +395,25 @@ func TestSetupEnd(t *testing.T) {
 	}
 	out = p.terminal(t, nil, "setup", "end", "--path", "new", "--claude", "old").end(0)
 	if !strings.HasSuffix(out, "1. Update Claude Code:\n\n   claude update\n\n2. Open a new terminal and type:\n\n   ay login") {
+		t.Errorf("the end:\n%s", out)
+	}
+}
+
+// an upgrade, or an install over kept sign-ins: the accounts are there
+func TestSetupEndKnowsTheAccounts(t *testing.T) {
+	p := newPinHarness(t, starterCfg+"skip_permissions: true\n")
+	p.fakeGateway(t, fileOne, orgOne)
+	p.ok(t, false, "", "login", "--provider", "claude", "--yes")
+	out := p.terminal(t, nil, "setup", "end", "--path", "new").end(0)
+	if out != "\nOpen a new terminal and type:\n\n  ay-claude-acme" && out != "Open a new terminal and type:\n\n  ay-claude-acme" {
+		t.Errorf("the end:\n%s", out)
+	}
+	if out = p.terminal(t, nil, "setup", "end", "--path", "ok").end(0); !strings.HasSuffix(out, "To start, type:\n\n  ay-claude-acme") {
+		t.Errorf("the end:\n%s", out)
+	}
+	// signed out since
+	os.RemoveAll(filepath.Join(p.dir, "auth"))
+	if out = p.terminal(t, nil, "setup", "end", "--path", "ok").end(0); !strings.HasSuffix(out, "type:\n\n  ay login") {
 		t.Errorf("the end:\n%s", out)
 	}
 }

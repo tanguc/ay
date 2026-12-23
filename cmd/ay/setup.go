@@ -8,6 +8,7 @@ import (
 
 	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/links"
 	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/ui"
 )
@@ -211,7 +212,9 @@ func (a *app) installEnd(c *config.Config, o setupOpts) ending {
 	return end
 }
 
-// setupEnd is the end of an install that signed nobody in.
+// setupEnd is the end of an install that signed nobody in, which is also an
+// upgrade: with accounts there already, it ends with the command of the
+// default one, and the permission prompts are no news.
 func (a *app) setupEnd(o setupOpts) error {
 	c, err := a.load()
 	if err != nil {
@@ -222,10 +225,34 @@ func (a *app) setupEnd(o setupOpts) error {
 		return err
 	}
 	defer tty.Close()
-	if err := a.installEnd(c, o).print(a, tty, &ui.Login{}); err != errLeft {
+	end := a.installEnd(c, o)
+	if end.known = a.knownCommand(c); end.known != "" {
+		end.config = ""
+	}
+	if err := end.print(a, tty, &ui.Login{}); err != errLeft {
 		return err
 	}
 	return nil
+}
+
+// knownCommand starts the default account, "" when nobody is signed in.
+func (a *app) knownCommand(c *config.Config) string {
+	if out, _ := a.nobodySignedIn(c); out || len(c.Accounts) == 0 {
+		return ""
+	}
+	name, ok := c.DefaultProfile()
+	if !ok {
+		for _, n := range c.ProfileNames() {
+			if p := c.Profiles[n]; p.Account != "" && p.AliasOf == "" {
+				name = n
+				break
+			}
+		}
+	}
+	if name == "" {
+		return ""
+	}
+	return links.Prefix + name
 }
 
 func tilde(path, home string) string {

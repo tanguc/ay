@@ -121,6 +121,7 @@ type ending struct {
 	path string // ok, new (in a new terminal), missing; empty: look at PATH
 	// pathNote is the line to add by hand when PATH is missing
 	pathNote string
+	known    string   // the command of an account that was there before
 	config   string   // set to mention that permission prompts are off
 	claude   string   // missing or old when Claude Code has to come first
 	notes    []string // what the setup said that needs the user
@@ -168,6 +169,9 @@ func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
 		if !slices.Contains(cmds, cmd) {
 			cmds = append(cmds, cmd)
 		}
+	}
+	if len(cmds) == 0 && !unfinished && e.known != "" {
+		cmds = append(cmds, e.full(a, e.known))
 	}
 	if e.config != "" {
 		gap()

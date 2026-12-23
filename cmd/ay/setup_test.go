@@ -203,7 +203,7 @@ off). Details: https://github.com/tanguc/ay-shipyard#telemetry
 ✓ gateway       installed, runs in the background
 ✓ bulkhead      installed
 ✓ ay            installed
-✓ ay-bar        installed, open it from /Applications
+✓ ay-bar        installed, open /Applications/ay-bar.app
 ✓ PATH          ~/.local/bin added in ~/.zshrc
 ✓ Claude Code   installed
 
@@ -217,15 +217,17 @@ _challenge_method=S256&state=0123456789abcdef0123456789abcdef
 ✓ Name          foobar
 ✓ Models        claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5
 
-! Claude Code will run commands and edit files without asking you. To be asked,
-  set skip_permissions: false in ~/.config/ay/config.yaml
+! Claude Code will run commands and edit files without asking you. To let it use
+  its own permission mode, set skip_permissions: false in
+  ~/.config/ay/config.yaml. The first time, Claude Code asks you to confirm
+  this: choose "Yes, I accept".
 
 Open a new terminal and type:
 
   ay-claude-foobar`
 
 func TestDemoEnterAllTheWay(t *testing.T) {
-	s := demo(t, 80, 30, nil)
+	s := demo(t, 80, 34, nil)
 	s.see("Which account")
 	s.keys(kEnter)
 	s.see("Install it?")
