@@ -52,7 +52,9 @@ echo "$body" >"%[1]s/auth/$file"
 	}
 	bin := filepath.Join(p.dir, "bin")
 	os.MkdirAll(bin, 0o755)
-	os.WriteFile(filepath.Join(bin, "open"), []byte("#!/bin/sh\necho \"$1\" >>\""+p.dir+"/opened\"\n"), 0o755)
+	for _, name := range []string{"open", "xdg-open"} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho \"$1\" >>\""+p.dir+"/opened\"\n"), 0o755)
+	}
 }
 
 func (p *pinHarness) signedIn(t *testing.T) {
