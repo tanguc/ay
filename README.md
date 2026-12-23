@@ -1,5 +1,9 @@
 # ay
 
+<p align="center">
+  <img src="docs/images/ay-card.svg" alt="ay: Every AI account you have, started by name." width="544">
+</p>
+
 `ay` starts Claude Code on the AI account or model you name.
 
 Use it if you have several Claude accounts, or want Claude Code to run on your ChatGPT or GitHub Copilot subscription. You sign in to each account once, then type `ay-claude-work` or `ay-codex-work`; there is no logging in and out, and two terminals can use two accounts at the same time. It works through [ay-gateway](https://github.com/tanguc/ay-gateway), a local server that holds your accounts and passes requests to them.
