@@ -134,12 +134,12 @@ func LoginAgain(c *config.Config, name string, now func() time.Time, lio LoginIO
 
 // LoginNew runs the gateway login for an account ay does not know yet and
 // returns the credential it wrote.
-func LoginNew(c *config.Config, gwName, provider string, now func() time.Time, lio LoginIO) (*Credential, error) {
+func LoginNew(c *config.Config, gwName, provider, host string, now func() time.Time, lio LoginIO) (*Credential, error) {
 	gw := c.Gateways[gwName]
 	if gw == nil {
 		return nil, config.Usagef("unknown gateway %q", gwName)
 	}
-	a := &config.Account{Provider: provider, Gateway: gwName}
+	a := &config.Account{Provider: provider, Gateway: gwName, Host: host}
 	fresh, err := runLogin(gwName, gw, a, now, lio)
 	if err != nil {
 		return nil, err

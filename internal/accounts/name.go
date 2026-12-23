@@ -88,9 +88,13 @@ func BaseName(identity string) string {
 }
 
 // ProposeName is the name to offer for a new account of provider: BaseName
-// with -2, -3... appended while the name cannot be used.
-func ProposeName(c *config.Config, provider, identity string) string {
+// with -2, -3... appended while the name cannot be used. On a company's
+// GitHub, host, it is the company.
+func ProposeName(c *config.Config, provider, host, identity string) string {
 	base := BaseName(identity)
+	if t := tenantOf(host); t != "" {
+		base = sanitize(t)
+	}
 	name := base
 	for i := 2; CheckName(c, provider, name) != nil; i++ {
 		name = base + "-" + strconv.Itoa(i)

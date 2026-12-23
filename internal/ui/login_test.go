@@ -70,10 +70,11 @@ type fakeBackend struct {
 	ctx     context.Context
 	saved   []string
 	pasted  <-chan string
+	host    string
 }
 
-func (b *fakeBackend) SignIn(ctx context.Context, p string, at func(Address), pasted <-chan string) (SignedIn, error) {
-	b.ctx, b.pasted = ctx, pasted
+func (b *fakeBackend) SignIn(ctx context.Context, p, host string, at func(Address), pasted <-chan string) (SignedIn, error) {
+	b.ctx, b.pasted, b.host = ctx, pasted, host
 	return b.who, b.err
 }
 func (b *fakeBackend) Check(p, n string) error {
@@ -83,7 +84,8 @@ func (b *fakeBackend) Check(p, n string) error {
 	return nil
 }
 func (b *fakeBackend) Command(p, n string) string { return "ay-" + p + "-" + n }
-func (b *fakeBackend) Save(p, n, who string) (Account, error) {
+func (b *fakeBackend) Save(p, host, n, who string) (Account, error) {
+	b.host = host
 	b.saved = append(b.saved, p+"/"+n+"/"+who)
 	return Account{Provider: p, Name: n, Identity: who, Command: b.Command(p, n), Known: b.who.Known}, b.saveErr
 }
@@ -357,4 +359,83 @@ func TestAskOnly(t *testing.T) {
 	if !quits(press(l, "enter")) || screen(l) != "+ Thing         yes\n" {
 		t.Errorf("transcript %q", screen(l))
 	}
+}
+
+func copilotLogin(b *fakeBackend) *Login {
+	l := newLogin(b)
+	l.Providers[2].AskHost = true
+	l.ParseHost = func(s string) (string, error) {
+		if !strings.Contains(s, "acme") {
+			return "", errors.New("not a company address")
+		}
+		return "acme.ghe.com", nil
+	}
+	return l
+}
+
+func TestCompanyGitHub(t *testing.T) {
+	b := &fakeBackend{who: SignedIn{Identity: "jane", Name: "acme"}}
+	l := copilotLogin(b)
+	press(l, "3")
+	shows(t, l, "Where is your GitHub account?", "> 1. github.com", "2. Company GitHub  an address ending in .ghe.com")
+	press(l, "left")
+	shows(t, l, "> 3. Copilot")
+	press(l, "enter", "2")
+	shows(t, l, "Company address", "Such as acme.ghe.com")
+	if press(l, "enter"); l.page != addressPage {
+		t.Fatal("an empty address went through")
+	}
+	press(l, "evil.example")
+	shows(t, l, "not a company address")
+	press(l, "ctrl+u")
+	l.Update(tea.PasteMsg{Content: "https://jane:s3cret@acme.ghe.com/login?x=y\n"})
+	shows(t, l, "> acme.ghe.com", "GitHub: acme.ghe.com")
+	if strings.Contains(screen(l), "s3cret") {
+		t.Errorf("the password is on the screen:\n%s", screen(l))
+	}
+	press(l, "up")
+	shows(t, l, "> 2. Company GitHub")
+	cmd := press(l, "enter", "enter")
+	if l.Host != "acme.ghe.com" || l.page != waitPage {
+		t.Fatalf("host %q page %v", l.Host, l.page)
+	}
+	run(l, cmd)
+	if b.host != "acme.ghe.com" {
+		t.Errorf("signed in to %q", b.host)
+	}
+	// back at the list, Copilot is this sign-in; another provider asks nothing
+	press(l, "up", "3")
+	shows(t, l, "> acme")
+	run(l, press(l, "enter"))
+	if b.host != "acme.ghe.com" || b.saved[0] != "copilot/acme/jane" {
+		t.Errorf("saved %q at %q", b.saved, b.host)
+	}
+	// the next account is asked for its own
+	press(l, "y", "3")
+	shows(t, l, "> 1. github.com")
+	run(l, press(l, "enter"))
+	if b.host != "github.com" {
+		t.Errorf("second sign-in at %q", b.host)
+	}
+	press(l, "up", "1")
+	if l.Host != "" {
+		t.Errorf("claude at %q", l.Host)
+	}
+}
+
+func TestHostFromTheCaller(t *testing.T) {
+	b := &fakeBackend{who: SignedIn{Identity: "jane", Name: "acme"}}
+	l := copilotLogin(b)
+	l.Provider, l.SignInNow, l.Host = "copilot", true, "acme.ghe.com"
+	run(l, l.Init())
+	if b.host != "acme.ghe.com" {
+		t.Errorf("signed in at %q", b.host)
+	}
+	// a provider alone still needs the question
+	l = copilotLogin(b)
+	l.Provider, l.SignInNow = "copilot", true
+	if l.Init() != nil {
+		t.Error("signed in before asking")
+	}
+	shows(t, l, "Where is your GitHub account?")
 }

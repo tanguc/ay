@@ -14,12 +14,13 @@ import (
 	"github.com/tanguc/ay/internal/config"
 )
 
-const loginUsage = "usage: ay login [account] [--provider claude|codex|copilot] [--name account] [--gateway name] [--yes] [--no-browser] [--verbose]"
+const loginUsage = "usage: ay login [account] [--provider claude|codex|copilot] [--name account] [--host acme.ghe.com] [--gateway name] [--yes] [--no-browser] [--verbose]"
 
 const providerList = "claude, codex, copilot, or gemini with your own Google OAuth client"
 
 type loginOpts struct {
 	name, provider, gateway string
+	host                    string // of a copilot account: github.com or a company's
 	yes, noBrowser, verbose bool
 }
 
@@ -50,6 +51,8 @@ func parseLoginArgs(args []string) (loginOpts, error) {
 			dst = &o.provider
 		case "name":
 			dst = &o.name
+		case "host":
+			dst = &o.host
 		case "gateway":
 			dst = &o.gateway
 		default:
@@ -72,6 +75,13 @@ func parseLoginArgs(args []string) (loginOpts, error) {
 	case len(pos) == 1:
 		o.name = pos[0]
 	}
+	if o.host != "" {
+		h, err := accounts.ParseHost(o.host)
+		if err != nil {
+			return o, config.Usagef("--host: %v", err)
+		}
+		o.host = h
+	}
 	if o.provider != "" {
 		id, ok := accounts.ProviderID(o.provider)
 		if !ok {
@@ -91,6 +101,8 @@ func (a *app) loginIO(noBrowser bool) accounts.LoginIO {
 	}
 	return lio
 }
+
+var errHostProvider = config.Usagef("--host is only for --provider copilot")
 
 var errNoProvider = config.Usagef("ay login asks for the provider on a terminal; without one, pass --provider claude|codex|copilot")
 
@@ -120,6 +132,12 @@ func (a *app) login(args []string) error {
 	acct := c.Accounts[key]
 	if o.gateway != "" && o.gateway != acct.Gateway {
 		return config.Usagef("account %s is on gateway %s, not %s", key, acct.Gateway, o.gateway)
+	}
+	if o.host != "" && acct.Provider != "copilot" {
+		return errHostProvider
+	}
+	if o.host != "" && !strings.EqualFold(o.host, acct.CopilotHost()) {
+		return config.Usagef("account %s is on %s, not %s; give a new account another name", key, acct.CopilotHost(), o.host)
 	}
 	if tty := a.terminal(o); tty != nil {
 		defer tty.Close()
@@ -153,6 +171,12 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 		if err := accounts.ValidName(o.name); err != nil {
 			return config.Usagef("%v", err)
 		}
+	}
+	if o.host != "" && o.provider == "" {
+		o.provider = "copilot"
+	}
+	if o.host != "" && o.provider != "copilot" {
+		return errHostProvider
 	}
 	if screen := a.terminal(o); screen != nil {
 		defer screen.Close()
@@ -190,7 +214,15 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 		return err
 	}
 
-	cred, err := accounts.LoginNew(c, gw, o.provider, a.now, a.loginIO(o.noBrowser))
+	if o.provider == "copilot" && o.host == "" {
+		o.host = accounts.GitHubHost
+		if tty && !o.yes {
+			if o.host, err = a.askHost(in); err != nil {
+				return err
+			}
+		}
+	}
+	cred, err := accounts.LoginNew(c, gw, o.provider, o.host, a.now, a.loginIO(o.noBrowser))
 	if err != nil {
 		return err
 	}
@@ -199,7 +231,7 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 		return err
 	}
 
-	if known := knownAccount(c, gw, o.provider, ident); known != "" {
+	if known := knownAccount(c, gw, o.provider, o.host, ident); known != "" {
 		if o.name != "" {
 			return alreadyAccount(c, ident, known)
 		}
@@ -216,11 +248,11 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 
 	name := o.name
 	if name == "" {
-		if name, err = a.askName(in, tty && !o.yes, c, ident, o.provider); err != nil {
+		if name, err = a.askName(in, tty && !o.yes, c, ident, o.provider, o.host); err != nil {
 			return err
 		}
 	}
-	key, err := a.addAccount(c, gw, o.provider, name, ident)
+	key, err := a.addAccount(c, gw, o.provider, o.host, name, ident)
 	if err != nil {
 		return err
 	}
@@ -257,11 +289,14 @@ func alreadyAccount(c *config.Config, ident, known string) error {
 }
 
 // addAccount writes a new account to the config and returns its key.
-func (a *app) addAccount(c *config.Config, gw, provider, name, ident string) (string, error) {
+func (a *app) addAccount(c *config.Config, gw, provider, host, name, ident string) (string, error) {
 	key := accounts.NewKey(c, provider, name)
 	entry := config.NewAccount{Provider: provider, Gateway: gw}
 	if provider == "copilot" {
 		entry.User = ident
+		if host != accounts.GitHubHost {
+			entry.Host = host
+		}
 	} else {
 		entry.Email = ident
 	}
@@ -327,10 +362,29 @@ func (a *app) askProvider(in *bufio.Reader, menu []accounts.Provider) (string, e
 	}
 }
 
+// askHost is the plain question for a copilot account.
+func (a *app) askHost(in *bufio.Reader) (string, error) {
+	for {
+		fmt.Fprint(a.stdout, "GitHub address, github.com or your company's such as acme.ghe.com [github.com]: ")
+		ans, err := readLine(in)
+		if err == io.EOF || err == nil && ans == "" {
+			return accounts.GitHubHost, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		h, err := accounts.ParseHost(ans)
+		if err == nil {
+			return h, nil
+		}
+		fmt.Fprintln(a.stdout, err)
+	}
+}
+
 // askName proposes a name from the identity and, when ask is set, lets
 // the user keep it with Enter or type another.
-func (a *app) askName(in *bufio.Reader, ask bool, c *config.Config, ident, provider string) (string, error) {
-	proposal := accounts.ProposeName(c, provider, ident)
+func (a *app) askName(in *bufio.Reader, ask bool, c *config.Config, ident, provider, host string) (string, error) {
+	proposal := accounts.ProposeName(c, provider, host, ident)
 	who := ident
 	if who == "" {
 		who = "a " + provider + " account"
@@ -379,7 +433,10 @@ func pickGateway(c *config.Config, want string) (string, error) {
 // knownAccount is the declared account a fresh credential belongs to:
 // same provider and gateway, and the same email or GitHub user. A copilot
 // account with no user in the config is any user of its host.
-func knownAccount(c *config.Config, gw, provider, ident string) string {
+func knownAccount(c *config.Config, gw, provider, host, ident string) string {
+	if host == "" {
+		host = accounts.GitHubHost
+	}
 	anyone := ""
 	for _, n := range c.AccountNames() {
 		x := c.Accounts[n]
@@ -388,7 +445,7 @@ func knownAccount(c *config.Config, gw, provider, ident string) string {
 		}
 		who := x.Email
 		if provider == "copilot" {
-			if x.CopilotHost() != "github.com" {
+			if !strings.EqualFold(x.CopilotHost(), host) {
 				continue
 			}
 			if who = x.User; who == "" {

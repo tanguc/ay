@@ -6,6 +6,7 @@ package texts
 const (
 	WhichAccount = "Which account do you want to use?"
 	ListKeys     = "Up/Down or 1-%d, Enter to choose, Ctrl-C to leave"
+	ListBackKeys = "Up/Down or 1-%d, Enter to choose, Left to go back"
 	SignedInFrom = "%s is signed in to %s. Choose that again to name it, or another to keep it as %s."
 	Failed       = "That did not work: %s"
 )
@@ -17,9 +18,23 @@ var Hints = map[string]string{
 	"copilot": "GitHub account with Copilot",
 }
 
+// the GitHub of a Copilot account
+const (
+	WhichGitHub   = "Where is your GitHub account?"
+	GitHubCom     = "github.com"
+	Company       = "Company GitHub"
+	CompanyHint   = "an address ending in .ghe.com"
+	CompanyIs     = "Company address"
+	CompanyHelp   = "Such as acme.ghe.com. Pasting any page of it works too."
+	CompanyKeys   = "Enter to go on, Up to go back"
+	CompanyResult = "GitHub: %s"
+	CompanyLogin  = "Your company's own sign-in page may come first."
+)
+
 // labels of the answered lines
 const (
 	Account    = "Account"
+	GitHub     = "GitHub"
 	SignedIn   = "Signed in"
 	Name       = "Name"
 	Models     = "Models"

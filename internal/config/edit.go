@@ -80,6 +80,7 @@ type NewAccount struct {
 	Gateway  string `yaml:"gateway"`
 	Email    string `yaml:"email,omitempty"`
 	User     string `yaml:"user,omitempty"`
+	Host     string `yaml:"host,omitempty"` // empty for github.com
 }
 
 // PutAccount adds accounts.<name> to the config file at path, keeping the

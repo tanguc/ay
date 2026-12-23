@@ -65,7 +65,7 @@ func (a *app) setupDemo(o setupOpts) error {
 	}
 	fmt.Fprintln(w)
 
-	l := &ui.Login{Providers: menu(b.c, nil), Provider: first.Provider, SignInNow: true, NoBrowser: noBrowser(a.env),
+	l := &ui.Login{Providers: menu(b.c, nil), Provider: first.Provider, Host: first.Host, ParseHost: accounts.ParseTenant, SignInNow: true, NoBrowser: noBrowser(a.env),
 		Backend: b, OnWait: b.done, WaitKeys: "Demo: no browser opens. Enter to pretend you signed in"}
 	if err := ui.Run(tty, l); err != nil {
 		return err
@@ -125,14 +125,14 @@ func (d *demoBackend) done() {
 	}
 }
 
-func (d *demoBackend) SignIn(ctx context.Context, provider string, at func(ui.Address), _ <-chan string) (ui.SignedIn, error) {
+func (d *demoBackend) SignIn(ctx context.Context, provider, host string, at func(ui.Address), _ <-chan string) (ui.SignedIn, error) {
 	// an Enter from a sign-in that was cancelled does not count
 	select {
 	case <-d.signed:
 	default:
 	}
 	if provider == "copilot" {
-		at(ui.Address{URL: "https://example.com/login/device", Code: "DEMO-1234"})
+		at(ui.Address{URL: "https://" + host + "/login/device", Code: "DEMO-1234"})
 	} else {
 		at(ui.Address{URL: "https://example.com/oauth/authorize?client_id=demo-" + provider +
 			"&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&response_type=code&scope=openid+email+profile+offline_access" +
@@ -143,10 +143,10 @@ func (d *demoBackend) SignIn(ctx context.Context, provider string, at func(ui.Ad
 		return ui.SignedIn{}, ctx.Err()
 	case <-d.signed:
 	}
-	if key := knownAccount(d.c, "main", provider, demoIdentity); key != "" {
+	if key := knownAccount(d.c, "main", provider, host, demoIdentity); key != "" {
 		return ui.SignedIn{Identity: demoIdentity, Known: true, Name: config.AccountName(key, provider)}, nil
 	}
-	return ui.SignedIn{Identity: demoIdentity, Name: accounts.ProposeName(d.c, provider, demoIdentity)}, nil
+	return ui.SignedIn{Identity: demoIdentity, Name: accounts.ProposeName(d.c, provider, host, demoIdentity)}, nil
 }
 
 func (d *demoBackend) Check(provider, name string) error {
@@ -157,12 +157,12 @@ func (d *demoBackend) Command(provider, name string) string {
 	return newCommand(provider, accounts.CleanName(provider, name))
 }
 
-func (d *demoBackend) Save(provider, name, _ string) (ui.Account, error) {
+func (d *demoBackend) Save(provider, host, name, _ string) (ui.Account, error) {
 	time.Sleep(300 * time.Millisecond) // so the "Setting up" line can be seen
 	name = accounts.CleanName(provider, name)
-	known := knownAccount(d.c, "main", provider, demoIdentity) != ""
+	known := knownAccount(d.c, "main", provider, host, demoIdentity) != ""
 	if !known {
-		d.c.Accounts[accounts.NewKey(d.c, provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity}
+		d.c.Accounts[accounts.NewKey(d.c, provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity, Host: host}
 	}
 	return ui.Account{Provider: provider, Name: name, Identity: demoIdentity, Command: newCommand(provider, name), Known: known, Models: demoModels[provider]}, nil
 }

@@ -19,13 +19,14 @@ const setupProtocol = "ay-setup 1"
 
 const setupUsage = `usage: ay setup --demo [--claude missing|old|current]
        ay setup probe
+       ay setup host --host acme.ghe.com
        ay setup ask --answers file [--claude missing|old|current] [--no-provider]
-       ay setup login --provider p [--path ok|new|missing] [--claude missing|old|current] [--path-note line] [--no-browser] [--verbose]
+       ay setup login --provider p [--host acme.ghe.com] [--path ok|new|missing] [--claude missing|old|current] [--path-note line] [--no-browser] [--verbose]
        ay setup end [--path ok|new|missing] [--path-note line] [--claude missing|old|current]`
 
 type setupOpts struct {
-	cmd, claude, answers, provider, path, pathNote string
-	noProvider, noBrowser, verbose                 bool
+	cmd, claude, answers, provider, path, pathNote, host string
+	noProvider, noBrowser, verbose                       bool
 }
 
 func parseSetup(args []string) (setupOpts, error) {
@@ -35,7 +36,7 @@ func parseSetup(args []string) (setupOpts, error) {
 		key, val, hasVal := strings.Cut(args[i], "=")
 		var dst *string
 		switch key {
-		case "--demo", "probe", "ask", "login", "end":
+		case "--demo", "probe", "ask", "login", "end", "host":
 			if o.cmd != "" || hasVal {
 				return o, bad
 			}
@@ -56,6 +57,8 @@ func parseSetup(args []string) (setupOpts, error) {
 			dst = &o.answers
 		case "--provider":
 			dst = &o.provider
+		case "--host":
+			dst = &o.host
 		case "--path-note":
 			dst = &o.pathNote
 		case "--path":
@@ -71,7 +74,14 @@ func parseSetup(args []string) (setupOpts, error) {
 		}
 		*dst = val
 	}
-	if o.cmd == "" || o.cmd == "ask" && o.answers == "" || o.cmd == "login" && o.provider == "" ||
+	if o.host != "" {
+		h, err := accounts.ParseHost(o.host)
+		if err != nil {
+			return o, config.Usagef("--host: %v", err)
+		}
+		o.host = h
+	}
+	if o.cmd == "" || o.cmd == "host" && o.host == "" || o.cmd == "ask" && o.answers == "" || o.cmd == "login" && o.provider == "" ||
 		!slices.Contains([]string{"", "missing", "old", "current"}, o.claude) ||
 		!slices.Contains([]string{"", "ok", "new", "missing"}, o.path) {
 		return o, bad
@@ -93,6 +103,9 @@ func (a *app) setup(args []string) error {
 		return a.setupDemo(o)
 	case "login":
 		return a.setupLogin(o)
+	case "host": // checks and reduces it before anything is installed
+		fmt.Fprintln(a.stdout, o.host)
+		return nil
 	case "end":
 		return a.setupEnd(o)
 	}
@@ -102,7 +115,7 @@ func (a *app) setup(args []string) error {
 // setupQuestions is what the installer asks before it installs: the
 // provider, and Claude Code when there is something to do about it.
 func setupQuestions(c *config.Config, env map[string]string, o setupOpts) *ui.Login {
-	return &ui.Login{Providers: menu(c, env), PickOnly: true, Ask: claudeQuestion(o.claude), AskOnly: o.noProvider}
+	return &ui.Login{Providers: menu(c, env), PickOnly: true, ParseHost: accounts.ParseTenant, Ask: claudeQuestion(o.claude), AskOnly: o.noProvider}
 }
 
 func claudeQuestion(state string) *ui.Question {
@@ -139,6 +152,9 @@ func (a *app) setupAsk(o setupOpts) error {
 	out := ""
 	if !q.AskOnly {
 		out = "provider=" + q.Provider + "\n"
+		if q.Host != "" {
+			out += "host=" + q.Host + "\n"
+		}
 	}
 	if q.Ask != nil {
 		out += "claude_code=" + map[bool]string{true: "yes", false: "no"}[q.Yes] + "\n"
@@ -175,8 +191,11 @@ func (a *app) setupLogin(o setupOpts) error {
 		return err
 	}
 	defer tty.Close()
+	if o.host != "" && id != "copilot" {
+		return errHostProvider
+	}
 	end := a.installEnd(c, o)
-	l := &ui.Login{Providers: menu(c, a.env), Provider: id, SignInNow: true}
+	l := &ui.Login{Host: o.host, Providers: menu(c, a.env), Provider: id, SignInNow: true}
 	return a.signIn(tty, l, gw, "", o.noBrowser, o.verbose, end)
 }
 

@@ -13,7 +13,10 @@ import (
 	"github.com/tanguc/ay/internal/texts"
 )
 
-type Provider struct{ ID, Label, Hint string }
+type Provider struct {
+	ID, Label, Hint string
+	AskHost         bool // ask whether the account is on github.com or a company's GitHub
+}
 
 // Account is one finished sign-in.
 type Account struct {
@@ -48,14 +51,14 @@ type Backend interface {
 	// It calls at as soon as it knows the address, returns when the user
 	// finished in the browser, and stops when ctx ends. pasted brings the
 	// address of the last page when the browser is on another machine.
-	SignIn(ctx context.Context, provider string, at func(Address), pasted <-chan string) (SignedIn, error)
+	SignIn(ctx context.Context, provider, host string, at func(Address), pasted <-chan string) (SignedIn, error)
 	// Check says why a name cannot be used, on every key press
 	Check(provider, name string) error
 	// Command is the command a name would get
 	Command(provider, name string) string
 	// Save writes the account and sets it up, again when it is known. An
 	// error means nothing was written and another name can be tried
-	Save(provider, name, identity string) (Account, error)
+	Save(provider, host, name, identity string) (Account, error)
 }
 
 // Question is a yes or no asked after the provider, Yes preselected.
@@ -69,6 +72,8 @@ type loginPage int
 
 const (
 	pickPage loginPage = iota
+	hostPage
+	addressPage
 	askPage
 	waitPage
 	namePage
@@ -98,6 +103,10 @@ type Login struct {
 
 	// Name skips the name question
 	Name string
+	// ParseHost makes the company's GitHub host of what was typed. Providers
+	// with AskHost ask for it unless Host is set
+	ParseHost func(string) (string, error)
+	Host      string // github.com or a company's, for those providers
 	// Only is one sign-in: no other account is offered, and with SignInNow
 	// no provider either
 	Only bool
@@ -113,24 +122,28 @@ type Login struct {
 	Unnamed  string // who signed in but could not be saved
 	Err      string // why
 
-	page   loginPage
-	sel    int
-	work   sync.WaitGroup
-	paste  chan string
-	pasted bool
-	run    int // counts sign-ins: a cancelled one may still answer
-	cancel context.CancelFunc
-	send   func(tea.Msg)
-	at     bool // the address is printed
-	told   bool // the provider was chosen here, so its line is printed
-	err    string
-	who    SignedIn
-	from   int  // provider who signed in with
-	naming bool // who has no saved account yet
-	after  func() tea.Cmd
-	input  textinput.Model
-	again  bool
-	over   bool // leaving, or done
+	page     loginPage
+	hostSet  bool // Host came from the caller, for the first sign-in
+	company  bool // the second choice
+	address  textinput.Model
+	fromHost string // Host of who
+	sel      int
+	work     sync.WaitGroup
+	paste    chan string
+	pasted   bool
+	run      int // counts sign-ins: a cancelled one may still answer
+	cancel   context.CancelFunc
+	send     func(tea.Msg)
+	at       bool // the address is printed
+	told     bool // the provider was chosen here, so its line is printed
+	err      string
+	who      SignedIn
+	from     int  // provider who signed in with
+	naming   bool // who has no saved account yet
+	after    func() tea.Cmd
+	input    textinput.Model
+	again    bool
+	over     bool // leaving, or done
 
 	width, height int
 }
@@ -160,14 +173,33 @@ func (l *Login) Init() tea.Cmd {
 	if l.width == 0 {
 		l.width, l.height = 80, 24
 	}
-	l.Yes = true
+	l.Yes, l.hostSet = true, l.Host != ""
+	l.address = newInput("", 2000)
+	if l.company = l.hostSet && l.Host != texts.GitHubCom; l.company {
+		l.address.SetValue(l.Host)
+	}
+	l.address.Focus()
 	if l.AskOnly {
 		l.PickOnly, l.page = true, askPage
 	}
 	if l.SignInNow {
+		if l.asksHost() {
+			l.page = hostPage
+			return nil
+		}
 		return l.signIn()
 	}
 	return nil
+}
+
+func (l *Login) asksHost() bool { return l.Providers[l.sel].AskHost && !l.hostSet }
+
+// before is the question before the sign-in.
+func (l *Login) before() loginPage {
+	if l.asksHost() {
+		return hostPage
+	}
+	return pickPage
 }
 
 func (l *Login) stop() {
@@ -200,14 +232,14 @@ func (l *Login) signIn() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
 	l.run++
-	run, id := l.run, l.Providers[l.sel].ID
+	run, id, host := l.run, l.Providers[l.sel].ID, l.Host
 	l.page, l.at, l.err, l.pasted = waitPage, false, "", false
 	paste := make(chan string, 1)
 	l.paste = paste
 	l.work.Add(1)
 	return func() tea.Msg {
 		defer l.work.Done()
-		who, err := l.Backend.SignIn(ctx, id, func(at Address) {
+		who, err := l.Backend.SignIn(ctx, id, host, func(at Address) {
 			if l.send != nil {
 				l.send(addressMsg{run, at})
 			}
@@ -218,11 +250,11 @@ func (l *Login) signIn() tea.Cmd {
 
 // save names the account that signed in, then goes on with after.
 func (l *Login) save(name string, after func() tea.Cmd) tea.Cmd {
-	id, who := l.Providers[l.from].ID, l.who.Identity
+	id, host, who := l.Providers[l.from].ID, l.fromHost, l.who.Identity
 	l.page, l.err, l.after = savePage, "", after
 	l.input.SetValue(name)
 	return func() tea.Msg {
-		a, err := l.Backend.Save(id, name, who)
+		a, err := l.Backend.Save(id, host, name, who)
 		return savedMsg{a, err}
 	}
 }
@@ -288,10 +320,11 @@ func (l *Login) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return l, l.quit()
 		}
 		if m.err != nil {
-			l.page, l.err = pickPage, clean(m.err.Error())
+			l.hostSet = false
+			l.page, l.err = l.before(), clean(m.err.Error())
 			return l, nil
 		}
-		l.who, l.from = m.who, l.sel
+		l.who, l.from, l.fromHost = m.who, l.sel, l.Host
 		l.who.Identity = clean(l.who.Identity)
 		l.page, l.naming = namePage, true
 		l.input = newInput(m.who.Name, 60)
@@ -321,6 +354,13 @@ func (l *Login) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return l, l.after()
 	case tea.PasteMsg:
 		switch {
+		case l.page == addressPage:
+			typeInto(&l.address, m)
+			// only the host stays on the screen
+			if h, err := l.ParseHost(l.address.Value()); err == nil {
+				l.address.SetValue(h)
+				l.address.CursorEnd()
+			}
 		case l.page == namePage:
 			l.err = ""
 			typeInto(&l.input, m)
@@ -341,7 +381,8 @@ func (l *Login) print(at Address) tea.Cmd {
 	var lines []string
 	label := l.Providers[l.sel].Label
 	if l.told {
-		lines = append(lines, answered(texts.Account, label), "")
+		lines = append(lines, l.choice()...)
+		lines = append(lines, "")
 	}
 	if l.NoBrowser {
 		lines = append(lines, wrap(fmt.Sprintf(texts.OpenYourself, label), l.width)...)
@@ -355,7 +396,20 @@ func (l *Login) print(at Address) tea.Cmd {
 		lines = append(lines, "")
 		lines = append(lines, wrap(texts.PasteCallback, l.width)...)
 	}
+	if l.Host != "" && l.Host != texts.GitHubCom {
+		lines = append(lines, Paint(Faint, texts.CompanyLogin))
+	}
 	return tea.Println(strings.Join(append(lines, ""), "\n"))
+}
+
+// choice is the provider, and its GitHub, in the transcript.
+func (l *Login) choice() []string {
+	p := l.Providers[l.sel]
+	out := []string{answered(texts.Account, p.Label)}
+	if p.AskHost && l.Host != "" {
+		out = append(out, answered(texts.GitHub, l.Host))
+	}
+	return out
 }
 
 // pickKey handles a list of n: the arrows and j/k go round, a number
@@ -406,6 +460,46 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 		if l.sel, ok = pickKey(k, l.sel, len(l.Providers)); ok {
 			return l.picked()
 		}
+	case hostPage:
+		switch {
+		case back && l.Only && l.SignInNow:
+			if k == "esc" {
+				return l.leave()
+			}
+			return nil
+		case back:
+			l.page = pickPage
+			return nil
+		}
+		sel := 0
+		if l.company {
+			sel = 1
+		}
+		sel, ok = pickKey(k, sel, 2)
+		l.company = sel == 1
+		switch {
+		case ok && l.company:
+			l.page = addressPage
+		case ok:
+			l.Host = texts.GitHubCom
+			return l.chosen()
+		}
+	case addressPage:
+		switch {
+		case k == "up" || k == "shift+tab" || k == "esc" || k == "left" && l.address.Position() == 0:
+			l.page = hostPage
+		case k == "enter":
+			h, err := l.ParseHost(l.address.Value())
+			if err != nil {
+				return nil
+			}
+			l.Host = h
+			l.address.SetValue(h)
+			l.address.CursorEnd()
+			return l.chosen()
+		default:
+			typeInto(&l.address, m)
+		}
 	case askPage:
 		if back && l.AskOnly {
 			if k == "esc" {
@@ -414,7 +508,7 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if back {
-			l.page = pickPage
+			l.page = l.before()
 			return nil
 		}
 		if l.Yes, ok = yesNo(k, l.Yes); ok {
@@ -430,7 +524,8 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 		case back:
 			l.stop()
 			l.run++
-			l.page = pickPage
+			l.hostSet = false
+			l.page = l.before()
 		case k == "enter" && l.OnWait != nil:
 			l.OnWait()
 		}
@@ -459,6 +554,8 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 				return l.quit()
 			}
 			done := strings.Join(append(l.result(), ""), "\n")
+			l.hostSet, l.company = false, false
+			l.address.SetValue("")
 			l.page, l.err = pickPage, ""
 			return tea.Println(done)
 		}
@@ -470,20 +567,35 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 func (l *Login) picked() tea.Cmd {
 	l.Provider = l.Providers[l.sel].ID
 	l.told = true
+	if !l.hostSet {
+		l.Host = ""
+	}
+	switch {
+	case l.naming && l.sel == l.from:
+		l.page, l.err, l.Host = namePage, "", l.fromHost
+		return nil
+	case l.asksHost():
+		l.page, l.err = hostPage, ""
+		return nil
+	}
+	return l.chosen()
+}
+
+// chosen goes on once it is clear where to sign in.
+func (l *Login) chosen() tea.Cmd {
+	l.told = true
 	switch {
 	case l.PickOnly && l.Ask != nil:
 		l.page, l.err = askPage, ""
 	case l.PickOnly:
 		l.Picked = true
 		return l.quit()
-	case l.naming && l.sel == l.from:
-		l.page, l.err = namePage, ""
 	case l.naming:
 		return l.save(l.who.Name, l.signIn)
 	default:
 		if l.Name != "" {
 			if err := l.Backend.Check(l.Provider, l.Name); err != nil {
-				l.err = clean(err.Error())
+				l.page, l.err = pickPage, clean(err.Error())
 				return nil
 			}
 		}
@@ -537,7 +649,7 @@ func (l *Login) View() tea.View {
 		// what stays: the answers, or nothing when the user left
 		if l.Picked {
 			if !l.AskOnly {
-				add(answered(texts.Account, label))
+				add(l.choice()...)
 			}
 			if l.Ask != nil {
 				if l.Yes {
@@ -565,10 +677,38 @@ func (l *Login) View() tea.View {
 			item(i == l.sel, fmt.Sprintf("%d. %s  ", i+1, pad(x.Label, wide)), x.Hint)
 		}
 		add(Paint(Faint, fmt.Sprintf(texts.ListKeys, len(l.Providers))))
+	case l.page == hostPage && !l.over:
+		if l.err != "" {
+			add(note(Failed, fmt.Sprintf(texts.Failed, l.err), l.width)...)
+			add("")
+		}
+		add(answered(texts.Account, label), "", Paint(Bold, texts.WhichGitHub))
+		wide := max(len(texts.GitHubCom), len(texts.Company)) + 2
+		item(!l.company, "1. "+pad(texts.GitHubCom, wide), "")
+		item(l.company, "2. "+pad(texts.Company, wide), texts.CompanyHint)
+		keys := texts.ListBackKeys
+		if l.Only && l.SignInNow {
+			keys = texts.ListKeys
+		}
+		add(Paint(Faint, fmt.Sprintf(keys, 2)))
+	case l.page == addressPage && !l.over:
+		add(answered(texts.Account, label), "", Paint(Bold, texts.CompanyIs))
+		l.address.SetWidth(l.width - 3)
+		cursor = inputCursor(l.address, 2, len(lines))
+		add(Paint(Accent, "> ") + l.address.View())
+		if h, err := l.ParseHost(l.address.Value()); err == nil {
+			add(fmt.Sprintf(texts.CompanyResult, Paint(Accent, h)))
+		} else if l.address.Value() == "" {
+			para(Faint, texts.CompanyHelp)
+		} else {
+			para(red, err.Error())
+		}
+		add(Paint(Faint, texts.CompanyKeys))
 	case l.page == askPage:
 		keys := texts.YesNoKeys
 		if !l.AskOnly {
-			add(answered(texts.Account, label), "")
+			add(l.choice()...)
+			add("")
 			keys += texts.BackKeys
 		}
 		add(Paint(Bold, l.Ask.Title))

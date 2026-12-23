@@ -23,7 +23,9 @@ func (p *pinHarness) slowGateway(t *testing.T, fail string) {
 echo "$@" >>"%[1]s/args"
 echo $$ >"%[1]s/pid"
 case "$*" in
-*-copilot-login*) echo "Open https://example.com/login/device and enter Copilot device code: ABCD-1234"
+*"-copilot-host acme.ghe.com"*) echo "Open https://acme.ghe.com/login/device and enter Copilot device code: ABCD-1234"
+	file=copilot-acme-1.json body='{"type":"copilot","username":"foobar","github_host":"acme.ghe.com"}' ;;
+*-copilot-login*) echo "Open https://github.com/login/device and enter Copilot device code: ABCD-1234"
 	file=copilot-1.json body='{"type":"copilot","username":"foobar"}' ;;
 *-codex-login*) file=codex-foobar@gmail.com.json body='{"type":"codex","email":"foobar@gmail.com"}' ;;
 *) file=claude-foobar@gmail.com.json body='{"type":"claude","email":"foobar@gmail.com","access_token":"fake-a","refresh_token":"fake-r"}' ;;
@@ -170,11 +172,106 @@ func TestLoginGoingBackStopsTheGateway(t *testing.T) {
 	s.see("Which account")
 	p.gatewayGone(t)
 	s.keys("3")
+	s.see("> 1. github.com")
+	s.keys(kEnter)
 	s.see("Enter this code there: ABCD-1234")
 	s.see("Waiting for the browser...")
 	syscall.Kill(-s.cmd.Process.Pid, syscall.SIGTERM)
 	s.end(143)
 	p.gatewayGone(t)
+}
+
+var copilotModels = []string{"copilot/claude-opus-5.5", "copilot/claude-sonnet-5.5", "copilot/claude-haiku-5.5"}
+
+// one user on github.com and on a company's GitHub is two accounts
+func TestLoginCompanyGitHub(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.slowGateway(t, "")
+	p.gw.Models = map[string][]string{"copilot-1.json": copilotModels, "copilot-acme-1.json": copilotModels}
+	p.gw.Builtin = map[string][]string{"copilot": {"copilot/built-in"}}
+	s := p.terminal(t, nil, "login")
+	s.see("> 1. Claude")
+	s.keys("3")
+	s.see("> 1. github.com")
+	s.keys("2")
+	s.see("Company address")
+	s.keys("\x1b[200~https://jane:s3cret@ACME.ghe.com/enterprises/acme/saml/consume?x=y\x1b[201~")
+	s.see("GitHub: acme.ghe.com")
+	s.keys(kEnter)
+	s.see("https://acme.ghe.com/login/device")
+	s.see("Your company's own sign-in page may come first.")
+	p.signedIn(t)
+	s.see("Command: ay-copilot-acme")
+	s.keys(kEnter)
+	s.see("Add another account?")
+	s.keys("y")
+	s.see("Which account")
+	s.keys("3")
+	s.see("> 1. github.com")
+	s.keys(kEnter)
+	s.see("https://github.com/login/device")
+	p.signedIn(t)
+	s.see("Command: ay-copilot-foobar")
+	s.keys(kEnter)
+	s.see("Add another account?")
+	s.keys("n")
+	wantLines(t, s.end(0), "type one of:\n\n  ay-copilot-acme\n  ay-copilot-foobar")
+	for _, f := range []string{"args", "config.yaml"} {
+		if strings.Contains(p.read(t, f), "s3cret") {
+			t.Errorf("%s has the password", f)
+		}
+	}
+	c := p.config(t)
+	if a := c.Accounts["copilot-acme"]; a == nil || a.Host != "acme.ghe.com" || a.User != "foobar" || c.Accounts["copilot-foobar"].Host != "" {
+		t.Errorf("config:\n%s", p.configText(t))
+	}
+	for pin, cred := range map[string]string{"copilot-acme": "copilot-acme-1.json", "copilot-foobar": "copilot-1.json"} {
+		got := p.pins(t)[pin].(map[string]any)["credentials"].([]any)
+		if len(got) != 1 || got[0] != cred {
+			t.Errorf("pin %s: %v", pin, got)
+		}
+	}
+	// again, by name: the saved host, no question
+	p.syncGateway(t)
+	s = p.terminal(t, nil, "login", "copilot-acme")
+	s.see("https://acme.ghe.com/login/device")
+	p.signedIn(t)
+	s.end(0)
+	// and as a new sign-in: the same account
+	p.signedIn(t)
+	if code := p.run(t, false, "", "login", "--provider", "copilot", "--host", "acme"); code != 0 || len(p.config(t).Accounts) != 2 || len(p.pins(t)) != 2 {
+		t.Errorf("exit %d %s\n%s", code, p.errOut.String(), p.configText(t))
+	}
+	if code := p.app.main([]string{"doctor"}); strings.Contains(p.out.String(), "does not match") {
+		t.Errorf("doctor exit %d:\n%s", code, p.out.String())
+	}
+	if code := p.run(t, false, "", "logout", "copilot-acme"); code != 0 || p.pins(t)["copilot-foobar"] == nil || p.pins(t)["copilot-acme"] != nil {
+		t.Errorf("logout exit %d, pins %v", code, p.pins(t))
+	}
+}
+
+func TestLoginHostFlag(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.slowGateway(t, "")
+	for args, want := range map[string]string{
+		"--provider claude --host acme.ghe.com":                           "--host is only for --provider copilot",
+		"--provider copilot --host https://jane:s3cret@github.acme.com/x": "only addresses like acme.ghe.com work",
+		"--provider copilot --host https://github.com/enterprises/acme":   "github.com, which needs no address",
+	} {
+		code := p.run(t, false, "", append([]string{"login"}, strings.Fields(args)...)...)
+		if code != 2 || !strings.Contains(p.errOut.String(), want) || strings.Contains(p.errOut.String(), "s3cret") {
+			t.Errorf("%s: exit %d %s", args, code, p.errOut.String())
+		}
+	}
+	if p.read(t, "args") != "" {
+		t.Error("the gateway ran")
+	}
+	// the plain question
+	p.signedIn(t)
+	p.run(t, true, "nope.example\nacme\n\n", "login", "--provider", "copilot")
+	if !strings.HasSuffix(p.read(t, "args"), "-copilot-login -copilot-host acme.ghe.com\n") || !strings.Contains(p.out.String(), "only addresses like") {
+		t.Errorf("args %q\n%s", p.read(t, "args"), p.out.String())
+	}
 }
 
 func TestLoginSaysWhyTheGatewayFailed(t *testing.T) {
@@ -195,6 +292,8 @@ func TestLoginWithNoModelsSaysWhatToWrite(t *testing.T) {
 	p.slowGateway(t, "")
 	os.Remove(filepath.Join(p.dir, "main.management-key"))
 	s := p.terminal(t, nil, "login", "--provider", "copilot")
+	s.see("> 1. github.com")
+	s.keys(kEnter)
 	s.see("ABCD-1234")
 	p.signedIn(t)
 	s.see("Command: ay-copilot-foobar")
@@ -238,6 +337,7 @@ func TestSetupForTheInstaller(t *testing.T) {
 	}{
 		{[]string{"--claude", "missing"}, []string{"2", "n"}, "provider=codex\nclaude_code=no\n", 0},
 		{[]string{"--claude=current"}, []string{kEnter}, "provider=claude\n", 0},
+		{[]string{"--claude=current"}, []string{"3", "2", "acme" + kEnter}, "provider=copilot\nhost=acme.ghe.com\n", 0},
 		{[]string{"--claude", "old", "--no-provider"}, []string{kEnter}, "claude_code=yes\n", 0},
 		{[]string{"--claude", "current", "--no-provider"}, nil, "", 0},
 		{[]string{"--claude", "missing"}, []string{"1", "\x03"}, "", 130},
@@ -246,7 +346,7 @@ func TestSetupForTheInstaller(t *testing.T) {
 		// no config there: nothing is installed yet
 		s := startAy(t, 80, 24, []string{"AY_CONFIG=/nonexistent"}, append([]string{"setup", "ask", "--answers", answers}, tc.args...)...)
 		for _, k := range tc.keys {
-			s.see("Enter to choose")
+			s.see("Enter to ")
 			time.Sleep(100 * time.Millisecond)
 			s.keys(k)
 			time.Sleep(100 * time.Millisecond)

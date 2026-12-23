@@ -52,6 +52,17 @@ profiles:
 	return c
 }
 
+func TestProposeNameOfACompany(t *testing.T) {
+	c := &config.Config{Accounts: map[string]*config.Account{}}
+	if got := ProposeName(c, "copilot", "acme.ghe.com", "jane"); got != "acme" {
+		t.Errorf("got %q", got)
+	}
+	c.Accounts["copilot-acme"] = &config.Account{Provider: "copilot"}
+	if got := ProposeName(c, "copilot", "acme.ghe.com", ""); got != "acme-2" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestProposeName(t *testing.T) {
 	c := namesConfig(t)
 	for _, tc := range []struct{ provider, ident, want string }{
@@ -62,7 +73,7 @@ func TestProposeName(t *testing.T) {
 		{"codex", "", "main"},
 		{"claude", "z@own.example", "own-2"},
 	} {
-		if got := ProposeName(c, tc.provider, tc.ident); got != tc.want {
+		if got := ProposeName(c, tc.provider, "", tc.ident); got != tc.want {
 			t.Errorf("%s %s: %q, want %q", tc.provider, tc.ident, got, tc.want)
 		}
 	}

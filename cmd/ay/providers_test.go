@@ -76,7 +76,7 @@ func TestLoginEveryProvider(t *testing.T) {
 			"codex-foo", "gpt-6-luna[1m]", "gpt-5.6-luna[1m]", "250000"},
 		{"codex", "2", "codex-9f-jane@acme.example-plus.json", `{"type":"codex","email":"jane@acme.example"}`, codexPlus,
 			"codex-foo", "gpt-6.2-sol[1m]", "gpt-5.6-luna[1m]", "250000"},
-		{"copilot", "3", copilotFile, `{"type":"copilot","username":"Octo_Cat"}`, copilotSeat,
+		{"copilot", "3\n", copilotFile, `{"type":"copilot","username":"Octo_Cat"}`, copilotSeat,
 			"copilot-foo", "copilot/claude-sonnet-5.5[1m]", "copilot/claude-haiku-5.5[1m]", "190000"},
 		{"antigravity", "4", geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, geminiAll,
 			"gemini-foo", "gemini-4-hydrogen-xhigh[1m]", "gemini-3.5-flash-lite[1m]", "950000"},

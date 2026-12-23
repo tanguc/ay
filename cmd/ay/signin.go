@@ -74,7 +74,7 @@ func (a *app) terminal(o loginOpts) *os.File {
 func menu(c *config.Config, env map[string]string) []ui.Provider {
 	var out []ui.Provider
 	for _, p := range accounts.LoginProviders(c, env) {
-		out = append(out, ui.Provider{ID: p.ID, Label: p.Label, Hint: texts.Hints[p.ID]})
+		out = append(out, ui.Provider{ID: p.ID, Label: p.Label, Hint: texts.Hints[p.ID], AskHost: p.ID == "copilot"})
 	}
 	return out
 }
@@ -82,9 +82,12 @@ func menu(c *config.Config, env map[string]string) []ui.Provider {
 // loginPages is ay login on a terminal. key is the account to sign in
 // again, empty for a new one.
 func (a *app) loginPages(tty *os.File, c *config.Config, o loginOpts, gw, key string) error {
-	l := &ui.Login{Providers: menu(c, a.env), Provider: o.provider, Name: o.name, Only: o.name != "" || key != ""}
+	l := &ui.Login{Providers: menu(c, a.env), Provider: o.provider, Host: o.host, Name: o.name, Only: o.name != "" || key != ""}
 	if key != "" {
 		l.Provider, l.Name = c.Accounts[key].Provider, ""
+		if l.Provider == "copilot" {
+			l.Host = c.Accounts[key].CopilotHost()
+		}
 	}
 	l.SignInNow = l.Provider != ""
 	return a.signIn(tty, l, gw, key, o.noBrowser, o.verbose, ending{})
@@ -94,7 +97,7 @@ func (a *app) loginPages(tty *os.File, c *config.Config, o loginOpts, gw, key st
 func (a *app) signIn(tty *os.File, l *ui.Login, gw, key string, quiet, verbose bool, end ending) error {
 	l.NoBrowser = quiet || noBrowser(a.env)
 	b := &gatewayLogin{a: a, gw: gw, key: key, noBrowser: l.NoBrowser}
-	l.Backend = b
+	l.Backend, l.ParseHost = b, accounts.ParseTenant
 	if err := ui.Run(tty, l); err != nil {
 		return err
 	}
@@ -246,7 +249,7 @@ type gatewayLogin struct {
 	details   []string
 }
 
-func (b *gatewayLogin) SignIn(ctx context.Context, provider string, at func(ui.Address), pasted <-chan string) (ui.SignedIn, error) {
+func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at func(ui.Address), pasted <-chan string) (ui.SignedIn, error) {
 	var no ui.SignedIn
 	c, err := b.a.load()
 	if err != nil {
@@ -281,7 +284,7 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider string, at func(ui.A
 	if key != "" {
 		cred, err = accounts.LoginAgain(c, key, b.a.now, lio)
 	} else {
-		cred, err = accounts.LoginNew(c, b.gw, provider, b.a.now, lio)
+		cred, err = accounts.LoginNew(c, b.gw, provider, host, b.a.now, lio)
 	}
 	if err != nil {
 		if why := out.why(); why != "" && ctx.Err() == nil {
@@ -294,12 +297,12 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider string, at func(ui.A
 		return no, err
 	}
 	if key == "" {
-		key = knownAccount(c, b.gw, provider, ident)
+		key = knownAccount(c, b.gw, provider, host, ident)
 	}
 	if key != "" {
 		return ui.SignedIn{Identity: ident, Name: config.AccountName(key, provider), Known: true}, nil
 	}
-	return ui.SignedIn{Identity: ident, Name: accounts.ProposeName(c, provider, ident)}, nil
+	return ui.SignedIn{Identity: ident, Name: accounts.ProposeName(c, provider, host, ident)}, nil
 }
 
 func (b *gatewayLogin) Check(provider, name string) error {
@@ -314,7 +317,7 @@ func (b *gatewayLogin) Command(provider, name string) string {
 	return newCommand(provider, accounts.CleanName(provider, name))
 }
 
-func (b *gatewayLogin) Save(provider, name, ident string) (ui.Account, error) {
+func (b *gatewayLogin) Save(provider, host, name, ident string) (ui.Account, error) {
 	c, err := b.a.load()
 	if err != nil {
 		return ui.Account{}, err
@@ -327,14 +330,14 @@ func (b *gatewayLogin) Save(provider, name, ident string) (ui.Account, error) {
 	a.stdout, a.stderr = &out, &out
 	key := b.key
 	if key == "" {
-		key = knownAccount(c, b.gw, provider, ident)
+		key = knownAccount(c, b.gw, provider, host, ident)
 	}
 	if acct.Known = key != ""; acct.Known {
 		if err = accounts.Finish(c, key, a.stdout); err == nil {
 			err = a.setupAccount(c, key)
 		}
 	} else {
-		if key, err = a.addAccount(c, b.gw, provider, name, ident); err != nil {
+		if key, err = a.addAccount(c, b.gw, provider, host, name, ident); err != nil {
 			return ui.Account{}, err
 		}
 		err = a.finishNew(key)
