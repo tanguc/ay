@@ -121,7 +121,14 @@ type ending struct {
 // print ends the run with the command to type, and nothing after it.
 func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
 	w := a.stdout
-	gap := func() { fmt.Fprintln(w) }
+	// an unanswered sign-in has left its empty line already
+	blank := len(l.Accounts) == 0
+	gap := func() {
+		if !blank {
+			fmt.Fprintln(w)
+		}
+		blank = false
+	}
 	if len(e.details) > 0 {
 		gap()
 	}
