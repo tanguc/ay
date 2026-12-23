@@ -186,5 +186,14 @@ func explain(err error) error {
 	if p, perr := url.Parse(u.URL); perr == nil {
 		host = p.Hostname()
 	}
-	return fmt.Errorf("cannot reach %s (%v); check your internet connection, and behind a company proxy set HTTPS_PROXY to its address", host, u.Err)
+	return &unreachable{fmt.Sprintf("cannot reach %s (%v); check your internet connection, and behind a company proxy set HTTPS_PROXY to its address", host, u.Err)}
+}
+
+type unreachable struct{ msg string }
+
+func (e *unreachable) Error() string { return e.msg }
+
+// Unreachable reports an error of the network and not of the release.
+func Unreachable(err error) bool {
+	return errors.As(err, new(*unreachable)) || errors.As(err, new(*pageError))
 }

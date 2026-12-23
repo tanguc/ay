@@ -65,7 +65,8 @@ commands:
   doctor                          check config, claude, gateways and credentials
   logs [--copy] [--all]           print versions, checks and recent errors, to copy and paste
                                   when you ask for help; --sent-preview shows the next error report
-  upgrade [--check] [--dry-run]   update ay and the rest of AyStack; --check only says what is new
+  upgrade [--check] [--dry-run]   update ay and the rest of AyStack; --check only says what is new,
+                                  --auto on|off|status is about the updates ay does by itself
   version                         print version and commit
 `
 
@@ -105,6 +106,7 @@ type app struct {
 
 	quiet bool // doctor runs for a report, without the notice
 
+	updater    func() // starts the process that looks for updates, nil = none
 	background func() // starts the process that sends error reports, nil = none
 }
 
@@ -137,7 +139,14 @@ func main() {
 		a.sendReport(context.Background()) // silent, a failed one goes again later
 		return
 	}
-	a.background = a.spawnReport
+	if len(os.Args) == 2 && os.Args[1] == updateCmd {
+		time.AfterFunc(updateLimit+5*time.Minute, func() { os.Exit(0) })
+		syscall.Setpriority(syscall.PRIO_PROCESS, 0, 10)
+		a.autoUpdate(context.Background())
+		return
+	}
+	a.background = func() { a.spawn(reportCmd) }
+	a.updater = func() { a.spawn(updateCmd) }
 	os.Exit(a.dispatch(os.Args[0], os.Args[1:]))
 }
 
@@ -310,7 +319,9 @@ func (a *app) start(plan *launch.Plan) error {
 	if err := launch.RunPre(plan, a.stdin, a.stdout, a.stderr); err != nil {
 		return err
 	}
+	a.tellUpdates()
 	a.startReport()
+	a.startUpdate()
 	return a.exec(plan)
 }
 
@@ -708,6 +719,7 @@ func (a *app) doctor(args []string) error {
 		if n := a.news(); n != "" {
 			fmt.Fprintf(a.stdout, "note %s\n", n)
 		}
+		fmt.Fprintf(a.stdout, "note %s\n", a.updateStatus())
 	}
 	if bad > 0 {
 		fmt.Fprintln(a.stdout, "note ay logs prints a report you can copy and paste when you ask for help")

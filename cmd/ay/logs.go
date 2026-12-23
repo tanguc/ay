@@ -15,6 +15,7 @@ import (
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/launch"
 	"github.com/tanguc/ay/internal/report"
+	"github.com/tanguc/ay/internal/upgrade"
 )
 
 const logsUsage = "usage: ay logs [--copy] [--all] | ay logs --sent-preview"
@@ -98,6 +99,10 @@ func (a *app) reportText(all bool) string {
 	}
 	if n := a.news(); n != "" {
 		fmt.Fprintf(&b, "  note %s\n", n)
+	}
+	fmt.Fprintf(&b, "  note %s\n", clean.Text(a.updateStatus().String()))
+	if skip := upgrade.Skipped(a.home); len(skip) > 0 {
+		fmt.Fprintf(&b, "  note not tried again by itself: %s\n", join(skip))
 	}
 
 	since, title, limit := now.Add(-24*time.Hour), "errors in the last 24 hours", logsRecent

@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	upgradeUsage   = "usage: ay upgrade [--check | --dry-run]"
+	upgradeUsage   = "usage: ay upgrade [--check | --dry-run | --auto on|off|status]"
 	installCommand = "curl -fsSL https://ay.sergentanguc.com/download | bash"
 )
 
@@ -33,6 +33,9 @@ var errNewer = errors.New("a newer version is available")
 // upgradeCmd downloads the installer and lets it take the place of this
 // process, so that it can replace the ay binary.
 func (a *app) upgradeCmd(args []string) error {
+	if len(args) == 2 && args[0] == "--auto" {
+		return a.autoCmd(args[1])
+	}
 	var check, dry bool
 	for _, x := range args {
 		switch x {

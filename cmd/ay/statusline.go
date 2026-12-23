@@ -30,6 +30,7 @@ const statuslineUsage = `usage: ay statusline [--segment]             print the 
 func (a *app) statuslineCmd(args []string) error {
 	if len(args) == 0 || len(args) == 1 && args[0] == "--segment" {
 		a.printStatusline(len(args) == 1)
+		a.startUpdate() // a session can stay open for days
 		return nil
 	}
 	yes, no := true, false

@@ -37,7 +37,7 @@ type Installed struct {
 
 // Read returns nil when the installer was never run for this home.
 func Read(home string) *Installed {
-	dir := filepath.Join(home, ".local", "share", "ay-shipyard")
+	dir := shipyardDir(home)
 	state, err := os.ReadFile(filepath.Join(dir, "state"))
 	if err != nil {
 		return nil

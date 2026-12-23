@@ -21,7 +21,7 @@
 | `ay mcp` | the MCP server agents use to change the status line, on stdin and stdout |
 | `ay doctor` | check config, `claude`, gateways, credentials and pins |
 | `ay logs [--copy] [--all] [--sent-preview]` | print versions, checks and recent errors as text to copy and paste when you ask for help (see [Asking for help](#asking-for-help)) |
-| `ay upgrade [--check \| --dry-run]` | update `ay` and the other parts of AyStack you have; `ay update` is the same (see [Updating](#updating)) |
+| `ay upgrade [--check \| --dry-run \| --auto on\|off\|status]` | update `ay` and the other parts of AyStack you have; `ay update` is the same (see [Updating](#updating)) |
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
 
@@ -75,16 +75,34 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 |---|---|
 | `--check` | show the installed and the newest version of every part, change nothing. Exit code 0: nothing new, 10: there is a newer version, 1: the check failed |
 | `--dry-run` | run the installer with `--dry-run`: it prints what it would do and changes nothing |
+| `--auto on`, `--auto off` | turn [automatic updates](#automatic-updates) on or off |
+| `--auto status` | show whether they are on, the last check and the last result |
 
 Claude Code windows that are open during an upgrade keep the old version until you close them and start `ay` again.
 
 `ay upgrade` refuses to run when the installer did not install this `ay`, and when you built it from a checkout.
 
-`ay doctor` and `ay logs` tell you when there is a new version. They look at GitHub once a day at most, and not at all when [error reports](#error-reports) are off. Nothing else looks for new versions by itself.
+`ay doctor` and `ay logs` tell you when there is a new version. They look at GitHub once a day at most, and not at all when [error reports](#error-reports) are off.
 
 `ay doctor` also fails when your terminal starts another `ay` than the one that gets the updates, and names both files.
 
 The installer comes from `ay.sergentanguc.com/download`, which counts downloads with their IP address, or from GitHub when that does not answer. With error reports turned off, `ay` goes to GitHub right away.
+
+### Automatic updates
+
+A released `ay` that the installer put on this Mac keeps itself and the other parts up to date. When a session starts, and while its status line is on the screen, `ay` looks at GitHub for new versions, once an hour at most. If there is one, a separate process downloads the installer, checks it as `ay upgrade` does, and runs it with `--unattended`. Your session does not wait for it and nothing appears in your terminal. The process never asks for a password and never uses `sudo`.
+
+| What happened | What you see |
+|---|---|
+| updated | the next start says once `ay was updated to 0.14.0`, and names the gateway and ay-bar when they were too |
+| a part is in use | nothing; `ay` tries again an hour later |
+| the update needs you, for example a password | the next start says once `Update ready, run ay upgrade` |
+| the new version did not work | the installer puts the old one back and does not try that version again by itself; the next start says so once |
+| the update failed | nothing; `ay` tries again after a day, or when there is a newer version |
+
+`ay upgrade --auto status`, `ay doctor` and `ay logs` show the last check and the last result. An update that failed or was undone is also one of the errors in `ay logs` and in the [error reports](#error-reports), if those are on.
+
+To turn automatic updates off, run `ay upgrade --auto off`, which creates the file `~/.config/ay/no-auto-upgrade`, or set `AY_AUTO_UPGRADE=0`. They are also off as root, when `CI` is set, and wherever `ay upgrade` refuses to run. `ay upgrade` works either way, and also tries a version again that did not work.
 
 ## Asking for help
 

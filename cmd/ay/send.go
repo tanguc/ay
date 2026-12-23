@@ -44,14 +44,15 @@ func released() bool { return report.Release(version) != "" }
 
 func ownVersion() string { return strings.Fields(versionString())[1] }
 
-// spawnReport goes through a shell that leaves at once, so that launchd
-// adopts the process and Claude Code gets no child it does not know.
-func (a *app) spawnReport() {
+// spawn starts ay with a command that works apart from the terminal. It goes
+// through a shell that leaves at once, so that launchd adopts the process and
+// Claude Code gets no child it does not know.
+func (a *app) spawn(command string) {
 	exe, err := filepath.EvalSymlinks(a.exe)
 	if err != nil {
 		return
 	}
-	cmd := exec.Command("/bin/sh", "-c", `"$0" `+reportCmd+` </dev/null >/dev/null 2>&1 &`, exe)
+	cmd := exec.Command("/bin/sh", "-c", `"$0" `+command+` </dev/null >/dev/null 2>&1 &`, exe)
 	cmd.Env = launch.EnvList(a.env)
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
