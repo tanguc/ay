@@ -362,7 +362,12 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 			if n != c.AccountProfile(p.Account) {
 				continue
 			}
-			switch miss, err := a.missingModels(c, m, p.Account, id, 0); {
+			// right after ay fix-aliases the gateway may still be reading the file
+			wait := a.modelWait
+			if wait == 0 {
+				wait = 2 * time.Second
+			}
+			switch miss, err := a.missingModels(c, m, p.Account, id, wait); {
 			case err != nil:
 				fmt.Fprintf(a.stdout, "note profile %s: models not checked: %v\n", n, err)
 			case len(miss) > 0:
