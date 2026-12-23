@@ -9,14 +9,14 @@ import (
 	"golang.org/x/term"
 )
 
-const minWidth, minHeight = 50, 16
+const minWidth, minHeight = 40, 12
 
-// ErrTerminated is a kill -TERM while a screen was open. The terminal is
+// ErrTerminated is a kill -TERM while a question was open. The terminal is
 // back to normal by the time Run returns it.
 var ErrTerminated = errors.New("terminated")
 
-// Unusable says why this terminal cannot show the interface, so the caller
-// asks its plain questions instead.
+// Unusable says why this terminal cannot be used for the questions, so the
+// caller asks its plain ones instead.
 type Unusable struct{ Why string }
 
 func (e *Unusable) Error() string { return e.Why }
@@ -45,36 +45,21 @@ func Open() (*os.File, error) {
 	return tty, nil
 }
 
-// Run shows a Form or Login until it is done.
-func Run(tty *os.File, m tea.Model) error {
+// Run asks until the user is done or leaves.
+func Run(tty *os.File, l *Login) error {
 	// Enter pressed while something was downloading must not answer a
 	// question nobody has seen
 	flushInput(int(tty.Fd()))
-	p := tea.NewProgram(m, tea.WithInput(tty), tea.WithOutput(tty))
-	l, isLogin := m.(*Login)
-	if isLogin {
-		l.send = p.Send
-		// also after a panic or kill, so no sign-in outlives the screen
-		defer func() { l.stop() }()
-	}
+	p := tea.NewProgram(l, tea.WithInput(tty), tea.WithOutput(tty))
+	l.send = p.Send
+	// also after a panic or kill, so no sign-in outlives the screen
+	defer l.stop()
 	_, err := p.Run()
-	switch {
-	case errors.Is(err, tea.ErrInterrupted):
-		// kill -INT; the Ctrl-C key arrives as a key
-		if f, ok := m.(*Form); ok {
-			f.Left = true
-		} else if isLogin {
-			l.quit()
-		}
-		return nil
-	case err != nil:
-		return err
-	}
-	if f, ok := m.(*Form); ok && !f.Done && !f.Left {
+	if errors.Is(err, tea.ErrInterrupted) { // kill -INT; Ctrl-C is a key
 		return ErrTerminated
 	}
-	if isLogin && !l.Left && l.page != donePage {
+	if err == nil && !l.over {
 		return ErrTerminated
 	}
-	return nil
+	return err
 }

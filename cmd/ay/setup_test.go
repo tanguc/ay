@@ -139,9 +139,7 @@ func (s *session) see(want string) {
 
 const (
 	kEnter = "\r"
-	kUp    = "\x1b[A"
 	kDown  = "\x1b[B"
-	kRight = "\x1b[C"
 	kLeft  = "\x1b[D"
 	kEsc   = "\x1b"
 	kBack  = "\x7f"
@@ -164,14 +162,14 @@ func (s *session) end(code int) string {
 		s.t.Errorf("exit %d, want %d:\n%s", got, code, s.screen())
 	}
 	time.Sleep(50 * time.Millisecond) // the last output
-	if s.emu.IsAltScreen() {
-		s.t.Error("still on the alternate screen")
-	}
 	modes, _ := os.ReadFile(s.modes)
 	if m := strings.Fields(string(modes)); len(m) != 2 || m[0] != m[1] {
 		s.t.Errorf("the terminal mode was not restored: %q", m)
 	}
 	raw := s.output()
+	if strings.Contains(raw, "\x1b[?1049h") {
+		s.t.Error("used the alternate screen")
+	}
 	if strings.LastIndex(raw, "\x1b[?25l") > strings.LastIndex(raw, "\x1b[?25h") {
 		s.t.Error("the cursor is still hidden")
 	}
@@ -190,73 +188,150 @@ func wantLines(t *testing.T, got string, want ...string) {
 	}
 }
 
-func TestDemoAllDefaults(t *testing.T) {
-	s := startAy(t, 80, 24, nil, "setup", "--demo")
-	s.see("[ Install ]")
-	s.keys(kEnter, kEnter, kEnter, kEnter, kEnter, kEnter)
-	s.see("Press Enter to install")
+func demo(t *testing.T, cols, rows uint16, env []string, args ...string) *session {
+	t.Helper()
+	s := startAy(t, cols, rows, append([]string{"SHELL=/bin/zsh"}, env...), append([]string{"setup", "--demo"}, args...)...)
+	return s
+}
+
+const demoAll = `AyStack installer, demo: nothing is installed, changed or sent
+Install statistics are sent with your IP address; --no-telemetry turns them off
+
+Account       Claude
+Claude Code   install it
+gateway       installed, runs in the background
+bulkhead      installed
+ay            installed
+ay-bar        installed, it is in the menu bar
+PATH          ~/.local/bin added in ~/.zshrc
+Claude Code   installed
+
+Opening your browser for Claude. If it doesn't open, go to:
+https://example.com/oauth/authorize?client_id=demo-claude&redirect_uri=http%3A%2
+F%2Flocalhost%3A1455%2Fauth%2Fcallback&response_type=code&scope=openid+email+pro
+file+offline_access&code_challenge=demodemodemodemodemodemodemodemodemodemo&code
+_challenge_method=S256&state=0123456789abcdef0123456789abcdef
+
+Signed in     foobar@gmail.com
+Name          foobar
+
+Claude Code will run commands and edit files without asking you. To be asked,
+set skip_permissions: false in ~/.config/ay/config.yaml
+
+Open a new terminal and type: ay-claude-foobar`
+
+func TestDemoEnterAllTheWay(t *testing.T) {
+	s := demo(t, 80, 30, nil)
+	s.see("Which account")
 	s.keys(kEnter)
-	s.see("Which provider")
-	s.keys(kDown, kEnter)
-	s.see("https://example.com/oauth")
+	s.see("Install it?")
 	s.keys(kEnter)
-	s.see("Command: ay-codex-foobar")
+	s.see("Waiting for the browser")
 	s.keys(kEnter)
-	s.see("Add another account?  ( ) Yes  (x) No")
+	s.see("Command: ay-claude-foobar")
 	s.keys(kEnter)
-	out := s.end(0)
-	wantLines(t, out, "Demo: nothing was installed", "components        gateway,bulkhead,ay,ay-bar", "claude_code       yes",
-		"path              yes", "skip_permissions  no", "telemetry         yes", "login             yes",
-		"Signed in as foobar@gmail.com. To use it, run: ay-codex-foobar")
-	if strings.Contains(out, "Esc") {
-		t.Errorf("a screen was left behind:\n%s", out)
+	s.see("Add another account?")
+	s.keys(kEnter)
+	if out := s.end(0); out != demoAll {
+		t.Errorf("transcript:\n%s", out)
 	}
 }
 
 func TestDemoGoingBackChangesAnswers(t *testing.T) {
-	s := startAy(t, 80, 24, nil, "setup", "--demo")
-	s.see("[ Install ]")
-	s.keys(kEnter, kEnter, kEnter, kEnter, kEnter, kEnter)
-	s.see("Press Enter to install")
-	s.keys(kUp, kRight, kUp, kRight, kUp, " ", kUp, kUp, kUp, " ")
-	s.see("> [x] logbook")
-	s.keys(kUp, " ")
-	s.see("> [ ] ay-bar")
-	s.keys(kDown, kDown, "\x1b[200~me@192.0.2.10\n\x1b[201~")
-	s.see("me@192.0.2.10")
-	s.keys(kEnter, kEnter, kEnter, kEnter, kEnter, kEnter, kEnter)
-	wantLines(t, s.end(0), "components        gateway,bulkhead,logbook,ay\n", "logbook_receiver  me@192.0.2.10", "telemetry         no", "skip_permissions  yes", "Next: run ay login")
+	s := demo(t, 80, 40, nil, "--claude", "old")
+	s.see("Which account")
+	s.keys("3")
+	s.see("Update it?")
+	s.keys(kLeft)
+	s.see("> 3. GitHub Copilot")
+	s.keys(kDown, kDown, kEnter) // round to Claude, then Codex
+	s.see("Account       ChatGPT / Codex")
+	s.keys("n")
+	s.see("Waiting for the browser")
+	s.keys(kLeft)
+	s.see("> 2. ChatGPT / Codex")
+	s.keys("3")
+	s.see("Enter this code there: DEMO-1234")
+	s.see("Waiting for the browser")
+	s.keys(kEnter)
+	s.see("Command: ay-copilot-foobar")
+	s.keys("\x1b[200~-home\n\x1b[201~")
+	s.see("Command: ay-copilot-foobar-home")
+	s.keys(strings.Repeat(kBack, 11), "work")
+	s.see("copilot account work already exists")
+	s.keys(kEnter, "2")
+	s.see("Command: ay-copilot-work2")
+	s.keys(kEnter)
+	s.see("Add another account?")
+	s.keys(kEnter)
+	out := s.end(0)
+	wantLines(t, out, "Claude Code   don't update it", "ay needs Claude Code first: claude update", "Account       GitHub Copilot")
+	if !strings.HasSuffix(out, "\nOpen a new terminal and type: ay-copilot-work2") {
+		t.Errorf("the end:\n%s", out)
+	}
 }
 
-func TestDemoCancel(t *testing.T) {
+func TestDemoClaudeCodeRecentIsNotMentioned(t *testing.T) {
+	s := demo(t, 80, 30, nil, "--claude=current")
+	s.see("Which account")
+	s.keys(kEnter)
+	s.see("Waiting for the browser")
+	if strings.Contains(s.screen(), "Claude Code") {
+		t.Errorf("screen:\n%s", s.screen())
+	}
+	s.keys("\x03")
+	if out := s.end(0); !strings.HasSuffix(out, "type: ay login") {
+		t.Errorf("the end:\n%s", out)
+	}
+}
+
+func TestDemoLeaving(t *testing.T) {
 	for name, key := range map[string]string{"esc": kEsc, "ctrl-c": "\x03"} {
 		t.Run(name, func(t *testing.T) {
-			s := startAy(t, 80, 24, nil, "setup", "--demo")
-			s.see("[ Install ]")
+			s := demo(t, 80, 24, nil)
+			s.see("Which account")
 			s.keys(kDown, key)
-			if out := s.end(130); out != "You left the setup. Nothing was installed or changed." {
-				t.Errorf("screen:\n%s", out)
+			out := s.end(130)
+			wantLines(t, out, "Nothing was installed or changed.", "ay login")
+			if strings.Contains(out, "Which account") {
+				t.Errorf("the question is still there:\n%s", out)
 			}
 		})
 	}
 }
 
 func TestDemoKilled(t *testing.T) {
-	s := startAy(t, 80, 24, nil, "setup", "--demo")
-	s.see("[ Install ]")
+	s := demo(t, 80, 24, nil)
+	s.see("Which account")
 	syscall.Kill(-s.cmd.Process.Pid, syscall.SIGTERM)
 	s.end(143)
 }
 
-func TestDemoNarrowAndResized(t *testing.T) {
-	s := startAy(t, 60, 24, nil, "setup", "--demo")
-	s.see("Esc leave")
-	wantLines(t, s.screen(), "stored with your IP address", "[ Install ]", "[ ] logbook   archives every request")
-	s.emu.Resize(100, 30)
-	pty.Setsize(s.pty, &pty.Winsize{Cols: 100, Rows: 30})
-	s.see("( ) Off  stored with your IP address")
-	s.keys(kEsc)
-	s.end(130)
+func TestDemoNarrowAtTheBottomAndResized(t *testing.T) {
+	// 14 rows: the whole run scrolls
+	s := demo(t, 60, 14, nil)
+	s.see("Ctrl-C to leave")
+	s.keys(kDown, kEnter)
+	s.see("> Yes  with Anthropic's own installer")
+	s.emu.Resize(100, 14)
+	pty.Setsize(s.pty, &pty.Winsize{Cols: 100, Rows: 14})
+	s.keys(kEnter)
+	s.see("Waiting for the browser")
+	s.keys(kEnter)
+	s.see("Command: ay-codex-foobar")
+	s.keys(kEnter)
+	s.see("> No")
+	s.keys(kEnter)
+	wantLines(t, s.end(0), "Name          foobar\n", "type: ay-codex-foobar")
+}
+
+func TestDemoOverSSHOpensNoBrowser(t *testing.T) {
+	s := demo(t, 80, 30, []string{"SSH_CONNECTION=192.0.2.1 1 192.0.2.2 22"}, "--claude=current")
+	s.see("Which account")
+	s.keys("1")
+	s.see("To sign in to Claude, open this in a browser:")
+	s.keys("\x03")
+	s.end(0)
 }
 
 // colours are SGR 30 to 37 and 38, 40 and up
@@ -267,8 +342,8 @@ func TestDemoNoColor(t *testing.T) {
 		env    []string
 		colour bool
 	}{{nil, true}, {[]string{"NO_COLOR=1"}, false}} {
-		s := startAy(t, 80, 24, tc.env, "setup", "--demo")
-		s.see("> [x] ay ")
+		s := demo(t, 80, 24, tc.env)
+		s.see("> 1. Claude")
 		s.keys(kEsc)
 		s.end(130)
 		if got := colourRe.MatchString(s.output()); got != tc.colour {
@@ -277,7 +352,7 @@ func TestDemoNoColor(t *testing.T) {
 	}
 }
 
-func TestDemoWithoutAScreen(t *testing.T) {
+func TestDemoWithoutATerminal(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		cols, rows uint16
@@ -285,12 +360,12 @@ func TestDemoWithoutAScreen(t *testing.T) {
 		want       string
 	}{
 		{"dumb", 80, 24, []string{"TERM=dumb"}, "cannot move the cursor"},
-		{"small", 40, 10, nil, "too small"},
+		{"small", 30, 10, nil, "too small"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := startAy(t, tc.cols, tc.rows, tc.env, "setup", "--demo")
+			s := demo(t, tc.cols, tc.rows, tc.env)
 			out := strings.ReplaceAll(s.end(3), "\n", "")
-			wantLines(t, out, "no setup screen here", tc.want)
+			wantLines(t, out, "cannot ask here", tc.want)
 		})
 	}
 	t.Run("no tty", func(t *testing.T) {
@@ -304,34 +379,13 @@ func TestDemoWithoutAScreen(t *testing.T) {
 	})
 }
 
-func TestDemoTakenNameAndCancelledSignIn(t *testing.T) {
-	s := startAy(t, 80, 24, nil, "setup", "--demo")
-	s.see("[ Install ]")
-	s.keys(kEnter, kEnter, kEnter, kEnter, kEnter, kEnter, kEnter)
-	s.see("Which provider")
-	s.keys(kEnter)
-	s.see("Waiting for you")
-	s.keys(kEsc)
-	s.see("Which provider")
-	s.keys(kEnter)
-	s.see("https://example.com/oauth")
-	s.keys(kEnter)
-	s.see("Name     foobar")
-	s.keys(strings.Repeat(kBack, 6), "work")
-	s.see("account work already exists")
-	s.keys(kEnter, "2")
-	s.see("Command: ay-claude-work2")
-	s.keys("\x03")
-	wantLines(t, s.end(130), "foobar@gmail.com is signed in but has no name yet")
-}
-
-func TestDemoIgnoresKeysTypedBeforeTheScreen(t *testing.T) {
-	s := startAy(t, 80, 24, []string{"DELAY=1"}, "setup", "--demo")
+func TestDemoIgnoresKeysTypedBeforeTheQuestion(t *testing.T) {
+	s := demo(t, 80, 24, []string{"DELAY=1"})
 	s.keys(strings.Repeat(kEnter, 9))
-	s.see("> [x] ay ")
+	s.see("> 1. Claude")
 	time.Sleep(200 * time.Millisecond)
-	if !strings.Contains(s.screen(), "> [x] ay ") {
-		t.Errorf("early keys moved the focus:\n%s", s.screen())
+	if !strings.Contains(s.screen(), "> 1. Claude") {
+		t.Errorf("early keys answered:\n%s", s.screen())
 	}
 	s.keys(kEsc)
 	s.end(130)

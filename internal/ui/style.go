@@ -1,25 +1,23 @@
-// Package ui is ay's terminal interface: a form with one row per question
-// and the ay login pages. It only draws and reads keys; what the answers
-// mean belongs to the caller.
+// Package ui is ay's terminal interface: one question at a time in the normal
+// terminal, answered ones stay above as a transcript. It only draws and reads keys;
+// the work is the caller's Backend.
 package ui
 
 import (
 	"strings"
 	"unicode"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
 // only the 16 theme colours, so light and dark themes both stay readable;
-// NO_COLOR drops the colours and keeps bold, faint and reverse
+// NO_COLOR drops the colours and keeps bold and faint
 const (
-	bold    = "\x1b[1m"
-	faint   = "\x1b[2m"
-	reverse = "\x1b[7m"
-	accent  = "\x1b[1;36m"
-	red     = "\x1b[31m"
-	reset   = "\x1b[m"
+	bold   = "\x1b[1m"
+	faint  = "\x1b[2m"
+	accent = "\x1b[1;36m"
+	red    = "\x1b[31m"
+	reset  = "\x1b[m"
 )
 
 func paint(style, s string) string {
@@ -54,45 +52,9 @@ func pad(s string, width int) string {
 	return s
 }
 
-// page is one screen: a list that scrolls when the window is too small
-// for it, and a footer that always stays in view.
-type page struct {
-	body   []string
-	footer []string
-	focus  int // body line to keep in view
-	cursor *tea.Cursor
+// answered is a question that is done: one dim line that stays.
+func answered(label, value string) string {
+	return paint(faint, pad(label, labelWidth)+value)
 }
 
-func (p page) view(width, height int) tea.View {
-	body, footer := p.body, p.footer
-	if len(footer) > 1 && len(footer) > height/2 {
-		footer = footer[len(footer)-1:]
-	}
-	top := 0
-	if room := max(height-len(footer), 1); len(body) > room {
-		top = min(max(p.focus-room/2, 0), len(body)-room)
-		body = body[top : top+room]
-	}
-	lines := append(append([]string{}, body...), footer...)
-	for i, l := range lines {
-		lines[i] = ansi.Truncate(l, width, "")
-	}
-	v := tea.NewView(strings.Join(lines, "\n"))
-	v.AltScreen = true
-	if p.cursor != nil {
-		c := *p.cursor
-		c.Y -= top
-		if c.Y >= 0 && c.Y < len(body) && c.X < width {
-			v.Cursor = &c
-		}
-	}
-	return v
-}
-
-func header(title, sub string, width int) []string {
-	out := []string{paint(bold, title)}
-	for _, l := range wrap(sub, width) {
-		out = append(out, paint(faint, l))
-	}
-	return append(out, "")
-}
+const labelWidth = 14
