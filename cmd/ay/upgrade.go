@@ -69,6 +69,10 @@ func (a *app) upgradeCmd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("ay upgrade: %w", err)
 	}
+	if older := upgrade.AyIn(script); upgrade.Newer(older, version) {
+		fmt.Fprintf(a.stdout, "This ay is %s and the newest installer still brings %s, so nothing was changed. Try again later.\n", version, older)
+		return nil
+	}
 	path, err := a.saveInstaller(script)
 	if err != nil {
 		return fmt.Errorf("save the installer: %w", err)

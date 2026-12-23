@@ -445,16 +445,18 @@ func (c Cleaner) path(p string) string {
 		return api
 	}
 	parts := strings.Split(p, "/")
+	// ordinary words count as folder names in the home folder and below a hidden one
+	words := !strings.HasPrefix(p, "~")
 	for i, s := range parts {
 		low := strings.ToLower(s)
-		if s == "" || s == "~" && i == 0 || s == "." || s == ".." || pathSegments[low] || vocabulary[low] && !strings.HasPrefix(p, "~") {
+		if s == "" || s == "~" && i == 0 || s == "." || s == ".." || pathSegments[low] || vocabulary[low] && words {
 			continue
 		}
 		if w, ok := c.compound(s); ok {
 			parts[i] = w
 			continue
 		}
-		parts[i] = "<x>"
+		parts[i], words = "<x>", false
 	}
 	return strings.Join(parts, "/")
 }

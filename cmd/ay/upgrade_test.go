@@ -20,6 +20,9 @@ const stubInstaller = `#!/bin/bash
 # ay-shipyard: a stub that writes down how it was called
 {
 SHIPYARD_VERSION=0.9.0
+: <<'EOF'
+ay.version=0.13.0
+EOF
 printf '%s\n' "$*" >"$HOME/args"
 exit $?
 }
@@ -151,6 +154,21 @@ func TestUpgradeRefuses(t *testing.T) {
 	for _, args := range [][]string{{"upgrade", "--force"}, {"upgrade", "--check", "--dry-run"}} {
 		if code := h.app.main(args); code != 2 || len(h.asked) != 0 {
 			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}
+
+// an installer can lag behind a release of ay
+func TestUpgradeNeverGoesBack(t *testing.T) {
+	for _, args := range [][]string{{"upgrade"}, {"upgrade", "--dry-run"}} {
+		h := newUpgradeHarness(t)
+		version = "0.14.0"
+		if code := h.app.main(args); code != 0 {
+			t.Fatalf("exit %d: %s", code, h.errOut.String())
+		}
+		want(t, h.out.String(), "This ay is 0.14.0 and the newest installer still brings 0.13.0, so nothing was changed")
+		if h.ran != nil {
+			t.Errorf("ran %v", h.ran)
 		}
 	}
 }

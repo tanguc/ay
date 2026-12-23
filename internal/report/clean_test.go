@@ -18,6 +18,7 @@ func TestText(t *testing.T) {
 		{"account timeout has no profile", "account <text> has no profile"},
 		{"read config: open /Users/dana/.config/ay/config.yaml: no such file or directory", "read config: open ~/.config/ay/config.yaml: no such file or directory"},
 		{"open /Users/dana/Clients/globex/key.pem: permission denied", "open ~/<x>/<x>/<x>: permission denied"},
+		{"updates go to /private/tmp/globex/try/bin/ay", "updates go to /private/tmp/<x>/<x>/bin/ay"},
 		{"open /Users/erin/.zshrc: permission denied", "open ~/.zshrc: permission denied"},
 		{`Get "http://127.0.0.1:8317/v1/models": dial tcp 127.0.0.1:8317: connect: connection refused`, "Get http://localhost:8317/v1/models: dial tcp localhost:8317: connect: connection refused"},
 		{"dial tcp 10.20.30.40:443: i/o timeout", "dial tcp <ip>:443: i/o timeout"},

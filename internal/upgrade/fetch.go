@@ -100,6 +100,16 @@ func verify(script []byte) (string, error) {
 	return string(m[1]), nil
 }
 
+var ayRe = regexp.MustCompile(`(?m)^ay\.version=(\d+\.\d+\.\d+)$`)
+
+// AyIn is the version of ay an installer brings, "" when it does not say.
+func AyIn(script []byte) string {
+	if m := ayRe.FindSubmatch(script); m != nil {
+		return string(m[1])
+	}
+	return ""
+}
+
 // Newest lists the version of every component in the newest release.
 func (s Source) Newest(ctx context.Context) (map[string]string, error) {
 	b, err := s.get(ctx, s.Releases+"/latest/download/manifest.txt")
