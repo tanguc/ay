@@ -113,7 +113,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -143,6 +143,8 @@ func (a *app) main(args []string) int {
 		err = a.doctor(rest)
 	case "default":
 		err = a.defaultCmd(rest)
+	case "setup":
+		return a.setup(rest)
 	case "version":
 		fmt.Fprintln(a.stdout, versionString())
 	case "help", "-h", "--help":
