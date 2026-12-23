@@ -31,7 +31,7 @@ The whole run is:
 3. For the other providers, picks the models (see [Models](#models-of-codex-copilot-and-gemini-accounts)).
 4. Makes a pin: a new random client key in the gateway's `access.api-keys`, and an ay-bulkhead pin named after the account that lets that key reach only the account's credential file. It enables `account-scope` and adds it to `plugins.require` if needed. All of that goes to the gateway in one management API call, guarded by the config's ETag, so a running gateway picks it up without a restart.
 5. Writes profile `<provider>-<name>` into your config, which runs Claude Code with the pin key. The first account's profile becomes the default. When there is no `default:` but plain `ay` was running the only Claude account profile, that one is written as the default, so it stays what plain `ay` runs. If the profile already exists for the account, only its `key_sha256` is set. A profile of that name you wrote for something else is left alone.
-6. Links the command (see [Profile commands](commands.md#profile-commands)), and `ay-codex` or `ay-copilot` for the first account of that provider. An `ay-<name>` command an older version made for a Claude account is replaced by `ay-claude-<name>`.
+6. Links the command (see [Profile commands](commands.md#profile-commands)), and `ay-claude` for all Claude accounts when this is the second one. An `ay-<name>` command an older version made for a Claude account is replaced by `ay-claude-<name>`.
 
 It ends with a short summary: the account, who signed in and the command to run, `run: ay-codex-work` (`run: ay codex-work` when the command could not be made, with the reason above it). When the account is the default it adds that plain `ay` runs it too.
 

@@ -40,9 +40,9 @@ const usage = `usage: ay
 
 ay starts claude code on the default profile, ay-claude-work on the Claude
 account called work, ay-codex-work on the ChatGPT account called work.
-ay-codex and ay-copilot start that provider's first account, and
-ay-<profile> any other profile. ay <name> does the same; ay work is enough
-when only one account is called work.
+With several Claude accounts, ay-claude uses them all. ay-<profile> starts
+any other profile. ay <name> does the same; ay work is enough when only one
+account is called work.
 
 commands:
   run <profile> [claude args...]  start a profile by its exact name

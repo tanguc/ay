@@ -4,7 +4,7 @@
 |---|---|
 | `ay` | start Claude Code on the default profile (see below) |
 | `ay-<provider>-<name> [claude args...]` | start Claude Code on that account: `ay-claude-work`, `ay-codex-work -c`, `ay-copilot-work --model x` |
-| `ay-codex`, `ay-copilot` | start that provider's first account, unless you have a profile of that name (`ay-gemini` too, for [Gemini accounts](accounts.md#gemini)) |
+| `ay-claude` | start Claude Code on all your Claude accounts; exists once you have two |
 | `ay-<profile> [claude args...]` | start any other profile |
 | `ay <name> [claude args...]` | the same as `ay-<name>`. `ay work` also works while only one account is called work; with several it lists their commands and exits 2 |
 | `ay run <profile> [claude args...]` | the same with the exact profile name; build the environment, then exec `claude` |
@@ -60,13 +60,13 @@ Every profile can also be a command of its own: `ay links` puts one symlink per 
 | Profile | Command |
 |---|---|
 | `claude-work`, written by `ay login` | `ay-claude-work` |
-| `codex-work`, written by `ay login` | `ay-codex-work`, and `ay-codex` for the first Codex account |
+| `codex-work`, written by `ay login` | `ay-codex-work` |
 | `glm`, written by you | `ay-glm` |
-| `claude` (no account) | `ay-claude` |
+| `claude` (no account), written by the installer | `ay-claude`, while there is no account yet, or at least two Claude accounts: it uses them all |
 
-A profile you call `codex`, `copilot` or `gemini` always wins over the short command of that provider's first account, the first one under `accounts:`. A profile named like an ay command (`list`, `login` and the rest) gets no command.
+`ay codex` starts the first Codex account under `accounts:`, unless a profile has that name; the same goes for `copilot` and `gemini`. A profile named like an ay command (`list`, `login` and the rest) gets no command.
 
-Older versions made `ay-<name>` for Claude accounts. `ay links` and the next `ay login` replace those with `ay-claude-<name>`.
+Older versions made `ay-<name>` for Claude accounts. `ay links` and the next `ay login` replace those with `ay-claude-<name>`, and `ay-codex`, `ay-copilot` and `ay-gemini` with the command of the account.
 
 ```sh
 ay links             # create or update the links, remove the ones no profile has anymore

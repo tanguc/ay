@@ -48,8 +48,8 @@ func TestCommandsAreTheProfileNames(t *testing.T) {
 			t.Errorf("%s: %q", n, m.Cmd[n])
 		}
 	}
-	if len(m.Notes) != 0 || len(m.Short) != 0 {
-		t.Errorf("notes %v short %v", m.Notes, m.Short)
+	if len(m.Notes) != 0 {
+		t.Errorf("notes %v", m.Notes)
 	}
 	// ay-gmail is profile gmail's, claude-plain has no account
 	if got, want := Renamed(c, m), map[string]string{"ay-acme-fable": "ay-claude-acme-fable"}; !reflect.DeepEqual(got, want) {
@@ -57,36 +57,48 @@ func TestCommandsAreTheProfileNames(t *testing.T) {
 	}
 }
 
-func TestCommandsShortcuts(t *testing.T) {
-	src := `version: 1
+// one account, one command; ay-claude is for several Claude accounts
+func TestOneCommandPerAccount(t *testing.T) {
+	head := `version: 1
 gateways: {main: {url: "http://127.0.0.1:1", config: /x/gw.yaml}}
-accounts:
-  codex-zoe: {provider: codex, gateway: main, email: z@example.com}
-  codex-amy: {provider: codex, gateway: main, email: a@example.com}
-  gemini-amy: {provider: antigravity, gateway: main, email: a@example.com}
-  copilot-new: {provider: copilot, gateway: main}
-  copilot-amy: {provider: copilot, gateway: main, user: amy}
-profiles:
-  codex-zoe: {account: codex-zoe, model: m}
-  codex-amy: {account: codex-amy, model: m}
-  gemini-amy: {account: gemini-amy, model: m}
-  copilot-amy: {account: copilot-amy, model: m}
+claude_models: {opus: claude-opus-5-6, sonnet: claude-sonnet-5-6, haiku: claude-haiku-5-5}
 `
+	acct := func(n string) string {
+		return "  " + n + ": {provider: claude, gateway: main, email: " + n + "@example.com}\n"
+	}
+	prof := func(n string) string { return "  claude-" + n + ": {account: " + n + ", account_models: true}\n" }
+	starter := "  claude: {gateway: main, models: {opus: \"{opus}\", sonnet: \"{sonnet}\", haiku: \"{haiku}\", main: \"{opus}\"}}\n"
+	codex := "  codex-amy: {provider: codex, gateway: main, email: a@example.com}\n"
 	for _, tc := range []struct {
-		extra string
-		want  map[string]string
+		name, src, pooled string
+		cmds              []string
+		renamed           map[string]string
 	}{
-		// the first in the file, not in the alphabet; an account with no
-		// profile is passed over
-		{"", map[string]string{"ay-codex": "codex-zoe", "ay-gemini": "gemini-amy", "ay-copilot": "copilot-amy"}},
-		{"  codex: {model: mine}\n", map[string]string{"ay-gemini": "gemini-amy", "ay-copilot": "copilot-amy"}},
+		{"no account", "profiles:\n" + starter, "", []string{"ay-claude"}, map[string]string{}},
+		{"one", "accounts:\n" + acct("work") + "profiles:\n" + starter + prof("work"), "",
+			[]string{"ay-claude-work"}, map[string]string{"ay-work": "ay-claude-work", "ay-claude": "ay-claude-work"}},
+		{"two", "accounts:\n" + acct("work") + acct("home") + "profiles:\n" + starter + prof("work") + prof("home"), "ay-claude",
+			[]string{"ay-claude", "ay-claude-home", "ay-claude-work"}, map[string]string{"ay-work": "ay-claude-work", "ay-home": "ay-claude-home"}},
+		{"your own claude profile", "accounts:\n" + acct("work") + "profiles:\n  claude: {model: mine}\n" + prof("work"), "",
+			[]string{"ay-claude", "ay-claude-work"}, map[string]string{"ay-work": "ay-claude-work"}},
+		{"codex", "accounts:\n" + codex + "profiles:\n  codex-amy: {account: codex-amy, model: m}\n", "",
+			[]string{"ay-codex-amy"}, map[string]string{"ay-codex": "ay-codex-amy"}},
+		{"codex and the starter", "accounts:\n" + codex + "profiles:\n" + starter + "  codex-amy: {account: codex-amy, model: m}\n", "",
+			[]string{"ay-codex-amy"}, map[string]string{"ay-codex": "ay-codex-amy"}},
 	} {
-		c, err := config.Parse([]byte(src+tc.extra), "/home/test")
+		c, err := config.Parse([]byte(head+tc.src), "/home/test")
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", tc.name, err)
 		}
-		if m := Commands(c, reserved); !reflect.DeepEqual(m.Short, tc.want) {
-			t.Errorf("%q: short %v", tc.extra, m.Short)
+		m := Commands(c, reserved)
+		if got := m.Names(); !reflect.DeepEqual(got, tc.cmds) {
+			t.Errorf("%s: commands %v", tc.name, got)
+		}
+		if got := Renamed(c, m); !reflect.DeepEqual(got, tc.renamed) {
+			t.Errorf("%s: renamed %v", tc.name, got)
+		}
+		if got := Pooled(c, m); got != tc.pooled {
+			t.Errorf("%s: pooled %q", tc.name, got)
 		}
 	}
 }

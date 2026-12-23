@@ -133,9 +133,9 @@ func (a *app) linksCmd(args []string) error {
 	return nil
 }
 
-// linkProfile makes the command of one profile for ay login, the
-// provider's short one (ay-codex) when this is its first account, and
-// replaces the ay-<name> commands older versions made. It returns the
+// linkProfile makes the command of one profile for ay login, the one that
+// uses all Claude accounts when this is the second, and replaces the
+// commands older versions made. It returns the
 // command, or "" after saying why there is none.
 func (a *app) linkProfile(c *config.Config, account, profile string) string {
 	m := links.Commands(c, reserved)
@@ -158,10 +158,8 @@ func (a *app) linkProfile(c *config.Config, account, profile string) string {
 	} else if !onPath(d.Path, a.env["PATH"]) {
 		fmt.Fprintf(a.stdout, "%s: %s is not on PATH yet\n", account, d.Path)
 	}
-	for short, p := range m.Short {
-		if p == profile {
-			a.link(d, account, short, " too")
-		}
+	if pool := links.Pooled(c, m); pool != "" {
+		a.link(d, account, pool, ", it uses all your Claude accounts")
 	}
 	renamed := links.Renamed(c, m)
 	for _, old := range slices.Sorted(maps.Keys(renamed)) {

@@ -25,20 +25,14 @@ func Command(profile string) string { return Prefix + profile }
 // Map is the command each profile gets. Profiles missing from Cmd have
 // none, Notes says why.
 type Map struct {
-	Cmd map[string]string // profile -> ay-<profile>
-	// Short is the extra commands ay-codex, ay-copilot and ay-gemini, and
-	// the profile of the first account each one runs
-	Short map[string]string
+	Cmd   map[string]string // profile -> ay-<profile>
 	Notes []string
 }
 
 // Profiles returns the profile each command runs.
 func (m Map) Profiles() map[string]string {
-	out := make(map[string]string, len(m.Cmd)+len(m.Short))
+	out := make(map[string]string, len(m.Cmd))
 	for p, c := range m.Cmd {
-		out[c] = p
-	}
-	for c, p := range m.Short {
 		out[c] = p
 	}
 	return out
@@ -47,16 +41,18 @@ func (m Map) Profiles() map[string]string {
 // Names returns the command names, sorted.
 func (m Map) Names() []string { return sortedKeys(m.Profiles()) }
 
-// Commands names the command of every profile, ay-<profile>, and of every
-// provider with an account but no profile of its own name. When two
+// Commands names the command of every profile, ay-<profile>. When two
 // profiles differ only in case (one file on macOS) the first one gets the
-// command. A name that is an ay subcommand is never used.
+// command. A name that is an ay subcommand is never used. Pool has a command
+// only with several Claude accounts, or before the first account of any kind:
+// with one, two commands would do the same.
 func Commands(c *config.Config, reserved []string) Map {
-	m := Map{Cmd: map[string]string{}, Short: map[string]string{}}
+	m := Map{Cmd: map[string]string{}}
 	owner := map[string]string{}
 	for _, n := range c.ProfileNames() {
 		name, k := Command(n), strings.ToLower(n)
 		switch {
+		case n == Pool && isPool(c) && (poolOf(c) == 1 || len(c.Accounts) > 0 && len(c.AccountsOf("claude")) == 0):
 		case slices.Contains(reserved, k):
 			m.Notes = append(m.Notes, fmt.Sprintf("profile %s has no command: %s is an ay command", n, name))
 		case owner[k] != "":
@@ -65,17 +61,45 @@ func Commands(c *config.Config, reserved []string) Map {
 			m.Cmd[n], owner[k] = name, n
 		}
 	}
-	for n, profile := range c.Shortcuts() {
-		if owner[n] == "" {
-			m.Short[Command(n)] = profile
-		}
-	}
 	return m
 }
 
+// Pool is the profile the installer starts with. It has no account, so it
+// uses every Claude account of its gateway.
+const Pool = "claude"
+
+// isPool is false when the user made that profile something else.
+func isPool(c *config.Config) bool {
+	p := c.Profiles[Pool]
+	return p != nil && p.Account == "" && p.Model == "" && p.Pick == nil && p.AliasOf == "" && p.Pool == "" && p.KeySHA256 == "" && p.KeyEnv == ""
+}
+
+// poolOf counts the accounts Pool uses.
+func poolOf(c *config.Config) int {
+	if !isPool(c) {
+		return 0
+	}
+	n := 0
+	for _, k := range c.AccountsOf("claude") {
+		if q := c.Profiles[c.AccountProfile(k)]; q != nil && q.Account == k && c.Accounts[k].Gateway == c.GatewayFor(c.Profiles[Pool]) {
+			n++
+		}
+	}
+	return n
+}
+
+// Pooled is the command that uses all Claude accounts, "" with fewer than two.
+func Pooled(c *config.Config, m Map) string {
+	if poolOf(c) < 2 {
+		return ""
+	}
+	return m.Cmd[Pool]
+}
+
 // Renamed maps commands older versions made to the ones that replace
-// them: ay-<x> to ay-claude-<x>, for claude-<x> profiles with an account.
-// A name a profile uses now is not in it.
+// them: ay-<x> to ay-claude-<x>, for claude-<x> profiles with an account, and
+// ay-codex, ay-copilot, ay-gemini and ay-claude to the command of the first
+// account. A name a profile uses now is not in it.
 func Renamed(c *config.Config, m Map) map[string]string {
 	out := map[string]string{}
 	names := m.Names()
@@ -83,6 +107,19 @@ func Renamed(c *config.Config, m Map) map[string]string {
 		x, ok := strings.CutPrefix(n, "claude-")
 		if ok && x != "" && c.Profiles[n].Account != "" && m.Cmd[n] != "" && !wanted(names, Command(x)) {
 			out[Command(x)] = m.Cmd[n]
+		}
+	}
+	first := c.Shortcuts()
+	if poolOf(c) == 1 {
+		for _, k := range c.AccountsOf("claude") {
+			if n := c.AccountProfile(k); m.Cmd[n] != "" {
+				first[Pool] = n
+			}
+		}
+	}
+	for short, n := range first {
+		if m.Cmd[n] != "" && !wanted(names, Command(short)) {
+			out[Command(short)] = m.Cmd[n]
 		}
 	}
 	return out

@@ -88,8 +88,8 @@ func TestLoginEveryProvider(t *testing.T) {
 			out := p.ok(t, true, tc.menu+"\nfoo\n", "login")
 			cmd := "ay-" + tc.profile
 			short := strings.TrimSuffix(cmd, "-foo")
-			want(t, out, "command "+cmd+" linked in ", "command "+short+" linked in ", "\nrun: "+cmd+", or ay (the default)\n")
-			if p.linkTarget(t, cmd) != "ay" || p.linkTarget(t, short) != "ay" {
+			want(t, out, "command "+cmd+" linked in ", "\nrun: "+cmd+", or ay (the default)\n")
+			if _, err := os.Lstat(p.bin(short)); err == nil || p.linkTarget(t, cmd) != "ay" {
 				t.Error("links")
 			}
 
@@ -205,10 +205,10 @@ func TestSecondAccountOfAProvider(t *testing.T) {
 	if code := p.run(t, false, "", "login", "codex-acme-2"); code != 1 || !strings.Contains(p.errOut.String(), "belongs to an account at @acme.example (account codex-acme)") {
 		t.Errorf("exit %d %q", code, p.errOut.String())
 	}
-	// ay-codex moves on when the first account goes
+	// ay codex moves on when the first account goes
 	p.ok(t, false, "", "logout", "codex-acme")
 	p.ok(t, false, "", "codex")
-	if p.plan.Profile != "codex-acme-2" || p.linkTarget(t, "ay-codex") != "ay" {
+	if p.plan.Profile != "codex-acme-2" {
 		t.Errorf("ay codex ran %s", p.plan.Profile)
 	}
 }
@@ -380,6 +380,27 @@ func TestLoginReplacesOldCommands(t *testing.T) {
 	}
 }
 
+// ay-claude is there while it means more than the one account
+func TestClaudeCommandNeedsTwoAccounts(t *testing.T) {
+	p := newPinHarness(t, strings.Replace(pinCfg, "profiles:\n", "profiles:\n  claude: {gateway: main, models: {opus: \"{opus}\", sonnet: \"{sonnet}\", haiku: \"{haiku}\", main: \"{opus}\"}}\n", 1))
+	there := func() bool { _, err := os.Lstat(p.bin("ay-claude")); return err == nil }
+	os.Remove(p.bin("ay-claude"))
+	os.Symlink("ay", p.bin("ay-claude")) // from the installer
+	p.login(t, "work", "me@example.com")
+	if there() {
+		t.Errorf("one account, and ay-claude is there:\n%s", p.out.String())
+	}
+	want(t, p.out.String(), "command ay-claude is now ay-claude-work")
+	p.login(t, "home", "home@example.com")
+	if !there() {
+		t.Errorf("two accounts, and no ay-claude:\n%s", p.out.String())
+	}
+	p.ok(t, false, "", "logout", "home")
+	if there() {
+		t.Errorf("back to one account:\n%s", p.out.String())
+	}
+}
+
 func TestListAndDoctorWithAllProviders(t *testing.T) {
 	p := newPinHarness(t, starterCfg)
 	p.codex(t)
@@ -389,7 +410,7 @@ func TestListAndDoctorWithAllProviders(t *testing.T) {
 	p.ok(t, false, "", "login", "gemini-foo")
 	want(t, p.ok(t, false, "", "list"), "codex-foo (default)  ay-codex-foo", "ay-gemini-foo")
 	p.gw.Listed = []string{"gpt-6-luna"}
-	want(t, p.ok(t, false, "", "links"), "4 unchanged", "1 created") // ay-claude
+	want(t, p.ok(t, false, "", "links"), "0 created", "2 unchanged")
 	out := p.ok(t, false, "", "doctor")
 	want(t, out, "ok   profile codex-foo: pin codex-foo matches account codex-foo", "ok   profile gemini-foo: pin gemini-foo matches account gemini-foo", "ok   commands in ")
 }
