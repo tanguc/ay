@@ -392,8 +392,12 @@ func Colours(env map[string]string) bool {
 	return env["NO_COLOR"] == "" && env["TERM"] != "dumb"
 }
 
-// Sample is the data of a preview.
-func Sample() Input {
-	return Parse([]byte(`{"model":{"id":"gpt-6-luna","display_name":"GPT-6 Luna"},"cwd":"/work/shop","worktree":{"branch":"main"},
+// Sample is the data of a preview, with that model when there is one.
+func Sample(model string) Input {
+	in := Parse([]byte(`{"model":{"id":"gpt-6-luna","display_name":"GPT-6 Luna"},"cwd":"/work/shop","worktree":{"branch":"main"},
 "context_window":{"context_window_size":250000,"current_usage":{"input_tokens":45000}},"effort":{"level":"high"},"cost":{"total_cost_usd":1.25}}`))
+	if model != "" {
+		in.Model.ID, in.Model.Name = text(model), ""
+	}
+	return in
 }

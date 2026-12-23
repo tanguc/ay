@@ -128,7 +128,7 @@ func TestStatuslineSettings(t *testing.T) {
 	cfg := strings.Replace(p.configText(t), "version: 1\n", "version: 1\n# mine\nstatusline: # my line\n  items: [account] # short\n", 1)
 	os.WriteFile(filepath.Join(p.dir, "config.yaml"), []byte(cfg), 0o600)
 	p.app.env["NO_COLOR"] = "1"
-	want(t, p.ok(t, false, "", "statusline", "set", "items=account,model", "separator= · "), "items        account, model\n", "preview      Claude acme · GPT-6 Luna\n")
+	want(t, p.ok(t, false, "", "statusline", "set", "items=account,model", "separator= · "), "items        account, model\n", "preview      Claude acme · Opus 5.5\n")
 	got := p.configText(t)
 	for _, s := range []string{"# mine\n", "statusline: # my line\n", "items: [account, model] # short\n", "separator: \" · \"\n"} {
 		if !strings.Contains(got, s) {
@@ -148,7 +148,7 @@ func TestStatuslineSettings(t *testing.T) {
 		t.Error("still prints when off")
 	}
 	want(t, p.ok(t, false, "", "statusline", "on"), "status line  on")
-	want(t, p.ok(t, false, "", "statusline", "preview", "items=model"), "GPT-6 Luna\n")
+	want(t, p.ok(t, false, "", "statusline", "preview", "items=model"), "Opus 5.5\n")
 	before := p.snapshot(t)
 	for _, args := range [][]string{{"set", "items=account,nope"}, {"set", "items="}, {"set", "separator=\x1b[2J"}, {"set", "separator="}, {"set", "separator=\u202e"}, {"set", "skip_permissions=true"}, {"set"}, {"bogus"}, {"preview", "items=x"}} {
 		if code := p.run(t, false, "", append([]string{"statusline"}, args...)...); code != 2 {
@@ -346,7 +346,7 @@ func TestMCP(t *testing.T) {
 	before := outside()
 	for _, tc := range []struct{ tool, args, want string }{
 		{"statusline_get", `{}`, `"items":["account","model","context"]`},
-		{"statusline_preview", `{"items":["model"]}`, `{"preview":"GPT-6 Luna"}`},
+		{"statusline_preview", `{"items":["model"]}`, `{"preview":"Opus 5.5"}`},
 		{"statusline_set", `{"items":["account","cost"],"separator":" / "}`, `"preview":"Claude acme / ~$1.25"`},
 		{"statusline_set", `{"enabled":false}`, `"why_not":"it is off"`},
 		{"statusline_set", `{"enabled":true,"replace":true}`, `"replace":true`},

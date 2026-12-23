@@ -266,7 +266,14 @@ func (a *app) previewStatusline(e config.StatuslineEdit, colours bool) (string, 
 			env["AY_PROFILE"] = "ay"
 		}
 	}
-	return statusline.Render(s, &statusline.Data{In: statusline.Sample(), Env: env, Config: c}, colours), nil
+	model := ""
+	// a model this account can have
+	if p := c.Profiles[env["AY_PROFILE"]]; p != nil {
+		if m, err := c.ResolveModels(p); err == nil && m.Main != "" {
+			model = m.Main
+		}
+	}
+	return statusline.Render(s, &statusline.Data{In: statusline.Sample(model), Env: env, Config: c}, colours), nil
 }
 
 func (a *app) theirStatusline() (statusline.Theirs, error) {
