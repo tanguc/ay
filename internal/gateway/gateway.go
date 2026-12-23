@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -64,23 +65,42 @@ func ClientKeys(data []byte) ([]string, error) {
 
 // Probe checks that url answers /v1/models with key.
 func Probe(ctx context.Context, url, key string) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	_, err := models(ctx, url, key, 5*time.Second)
+	return err
+}
+
+// NoModels reports whether the gateway at url answers with an empty model
+// list: nobody signed in and no provider is set up. Any doubt (no answer,
+// another reply) is false.
+func NoModels(url, key string) bool {
+	body, err := models(context.Background(), url, key, 2*time.Second)
+	if err != nil {
+		return false
+	}
+	var list struct {
+		Data *[]json.RawMessage `json:"data"`
+	}
+	return json.Unmarshal(body, &list) == nil && list.Data != nil && len(*list.Data) == 0
+}
+
+func models(ctx context.Context, url, key string, timeout time.Duration) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(url, "/")+"/v1/models", nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("/v1/models answered %s", resp.Status)
+		return nil, fmt.Errorf("/v1/models answered %s", resp.Status)
 	}
-	return nil
+	return body, nil
 }
 
 // KeySum is the hex sha256 of a client key, as account-scope lists it.

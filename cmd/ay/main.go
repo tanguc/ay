@@ -202,6 +202,9 @@ func (a *app) start(plan *launch.Plan) error {
 	if err != nil {
 		return err
 	}
+	if signedOut(plan.GatewayURL, plan.GatewayKey, plan.AuthDirs) {
+		return errSignedOut
+	}
 	if cl.VersionErr != nil {
 		fmt.Fprintf(a.stderr, "warning: cannot tell the Claude Code version (%v), ay needs %s or later\n", cl.VersionErr, plan.MinClaude)
 	}
@@ -212,6 +215,33 @@ func (a *app) start(plan *launch.Plan) error {
 		return err
 	}
 	return a.exec(plan)
+}
+
+var errSignedOut = errors.New("no account is signed in; run: ay login")
+
+// signedOut reports a gateway that can serve nothing because nobody signed
+// in. The gateway is only asked when its auth dirs hold no credential, so a
+// normal launch makes no request, and models from an API key in the gateway
+// config count as something to serve.
+func signedOut(url, key string, authDirs []string) bool {
+	return len(authDirs) > 0 && !accounts.AnyIn(authDirs) && gateway.NoModels(url, key)
+}
+
+// nobodySignedIn is signedOut for every gateway of the config. known is
+// false when no credential was found but a gateway could not confirm it.
+func (a *app) nobodySignedIn(c *config.Config) (out, known bool) {
+	known = true
+	for _, n := range c.GatewayNames() {
+		g := c.Gateways[n]
+		if len(g.AuthDirs) == 0 || accounts.AnyIn(g.AuthDirs) {
+			return false, true
+		}
+		key, err := gateway.ReadKey(g.Config, g.KeyEnv, a.env)
+		if err != nil || !gateway.NoModels(g.URL, key) {
+			known = false
+		}
+	}
+	return len(c.Gateways) > 0, known
 }
 
 func (a *app) versionCache() string {
@@ -296,8 +326,15 @@ func (a *app) runDefault() error {
 	}
 	profile, ok := c.DefaultProfile()
 	if !ok {
+		out, known := a.nobodySignedIn(c)
+		if out && known {
+			return errSignedOut
+		}
 		if err := a.writeList(c); err != nil {
 			return err
+		}
+		if out && len(c.Accounts) == 0 {
+			return config.Usagef("no default profile; sign in with ay login, or run ay <profile>")
 		}
 		return config.Usagef("no default profile; run ay <profile>, or choose one with ay default <profile>")
 	}

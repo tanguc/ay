@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,22 @@ func candidates(dirs []string, prefix string) []*Credential {
 		}
 	}
 	return out
+}
+
+// AnyIn reports whether dirs hold a credential file of any provider. The
+// gateway loads subfolders too.
+func AnyIn(dirs []string) bool {
+	found := false
+	for _, dir := range dirs {
+		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.HasSuffix(p, ".json") {
+				found = true
+				return filepath.SkipAll
+			}
+			return nil
+		})
+	}
+	return found
 }
 
 // matcher returns the file prefix and a filter for an account.

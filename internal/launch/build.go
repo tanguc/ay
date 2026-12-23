@@ -43,6 +43,10 @@ type Plan struct {
 	Pre        []config.Command
 	GatewayURL string
 
+	// GatewayKey and AuthDirs tell a signed-out gateway before exec
+	GatewayKey string
+	AuthDirs   []string
+
 	// MinClaude is the oldest Claude Code version this plan may start
 	MinClaude string
 }
@@ -263,6 +267,8 @@ func Build(in Input) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	plan.GatewayKey, plan.AuthDirs = key, gw.AuthDirs
 
 	var missing []string
 	for _, f := range p.RequireFiles {
