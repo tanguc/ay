@@ -41,8 +41,8 @@ default: claude-work         # profile plain ay runs, must exist; ay login and a
 skip_permissions: true       # default false; true adds --dangerously-skip-permissions; per-profile override
 
 claude_models:               # versions used by account profiles and alias rewrites
-  opus: claude-opus-5-5
-  sonnet: claude-sonnet-5-5
+  opus: claude-opus-5-6
+  sonnet: claude-sonnet-5-6
   haiku: claude-haiku-5-5
   fable: claude-fable-5-2    # optional fourth slot; unset = no fable slot, no fable aliases
 
@@ -59,7 +59,7 @@ gateways:
     config: ~/.config/ay-gateway/config.yaml   # client key = access.api-keys[0] (legacy: api-keys[0]), read at every run
     # key_env: AY_MAIN_KEY                     # alternative to config: key from an env var
     binary: ~/.local/bin/ay-gateway            # used by login
-    auth_dirs: [~/.config/ay-gateway/auth]     # where its credential files live
+    auth_dirs: [~/.ay-gateway]                 # where its credential files live
     management_key_file: ~/.config/ay/main.management-key  # plain key, first line, mode 0600; login/logout/doctor
   client:
     url: http://127.0.0.1:8320
@@ -101,7 +101,7 @@ profiles:
   claude-work:
     account: work
     account_models: true     # models become {tier}-<account> (or -<pool> with pool: x)
-    label: Work              # picker names "Opus 5.5 (Work)"; also AY_LABEL
+    label: Work              # picker names "Opus 5.6 (Work)"; also AY_LABEL
     env: {TEAM: work}
     pre: [[~/bin/ensure-model-server, --wait]]
     key_sha256: 0123...cdef  # 64 hex: use the gateway client key with this sha256 (the account's pin key)
@@ -145,7 +145,7 @@ Ported from the zsh wrappers, each covered by a test.
 1. **Models.** `ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`, `_HAIKU_` and `ANTHROPIC_MODEL` (main) are always set; `_FABLE_` when the profile has a fable model (`models.fable`, `model:`, or `account_models` with `claude_models.fable`). `main` defaults to `opus`. `model:` fills all five.
 2. **Window.** `window` is the default; `window_env` names an env var that overrides it. The value must be digits; above `max_window` it is clamped with a warning; below `window_min` or above `max_window` with `window_min` set it is an error. Sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (`autocompact_pct`, default 80). No window configured: neither is set.
 3. **[1m].** When the window is above 180000, every model id that lacks `[1m]` gets it (Claude Code caps unknown models near 180K otherwise). At or below, ids are left as written.
-4. **Picker labels.** `label`/`description` fill every set slot's `ANTHROPIC_DEFAULT_<TIER>_MODEL_NAME` and `_DESCRIPTION`; `names.<tier>` overrides per slot. A profile with an `account` instead gets `Opus 5.5 (<label>)` names from each slot's model id (`[1m]` dropped; `claude_models` ids for `account_models`), the label falling back to the pool, then the account name.
+4. **Picker labels.** `label`/`description` fill every set slot's `ANTHROPIC_DEFAULT_<TIER>_MODEL_NAME` and `_DESCRIPTION`; `names.<tier>` overrides per slot. A profile with an `account` instead gets `Opus 5.6 (<label>)` names from each slot's model id (`[1m]` dropped; `claude_models` ids for `account_models`), the label falling back to the pool, then the account name.
 5. **Gateway and key.** URL = profile `gateway_url`, else its gateway's `url`. The key is the profile's `key_env` (checked against `key_sha256` when both are set), else the gateway client key whose SHA-256 is `key_sha256`, else the gateway's `key_env`, else its first client key (`access.api-keys[0]`, legacy `api-keys[0]`). It is read at every run (rotation needs nothing). An empty or missing key is an error before exec, never a later 401.
 6. **Isolation.** A profile on a non-isolated gateway ignores inherited `AY_GATEWAY_URL`/`AY_GATEWAY_CONFIG` that point at an isolated gateway, with a warning.
 7. **Scrubbing.** The child env drops `ANTHROPIC_API_KEY`, `AY_ACCOUNT`, inherited `X-Api-Key` lines in `ANTHROPIC_CUSTOM_HEADERS` (other header lines stay), `ANTHROPIC_SMALL_FAST_MODEL` unless the profile sets `small_fast`, `CLAUDE_CODE_OAUTH_TOKEN`/`AY_LOGIN_UNTIL` unless this run sets them, inherited `AY_PROFILE`/`AY_LABEL`, and every inherited `ANTHROPIC_DEFAULT_<SLOT>_MODEL` (with `_NAME`, `_DESCRIPTION`) for a slot the profile does not set (fable without a model, or a slot ay does not know). The account always comes from the profile, never the environment. Then `env:` is applied, top level and profile merged (profile wins, `null` deletes). `env:` may not name a variable ay sets or drops here (`ANTHROPIC_CUSTOM_HEADERS` and any `AY_*` included): the config does not load. `AY_PROFILE` is the profile name after `alias_of`, `AY_LABEL` its label when set.

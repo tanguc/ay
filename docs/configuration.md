@@ -1,0 +1,131 @@
+# Configuration
+
+The config is `~/.config/ay/config.yaml`, or the file `$AY_CONFIG` names. The one-command installer writes a starter one; `ay` never creates it. Unknown keys are rejected. If neither exists, `ay` still reads `~/.config/tosun/config.yaml` (or `$TOSUN_CONFIG`), its path before the project was renamed; move that file to the new path, the fallback goes away.
+
+Accounts and their `claude-<account>` profiles need no hand editing: `ay login` adds them and `ay logout` removes the profile.
+
+- [Example](#example)
+- [Permission prompts](#permission-prompts)
+- [Client keys](#client-keys)
+- [Management key file](#management-key-file)
+- [Environment, pre commands and argument shortcuts](#environment-pre-commands-and-argument-shortcuts)
+- [Picking a profile at launch](#picking-a-profile-at-launch)
+- [Fable](#fable)
+- [Picker names](#picker-names)
+
+## Example
+
+```yaml
+version: 1
+shell_prefix: cc-       # only for ay shell-init
+# links_dir: ~/bin      # where ay links puts the ay-<name> commands; default: next to the ay binary
+# min_claude_version: 2.1.354   # oldest Claude Code ay starts; this is the default
+default: claude-work    # what plain ay runs; ay login sets it for the first Claude account
+
+claude_models:
+  opus: claude-opus-5-6
+  sonnet: claude-sonnet-5-6
+  haiku: claude-haiku-5-5
+
+gateways:
+  main:
+    url: http://127.0.0.1:8317
+    config: ~/.config/ay-gateway/config.yaml
+    binary: ~/.local/bin/ay-gateway
+    auth_dirs: [~/.ay-gateway]
+    management_key_file: ~/.config/ay/main.management-key
+
+accounts:            # ay login writes these
+  work:
+    provider: claude
+    gateway: main
+    email: me@example.com
+
+profiles:
+  claude-work:
+    account: work
+    account_models: true
+  glm:
+    model: zai/glm-5.2
+    max_window: 950000
+    window_env: CC_ZAI_WINDOW
+```
+
+[DESIGN.md](../DESIGN.md) has an example with every key, what each one does, and the rules `ay` follows when it builds the environment for `claude`.
+
+After you change `claude_models`, accounts or pools, run `ay fix-aliases` so the credentials match.
+
+## Permission prompts
+
+`skip_permissions: true`, at the top level or on one profile, passes `--dangerously-skip-permissions` to `claude`: it then runs commands and edits files without asking you. It is off unless the config says so. Up to ay 0.9 a config without the key had it on; add `skip_permissions: true` to get that back.
+
+## Client keys
+
+The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. `ay` never stores a key, only its hash.
+
+## Management key file
+
+`ay login`, `ay logout` and `ay doctor` talk to the gateway's management API (`/v8/management/config` and `/v0/management/plugins`) with its management key. The gateway stores only a bcrypt hash of that key, so `ay` reads the plain key from a file:
+
+| | |
+|---|---|
+| where | `management_key_file:` on the gateway in your config, for example `~/.config/ay/main.management-key` (one file per gateway) |
+| mode | `0600`. `ay` refuses the file if group or others have any permission bit |
+| content | the plain management key on the first line, a trailing newline allowed. Anything after the first line is ignored |
+| override | `AY_GATEWAY_MANAGEMENT_KEY` in the environment wins over the file, for every gateway |
+
+The same key goes into the gateway config as `management.secret-key` (the gateway replaces it with its hash at start). The ay-shipyard installer generates it and writes both.
+
+## Environment, pre commands and argument shortcuts
+
+Three top-level keys cover what shell wrappers usually add around `claude`. `env` and `pre` can also go on a profile.
+
+```yaml
+env:                     # set for claude; a profile's env wins per variable
+  DISABLE_TELEMETRY: "1"
+  NODE_OPTIONS: null     # null unsets an inherited variable
+pre:                     # run in order before claude starts, top level first
+  - ~/bin/mark-terminal.sh               # a string runs with /bin/sh -c
+  - [~/bin/ensure-model-server, --wait]  # a list runs as is
+arg_macros:              # ay work --no-mem
+  --no-mem: [--settings, '{"enabledPlugins":{"mem@example":false}}']
+
+profiles:
+  work:
+    account: work
+    account_models: true
+    env: {TEAM: acme}
+```
+
+`env` is applied after ay drops the variables it manages, and may not name them (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, the model slots, `AY_*` and the like): the config refuses to load and names the profile key to use instead. Every run also exports `AY_PROFILE` (the profile name) and `AY_LABEL` (its `label`, when set).
+
+`pre` commands get the terminal, the same environment as `claude`, and `AY_GATEWAY_URL` set to the profile's gateway URL. The first one that exits non-zero stops the launch: `ay` prints one line and exits with that command's code. ay knows nothing about what they do.
+
+A macro name must start with `-`. An argument that is exactly a macro name is replaced by its expansion; arguments that only contain it, expansions themselves, and everything after a bare `--` stay as typed. Only the arguments you type are expanded, not `claude_args`.
+
+`ay env <profile> [args...]` prints all of it without starting anything: the variables `run` would change (env, `AY_*`), the argv with macros expanded, and the `pre` commands it would run.
+
+## Picking a profile at launch
+
+A profile with `pick` is a chooser. `ay local` runs the command first, with the terminal on stdin and stderr and stdout captured. What it prints, trimmed, must be the name of another profile, and ay runs that profile as if you had typed its name: its own env, `pre` and models, and your claude arguments.
+
+```yaml
+profiles:
+  local:
+    label: Local
+    pick: ~/bin/which-model-server    # a string runs with /bin/sh -c, a list runs as is
+  big: {model: ...}
+  small: {model: ...}
+```
+
+The command may ask questions or probe something, ay does not care how it decides. The picked profile sets `AY_PROFILE`, and `AY_PICKED_FROM` holds the chooser's name. The top-level `pre` runs once, after the pick, with the picked profile. A chooser takes `label` and `description` and nothing else, and the profile it names cannot have `pick` itself. A non-zero exit stops the launch with that code; empty or unknown output is a one-line error with exit 2.
+
+`ay list` marks the chooser "(picks at launch)". `ay env local` runs the pick too (it should only choose, not change anything), then prints the picked profile's environment under a `# local picked big` line.
+
+## Fable
+
+`claude_models.fable` adds a fourth slot, `ANTHROPIC_DEFAULT_FABLE_MODEL` (with `_NAME` and `_DESCRIPTION`). It is optional: without it the slot stays unset and claude accounts get no fable aliases. With it, `{fable}` works in model ids, `account_models` profiles and `ay login` profiles get the slot, `ay fix-aliases` writes `<fable id>-<account>`, and `extra_aliases` and `names` take `fable` as a tier. `model:` fills every slot, fable included.
+
+## Picker names
+
+A profile with an `account` gets `/model` picker names built from each model id and the profile's `label` (else the account name): `Opus 5.6 (Acme)` for `claude-opus-5-6` with `label: Acme`. `names.<tier>` replaces one of them.
