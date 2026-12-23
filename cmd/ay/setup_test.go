@@ -74,7 +74,7 @@ func startAy(t *testing.T, cols, rows uint16, env []string, args ...string) *ses
 	// ay under a shell: the terminal is gone once its first process ends
 	s.cmd = exec.Command("/bin/sh", append([]string{"-c",
 		`trap : TERM; stty -g >"$MODES"; [ -z "$DELAY" ] || sleep "$DELAY"; "$0" "$@"; code=$?; stty -g >>"$MODES"; exit $code`, ayBin}, args...)...)
-	s.cmd.Env = append([]string{"HOME=" + s.home, "PATH=/usr/bin:/bin", "TERM=xterm-256color", "MODES=" + s.modes}, env...)
+	s.cmd.Env = append([]string{"HOME=" + s.home, "PATH=/usr/bin:/bin", "TERM=xterm-256color", "LANG=en_US.UTF-8", "MODES=" + s.modes}, env...)
 	s.cmd.Stdin, s.cmd.Stdout, s.cmd.Stderr = tty, tty, tty
 	s.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	go func() {
@@ -195,16 +195,17 @@ func demo(t *testing.T, cols, rows uint16, env []string, args ...string) *sessio
 }
 
 const demoAll = `AyStack installer, demo: nothing is installed, changed or sent
-Install statistics are sent with your IP address; --no-telemetry turns them off
+Install statistics are sent and stored with your IP address (--no-telemetry:
+off). Details: https://github.com/tanguc/ay-shipyard#telemetry
 
-Account       Claude
-Claude Code   install it
-gateway       installed, runs in the background
-bulkhead      installed
-ay            installed
-ay-bar        installed, it is in the menu bar
-PATH          ~/.local/bin added in ~/.zshrc
-Claude Code   installed
+✓ Account       Claude
+✓ Claude Code   install it
+✓ gateway       installed, runs in the background
+✓ bulkhead      installed
+✓ ay            installed
+✓ ay-bar        installed, it is in the menu bar
+✓ PATH          ~/.local/bin added in ~/.zshrc
+✓ Claude Code   installed
 
 Opening your browser for Claude. If it doesn't open, go to:
 https://example.com/oauth/authorize?client_id=demo-claude&redirect_uri=http%3A%2
@@ -212,13 +213,16 @@ F%2Flocalhost%3A1455%2Fauth%2Fcallback&response_type=code&scope=openid+email+pro
 file+offline_access&code_challenge=demodemodemodemodemodemodemodemodemodemo&code
 _challenge_method=S256&state=0123456789abcdef0123456789abcdef
 
-Signed in     foobar@gmail.com
-Name          foobar
+✓ Signed in     foobar@gmail.com
+✓ Name          foobar
+✓ Models        claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5
 
-Claude Code will run commands and edit files without asking you. To be asked,
-set skip_permissions: false in ~/.config/ay/config.yaml
+! Claude Code will run commands and edit files without asking you. To be asked,
+  set skip_permissions: false in ~/.config/ay/config.yaml
 
-Open a new terminal and type: ay-claude-foobar`
+Open a new terminal and type:
+
+  ay-claude-foobar`
 
 func TestDemoEnterAllTheWay(t *testing.T) {
 	s := demo(t, 80, 30, nil)
@@ -265,8 +269,8 @@ func TestDemoGoingBackChangesAnswers(t *testing.T) {
 	s.see("Add another account?")
 	s.keys(kEnter)
 	out := s.end(0)
-	wantLines(t, out, "Claude Code   don't update it", "ay needs Claude Code first: claude update", "Account       GitHub Copilot")
-	if !strings.HasSuffix(out, "\nOpen a new terminal and type: ay-copilot-work2") {
+	wantLines(t, out, "! Claude Code   don't update it", "✓ Account       GitHub Copilot")
+	if !strings.HasSuffix(out, "\n\n1. Update Claude Code:\n\n   claude update\n\n2. Open a new terminal and type:\n\n   ay-copilot-work2") {
 		t.Errorf("the end:\n%s", out)
 	}
 }
@@ -280,7 +284,7 @@ func TestDemoClaudeCodeRecentIsNotMentioned(t *testing.T) {
 		t.Errorf("screen:\n%s", s.screen())
 	}
 	s.keys("\x03")
-	if out := s.end(0); !strings.HasSuffix(out, "type: ay login") {
+	if out := s.end(0); !strings.HasSuffix(out, "No account was added.\n\nOpen a new terminal and type:\n\n  ay login") {
 		t.Errorf("the end:\n%s", out)
 	}
 }
@@ -322,7 +326,7 @@ func TestDemoNarrowAtTheBottomAndResized(t *testing.T) {
 	s.keys(kEnter)
 	s.see("> No")
 	s.keys(kEnter)
-	wantLines(t, s.end(0), "Name          foobar\n", "type: ay-codex-foobar")
+	wantLines(t, s.end(0), "Name          foobar\n", "type:\n\n  ay-codex-foobar")
 }
 
 func TestDemoOverSSHOpensNoBrowser(t *testing.T) {
@@ -389,4 +393,28 @@ func TestDemoIgnoresKeysTypedBeforeTheQuestion(t *testing.T) {
 	}
 	s.keys(kEsc)
 	s.end(130)
+}
+
+// without colour and without UTF-8 the marks and words still say it all
+func TestDemoPlainMarks(t *testing.T) {
+	s := demo(t, 80, 40, []string{"LANG=C", "NO_COLOR=1"})
+	s.see("> 1. Claude")
+	s.keys(kEnter)
+	s.see("> Yes")
+	s.keys("n")
+	s.see("Waiting for the browser")
+	s.keys(kEnter)
+	s.see("Command: ay-claude-foobar")
+	s.keys(kEnter)
+	s.see("Add another account?")
+	s.keys(kEnter)
+	wantLines(t, s.end(0), "+ Account       Claude", "! Claude Code   don't install it", "+ Name          foobar", "! Claude Code will run")
+	for _, c := range s.output() {
+		if c > 127 {
+			t.Fatalf("%q in a terminal without UTF-8", c)
+		}
+	}
+	if strings.Contains(s.output(), "\x1b[1m") || strings.Contains(s.output(), "\x1b[2m") {
+		t.Error("bold or dim with NO_COLOR")
+	}
 }

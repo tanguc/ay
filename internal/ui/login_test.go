@@ -69,10 +69,11 @@ type fakeBackend struct {
 	saveErr error
 	ctx     context.Context
 	saved   []string
+	pasted  <-chan string
 }
 
-func (b *fakeBackend) SignIn(ctx context.Context, p string, at func(Address)) (SignedIn, error) {
-	b.ctx = ctx
+func (b *fakeBackend) SignIn(ctx context.Context, p string, at func(Address), pasted <-chan string) (SignedIn, error) {
+	b.ctx, b.pasted = ctx, pasted
 	return b.who, b.err
 }
 func (b *fakeBackend) Check(p, n string) error {
@@ -84,7 +85,7 @@ func (b *fakeBackend) Check(p, n string) error {
 func (b *fakeBackend) Command(p, n string) string { return "ay-" + p + "-" + n }
 func (b *fakeBackend) Save(p, n, who string) (Account, error) {
 	b.saved = append(b.saved, p+"/"+n+"/"+who)
-	return Account{Provider: p, Name: n, Identity: who, Command: b.Command(p, n)}, b.saveErr
+	return Account{Provider: p, Name: n, Identity: who, Command: b.Command(p, n), Known: b.who.Known}, b.saveErr
 }
 
 func newLogin(b *fakeBackend) *Login {
@@ -142,7 +143,7 @@ func TestQuestionBeforeTheInstall(t *testing.T) {
 	if !quits(press(l, "enter", "enter")) || !l.Picked || !l.Yes || l.Provider != "copilot" {
 		t.Errorf("picked %v yes %v provider %q", l.Picked, l.Yes, l.Provider)
 	}
-	if got := screen(l); got != "Account       Copilot\nThing         install it\n" {
+	if got := screen(l); got != "+ Account       Copilot\n+ Thing         install it\n" {
 		t.Errorf("transcript %q", got)
 	}
 	for _, no := range [][]string{{"enter", "n"}, {"enter", "down", "enter"}, {"enter", "up", "enter"}} {
@@ -157,7 +158,7 @@ func TestQuestionBeforeTheInstall(t *testing.T) {
 	}
 	l = start()
 	l.Ask = nil
-	if !quits(press(l, "enter")) || !l.Picked || screen(l) != "Account       Claude\n" {
+	if !quits(press(l, "enter")) || !l.Picked || screen(l) != "+ Account       Claude\n" {
 		t.Errorf("without a question: picked %v %q", l.Picked, screen(l))
 	}
 }
@@ -204,7 +205,7 @@ func TestNamingAnAccount(t *testing.T) {
 	if !quits(press(l, "enter")) || len(l.Accounts) != 1 {
 		t.Errorf("accounts %v", l.Accounts)
 	}
-	if got := screen(l); got != "Signed in     foobar@gmail.com\nName          mine\n" {
+	if got := screen(l); got != "+ Signed in     foobar@gmail.com\n+ Name          mine\n" {
 		t.Errorf("transcript %q", got)
 	}
 }
@@ -257,9 +258,9 @@ func TestLeavingKeepsTheAccount(t *testing.T) {
 }
 
 func TestAddingAnother(t *testing.T) {
-	b := &fakeBackend{who: SignedIn{Identity: "a@b.c", Known: &Account{Name: "one", Command: "ay-one"}}}
+	b := &fakeBackend{who: SignedIn{Identity: "a@b.c", Known: true, Name: "one"}}
 	l := newLogin(b)
-	run(l, press(l, "enter"))
+	run(l, run(l, press(l, "enter")))
 	shows(t, l, "one (set up before)")
 	press(l, "y")
 	if l.page != pickPage {
@@ -301,4 +302,59 @@ func TestErrors(t *testing.T) {
 		t.Errorf("page %v", l.page)
 	}
 	shows(t, l, "That did not work: disk full")
+}
+
+func TestOneSignIn(t *testing.T) {
+	b := &fakeBackend{who: SignedIn{Identity: "a@b.c", Name: "proposed"}}
+	l := newLogin(b)
+	l.Provider, l.SignInNow, l.Only, l.Name = "codex", true, true, "mine"
+	cmd := l.Init()
+	press(l, "left")
+	if l.page != waitPage {
+		t.Fatalf("left went to page %v", l.page)
+	}
+	shows(t, l, "Starting the sign-in to Codex")
+	if next := run(l, run(l, cmd)); !quits(next) || b.saved[0] != "codex/mine/a@b.c" {
+		t.Errorf("saved %q", b.saved)
+	}
+	shows(t, l, "Name          mine")
+
+	b.err = errors.New("no such luck")
+	l = newLogin(b)
+	l.Provider, l.SignInNow, l.Only = "codex", true, true
+	if next := run(l, l.Init()); !quits(next) || l.Failed != b.err {
+		t.Errorf("failed %v", l.Failed)
+	}
+	// a name that is taken is refused before the browser opens
+	l = newLogin(b)
+	l.Only, l.Name = true, "taken"
+	if press(l, "enter") != nil || l.page != pickPage {
+		t.Errorf("page %v", l.page)
+	}
+	shows(t, l, "name not free: taken")
+}
+
+func TestPastedCallback(t *testing.T) {
+	b := &fakeBackend{}
+	l := newLogin(b)
+	press(l, "1")()
+	l.Update(tea.PasteMsg{Content: "nonsense"})
+	l.Update(tea.PasteMsg{Content: " http://localhost:1455/callback?code=x&state=y\n"})
+	l.Update(tea.PasteMsg{Content: "http://localhost/?code=again"})
+	if got := <-b.pasted; got != "http://localhost:1455/callback?code=x&state=y" {
+		t.Errorf("pasted %q", got)
+	}
+}
+
+func TestAskOnly(t *testing.T) {
+	l := newLogin(nil)
+	l.AskOnly, l.Ask = true, &Question{Label: "Thing", Title: "Install?", DidYes: "yes"}
+	l.Init()
+	press(l, "left")
+	if strings.Contains(screen(l), "Account") || strings.Contains(screen(l), "go back") {
+		t.Errorf("screen:\n%s", screen(l))
+	}
+	if !quits(press(l, "enter")) || screen(l) != "+ Thing         yes\n" {
+		t.Errorf("transcript %q", screen(l))
+	}
 }

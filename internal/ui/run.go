@@ -44,6 +44,7 @@ func Open() (*os.File, error) {
 		tty.Close()
 		return nil, &Unusable{fmt.Sprintf("the window is too small (%dx%d, needs %dx%d)", w, h, minWidth, minHeight)}
 	}
+	detect(os.Environ())
 	return tty, nil
 }
 
@@ -55,7 +56,7 @@ func Run(tty *os.File, l *Login) error {
 	p := tea.NewProgram(l, tea.WithInput(tty), tea.WithOutput(tty))
 	l.send = p.Send
 	// also after a panic or kill, so no sign-in outlives the screen
-	defer l.stop()
+	defer l.settle()
 	_, err := p.Run()
 	if errors.Is(err, tea.ErrInterrupted) { // kill -INT; Ctrl-C is a key
 		return ErrTerminated
@@ -68,9 +69,18 @@ func Run(tty *os.File, l *Login) error {
 
 // Say prints a sentence, broken between words at the width of the terminal.
 func Say(w io.Writer, tty *os.File, s string) {
+	fmt.Fprintln(w, strings.Join(wrap(s, widthOf(tty)), "\n"))
+}
+
+// Note is Say behind a mark.
+func Note(w io.Writer, tty *os.File, m Mark, s string) {
+	fmt.Fprintln(w, strings.Join(note(m, s, widthOf(tty)), "\n"))
+}
+
+func widthOf(tty *os.File) int {
 	width, _, err := term.GetSize(int(tty.Fd()))
 	if err != nil || width <= 0 {
-		width = 80
+		return 80
 	}
-	fmt.Fprintln(w, strings.Join(wrap(s, width), "\n"))
+	return width
 }

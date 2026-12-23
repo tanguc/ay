@@ -4,20 +4,25 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
-	"github.com/tanguc/ay/internal/links"
+	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/ui"
 )
 
+// the line install.sh starts with, and where the whole list is
+const demoNotice = "Install statistics are sent and stored with your IP address (--no-telemetry: off). Details: https://github.com/tanguc/ay-shipyard#telemetry"
+
 // setupDemo shows the first install and sign-in with a made-up account. It
 // reads no config, writes no file, starts no program and makes no request.
-func (a *app) setupDemo(claude string) error {
-	tty, err := ui.Open()
+func (a *app) setupDemo(o setupOpts) error {
+	if o.claude == "" {
+		o.claude = "missing"
+	}
+	tty, err := a.setupTerminal()
 	if err != nil {
 		return err
 	}
@@ -25,23 +30,23 @@ func (a *app) setupDemo(claude string) error {
 	b := newDemoBackend()
 	w := a.stdout
 	say := func(s string) { ui.Say(w, tty, s) }
-	say("AyStack installer, demo: nothing is installed, changed or sent")
-	say("Install statistics are sent with your IP address; --no-telemetry turns them off")
+	say(ui.Paint(ui.Accent, "AyStack") + " installer, demo: nothing is installed, changed or sent")
+	say(demoNotice)
 	fmt.Fprintln(w)
-	first := setupQuestions(b.c, nil, claude)
+	first := setupQuestions(b.c, nil, o)
 	if err := ui.Run(tty, first); err != nil {
 		return err
 	}
 	if !first.Picked {
-		say("Nothing was installed or changed. To install without signing in, add --no-login; ay login then does it when you are ready.")
+		say(texts.NothingDone)
 		return errLeft
 	}
 
 	step := func(name, done string) {
 		// the name first, so it shows what is being waited for
-		fmt.Fprintf(w, "%-14s", name)
+		fmt.Fprint(w, ui.Line(ui.NoMark, name, ""))
 		time.Sleep(250 * time.Millisecond)
-		fmt.Fprintln(w, done)
+		fmt.Fprintln(w, "\r"+ui.Line(ui.Done, name, done))
 	}
 	step("gateway", "installed, runs in the background")
 	step("bulkhead", "installed")
@@ -53,7 +58,7 @@ func (a *app) setupDemo(claude string) error {
 	}
 	wanted := first.Ask != nil && first.Yes
 	switch {
-	case wanted && claude == "missing":
+	case wanted && o.claude == "missing":
 		step("Claude Code", "installed")
 	case wanted:
 		step("Claude Code", "updated")
@@ -65,16 +70,16 @@ func (a *app) setupDemo(claude string) error {
 	if err := ui.Run(tty, l); err != nil {
 		return err
 	}
-	fmt.Fprintln(w)
-	if first.Ask != nil && !first.Yes {
-		how := "curl -fsSL https://claude.ai/install.sh | bash"
-		if claude == "old" {
-			how = "claude update"
-		}
-		say("ay needs Claude Code first: " + how)
+	end := ending{path: "ok", config: "~/.config/ay/config.yaml"}
+	if rc != "" {
+		end.path = "new"
 	}
-	say("Claude Code will run commands and edit files without asking you. To be asked, set skip_permissions: false in ~/.config/ay/config.yaml")
-	printAccounts(a, l, rc != "")
+	if first.Ask != nil && !first.Yes {
+		end.claude = o.claude
+	}
+	if err := end.print(a, tty, l); err != errLeft {
+		return err
+	}
 	return nil
 }
 
@@ -91,37 +96,15 @@ func (a *app) demoRC() string {
 	return ""
 }
 
-// printAccounts ends the run with what to type, and nothing after it.
-func printAccounts(a *app, l *ui.Login, newTerminal bool) {
-	w := a.stdout
-	if l.Unnamed != "" {
-		fmt.Fprintf(w, "%s is signed in but could not be set up: %s\n", l.Unnamed, l.Err)
-	}
-	var cmds []string
-	for _, x := range l.Accounts {
-		// the same account can sign in twice
-		if !slices.Contains(cmds, x.Command) {
-			cmds = append(cmds, x.Command)
-		}
-	}
-	where, what := "Type:", strings.Join(cmds, "  or  ")
-	if len(cmds) == 0 {
-		what = "ay login"
-	}
-	if newTerminal {
-		where = "Open a new terminal and type:"
-	}
-	fmt.Fprintf(w, "\n%s %s\n", where, what)
-}
-
-// accountCommand is the command a new account gets.
-func accountCommand(provider, name string) string {
-	return links.Prefix + config.ProfileName(provider, name)
-}
-
 type demoBackend struct {
 	c      *config.Config
 	signed chan struct{}
+}
+
+var demoModels = map[string]string{
+	"claude":  "claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5",
+	"codex":   "gpt-6-luna, gpt-5.6-luna",
+	"copilot": "claude-opus-5.6, claude-sonnet-5.6, claude-haiku-5.5",
 }
 
 const demoIdentity = "foobar@gmail.com"
@@ -142,7 +125,7 @@ func (d *demoBackend) done() {
 	}
 }
 
-func (d *demoBackend) SignIn(ctx context.Context, provider string, at func(ui.Address)) (ui.SignedIn, error) {
+func (d *demoBackend) SignIn(ctx context.Context, provider string, at func(ui.Address), _ <-chan string) (ui.SignedIn, error) {
 	// an Enter from a sign-in that was cancelled does not count
 	select {
 	case <-d.signed:
@@ -161,13 +144,9 @@ func (d *demoBackend) SignIn(ctx context.Context, provider string, at func(ui.Ad
 	case <-d.signed:
 	}
 	if key := knownAccount(d.c, "main", provider, demoIdentity); key != "" {
-		return ui.SignedIn{Identity: demoIdentity, Known: d.account(provider, config.AccountName(key, provider))}, nil
+		return ui.SignedIn{Identity: demoIdentity, Known: true, Name: config.AccountName(key, provider)}, nil
 	}
 	return ui.SignedIn{Identity: demoIdentity, Name: accounts.ProposeName(d.c, provider, demoIdentity)}, nil
-}
-
-func (d *demoBackend) account(provider, name string) *ui.Account {
-	return &ui.Account{Provider: provider, Name: name, Identity: demoIdentity, Command: accountCommand(provider, name)}
 }
 
 func (d *demoBackend) Check(provider, name string) error {
@@ -175,12 +154,15 @@ func (d *demoBackend) Check(provider, name string) error {
 }
 
 func (d *demoBackend) Command(provider, name string) string {
-	return accountCommand(provider, accounts.CleanName(provider, name))
+	return newCommand(provider, accounts.CleanName(provider, name))
 }
 
 func (d *demoBackend) Save(provider, name, _ string) (ui.Account, error) {
 	time.Sleep(300 * time.Millisecond) // so the "Setting up" line can be seen
 	name = accounts.CleanName(provider, name)
-	d.c.Accounts[accounts.NewKey(d.c, provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity}
-	return *d.account(provider, name), nil
+	known := knownAccount(d.c, "main", provider, demoIdentity) != ""
+	if !known {
+		d.c.Accounts[accounts.NewKey(d.c, provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity}
+	}
+	return ui.Account{Provider: provider, Name: name, Identity: demoIdentity, Command: newCommand(provider, name), Known: known, Models: demoModels[provider]}, nil
 }

@@ -1,0 +1,419 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+
+	"golang.org/x/term"
+
+	"github.com/tanguc/ay/internal/accounts"
+	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/links"
+	"github.com/tanguc/ay/internal/texts"
+	"github.com/tanguc/ay/internal/ui"
+)
+
+const (
+	exitNoTerminal = 3 // nothing was asked, install.sh asks its plain questions
+	exitLeft       = 130
+	exitTerminated = 143
+)
+
+// errLeft is Esc or Ctrl-C at a question.
+var errLeft = errors.New("left")
+
+func askTerminal() (*os.File, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return nil, &ui.Unusable{Why: "there is no terminal"}
+	}
+	return ui.Open()
+}
+
+// openBrowser leaves the browser to itself: a failure is no error, the
+// address is on the screen.
+func openBrowser(url string) error {
+	name := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		name = "open"
+	}
+	cmd := exec.Command(name, url)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
+}
+
+// noBrowser reports a session whose browser, if any, is on another screen.
+func noBrowser(env map[string]string) bool {
+	return env["SSH_CONNECTION"] != "" || env["SSH_TTY"] != ""
+}
+
+// terminal is where the questions of ay login go, nil for the plain ones.
+func (a *app) terminal(o loginOpts) *os.File {
+	if o.yes || a.ask == nil {
+		return nil
+	}
+	tty, err := a.ask()
+	if err != nil {
+		return nil
+	}
+	return tty
+}
+
+func menu(c *config.Config, env map[string]string) []ui.Provider {
+	var out []ui.Provider
+	for _, p := range accounts.LoginProviders(c, env) {
+		out = append(out, ui.Provider{ID: p.ID, Label: p.Label, Hint: texts.Hints[p.ID]})
+	}
+	return out
+}
+
+// loginPages is ay login on a terminal. key is the account to sign in
+// again, empty for a new one.
+func (a *app) loginPages(tty *os.File, c *config.Config, o loginOpts, gw, key string) error {
+	l := &ui.Login{Providers: menu(c, a.env), Provider: o.provider, Name: o.name, Only: o.name != "" || key != ""}
+	if key != "" {
+		l.Provider, l.Name = c.Accounts[key].Provider, ""
+	}
+	l.SignInNow = l.Provider != ""
+	return a.signIn(tty, l, gw, key, o.noBrowser, o.verbose, ending{})
+}
+
+// signIn runs the pages against the gateway and ends with what to type.
+func (a *app) signIn(tty *os.File, l *ui.Login, gw, key string, quiet, verbose bool, end ending) error {
+	l.NoBrowser = quiet || noBrowser(a.env)
+	b := &gatewayLogin{a: a, gw: gw, key: key, noBrowser: l.NoBrowser}
+	l.Backend = b
+	if err := ui.Run(tty, l); err != nil {
+		return err
+	}
+	if l.Failed != nil {
+		return l.Failed
+	}
+	end.notes = b.notes
+	if verbose {
+		end.details = b.details
+	}
+	return end.print(a, tty, l)
+}
+
+// ending is what stays on the terminal after the last question.
+type ending struct {
+	path   string   // ok, new (in a new terminal), missing; empty: look at PATH
+	config string   // set to mention that permission prompts are off
+	claude string   // missing or old when Claude Code has to come first
+	notes  []string // what the setup said that needs the user
+	// details is everything it said, for --verbose
+	details []string
+}
+
+// print ends the run with the command to type, and nothing after it.
+func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
+	w := a.stdout
+	gap := func() { fmt.Fprintln(w) }
+	if len(e.details) > 0 {
+		gap()
+	}
+	for _, d := range e.details {
+		ui.Say(w, tty, ui.Paint(ui.Faint, d))
+	}
+	if len(e.notes) > 0 {
+		gap()
+		for _, n := range e.notes {
+			ui.Note(w, tty, ui.Attention, n)
+		}
+	}
+	if l.Unnamed != "" {
+		gap()
+		ui.Note(w, tty, ui.Failed, fmt.Sprintf(texts.NotSaved, l.Unnamed, l.Err))
+	}
+	var cmds []string
+	unfinished := l.Unnamed != ""
+	for _, x := range l.Accounts {
+		if x.Problem != "" || x.Command == "" {
+			unfinished = true
+			gap()
+			ui.Note(w, tty, ui.Attention, fmt.Sprintf(texts.NotReady, x.Identity, config.ProfileName(x.Provider, x.Name)))
+			continue
+		}
+		cmd := x.Command
+		if e.path == "missing" {
+			if d := a.commandDir(); d != "" {
+				cmd = tilde(d, a.home) + "/" + cmd
+			}
+		}
+		if !slices.Contains(cmds, cmd) {
+			cmds = append(cmds, cmd)
+		}
+	}
+	if e.config != "" {
+		gap()
+		ui.Note(w, tty, ui.Attention, fmt.Sprintf(texts.NoPrompts, e.config))
+	}
+	if len(cmds) == 0 && unfinished {
+		return errNotReady
+	}
+	gap()
+	newTerminal := e.path == "new" || e.path == "" && !onPath(a.commandDir(), a.env["PATH"])
+	where := texts.Type
+	var err error
+	switch {
+	case len(cmds) == 0:
+		cmds, err = []string{texts.Login}, errLeft
+		if where = texts.NoAccount; e.claude != "" || newTerminal {
+			ui.Say(w, tty, texts.NoAccountYet)
+			gap()
+			where = texts.TypeNew
+		}
+	case (newTerminal || e.claude != "") && len(cmds) > 1:
+		where = texts.TypeNewOne
+	case newTerminal || e.claude != "":
+		where = texts.TypeNew
+	case len(cmds) > 1:
+		where = texts.TypeOne
+	}
+	indent := "  "
+	if e.claude != "" {
+		what, how := texts.Install, texts.GetClaude
+		if e.claude == "old" {
+			what, how = texts.Update, texts.UpdateClaude
+		}
+		indent = strings.Repeat(" ", len(texts.StepOne))
+		fmt.Fprintf(w, "%s%s\n\n%s%s\n\n", texts.StepOne, what, indent, ui.Paint(ui.Accent, how))
+		where = texts.StepTwo + where
+	}
+	fmt.Fprintf(w, "%s\n\n", where)
+	for _, c := range cmds {
+		fmt.Fprintln(w, indent+ui.Paint(ui.Accent, c))
+	}
+	return err
+}
+
+var errNotReady = errors.New("the sign-in is not finished, see above")
+
+func (a *app) commandDir() string {
+	c, err := a.load()
+	if err != nil {
+		return ""
+	}
+	d, err := a.linkDir(c)
+	if err != nil {
+		return ""
+	}
+	return d.Path
+}
+
+// newCommand is the command a new account gets.
+func newCommand(provider, name string) string {
+	return links.Prefix + config.ProfileName(provider, name)
+}
+
+// gatewayLogin is the real work behind the pages.
+type gatewayLogin struct {
+	a         *app
+	gw, key   string
+	noBrowser bool
+	notes     []string
+	details   []string
+}
+
+func (b *gatewayLogin) SignIn(ctx context.Context, provider string, at func(ui.Address), pasted <-chan string) (ui.SignedIn, error) {
+	var no ui.SignedIn
+	c, err := b.a.load()
+	if err != nil {
+		return no, err
+	}
+	out := &loginOutput{found: func(x ui.Address) {
+		at(x)
+		if !b.noBrowser {
+			_ = b.a.openURL(x.URL)
+		}
+	}}
+	// the gateway reads a pasted address from stdin
+	in, typed, err := os.Pipe()
+	if err != nil {
+		return no, err
+	}
+	defer in.Close()
+	defer typed.Close()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case s := <-pasted:
+			io.WriteString(typed, s+"\n")
+		case <-done:
+		}
+	}()
+	// -no-browser makes it print the address; ay opens the browser
+	lio := accounts.LoginIO{Ctx: ctx, Stdin: in, Stdout: out, Stderr: out, NoBrowser: true}
+	key := b.key
+	var cred *accounts.Credential
+	if key != "" {
+		cred, err = accounts.LoginAgain(c, key, b.a.now, lio)
+	} else {
+		cred, err = accounts.LoginNew(c, b.gw, provider, b.a.now, lio)
+	}
+	if err != nil {
+		if why := out.why(); why != "" && ctx.Err() == nil {
+			err = errors.New(why)
+		}
+		return no, err
+	}
+	ident, err := newIdentity(provider, cred)
+	if err != nil {
+		return no, err
+	}
+	if key == "" {
+		key = knownAccount(c, b.gw, provider, ident)
+	}
+	if key != "" {
+		return ui.SignedIn{Identity: ident, Name: config.AccountName(key, provider), Known: true}, nil
+	}
+	return ui.SignedIn{Identity: ident, Name: accounts.ProposeName(c, provider, ident)}, nil
+}
+
+func (b *gatewayLogin) Check(provider, name string) error {
+	c, err := b.a.load()
+	if err != nil {
+		return err
+	}
+	return accounts.CheckName(c, provider, accounts.CleanName(provider, name))
+}
+
+func (b *gatewayLogin) Command(provider, name string) string {
+	return newCommand(provider, accounts.CleanName(provider, name))
+}
+
+func (b *gatewayLogin) Save(provider, name, ident string) (ui.Account, error) {
+	c, err := b.a.load()
+	if err != nil {
+		return ui.Account{}, err
+	}
+	name = accounts.CleanName(provider, name)
+	acct := ui.Account{Provider: provider, Name: name, Identity: ident}
+	// what the setup prints would land in the middle of the questions
+	var out bytes.Buffer
+	a := *b.a
+	a.stdout, a.stderr = &out, &out
+	key := b.key
+	if key == "" {
+		key = knownAccount(c, b.gw, provider, ident)
+	}
+	if acct.Known = key != ""; acct.Known {
+		if err = accounts.Finish(c, key, a.stdout); err == nil {
+			err = a.setupAccount(c, key)
+		}
+	} else {
+		if key, err = a.addAccount(c, b.gw, provider, name, ident); err != nil {
+			return ui.Account{}, err
+		}
+		err = a.finishNew(key)
+	}
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	b.details = append(b.details, lines...)
+	if err != nil {
+		acct.Problem = strings.TrimSuffix(err.Error(), "; the account is saved, run ay login "+config.ProfileName(provider, name)+" to finish")
+		return acct, nil
+	}
+	if c, err = a.load(); err == nil {
+		acct.Command = a.accountCommand(c, key)
+		acct.Models = accountModelNames(c, key)
+	}
+	if acct.Command == "" {
+		// it says why there is no profile and what to write
+		b.notes = append(b.notes, lines...)
+		return acct, nil
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "hint: ") || strings.Contains(l, ": note: ") || strings.Contains(l, " command: ") {
+			b.notes = append(b.notes, l)
+		}
+	}
+	return acct, nil
+}
+
+// accountModelNames are the models the profile of an account runs on.
+func accountModelNames(c *config.Config, key string) string {
+	p := c.Profiles[c.AccountProfile(key)]
+	if p == nil {
+		return ""
+	}
+	r, err := c.ResolveModels(p)
+	if err != nil {
+		return ""
+	}
+	var ids []string
+	for _, id := range []string{r.Opus, r.Sonnet, r.Haiku} {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return strings.Join(ids, ", ")
+}
+
+// loginOutput reads what the gateway prints during a login: the address to
+// open, and why it failed, which its exit code does not tell.
+type loginOutput struct {
+	mu    sync.Mutex
+	part  string
+	last  string
+	seen  bool
+	found func(ui.Address)
+}
+
+var (
+	urlRe    = regexp.MustCompile(`https://[^\s"']+`)
+	codeRe   = regexp.MustCompile(`(?i)\bcode: *([A-Z0-9][A-Z0-9-]{3,})\b`)
+	failedRe = regexp.MustCompile(`(?i)\b(fail(ed|ure)?|error|denied|expired|timed? ?out|in use)\b`)
+	logTagRe = regexp.MustCompile(`^(\[[^\]]*\]\s*)+`)
+)
+
+func (o *loginOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.part += string(p)
+	for {
+		line, rest, ok := strings.Cut(o.part, "\n")
+		if !ok {
+			return len(p), nil
+		}
+		o.part = rest
+		o.line(strings.TrimSpace(line))
+	}
+}
+
+func (o *loginOutput) line(s string) {
+	if u := urlRe.FindString(s); u != "" && !o.seen {
+		o.seen = true
+		x := ui.Address{URL: u}
+		if m := codeRe.FindStringSubmatch(s); m != nil {
+			x.Code = m[1]
+		}
+		o.found(x)
+		return
+	}
+	if failedRe.MatchString(s) {
+		o.last = logTagRe.ReplaceAllString(s, "")
+	}
+}
+
+func (o *loginOutput) why() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.last) > 300 {
+		return o.last[:300] + "..."
+	}
+	return o.last
+}

@@ -1,105 +1,189 @@
 package main
 
 import (
-	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/ui"
 )
 
-// exit codes of ay setup, for install.sh
-const (
-	exitNoScreen   = 3 // ask nothing, or the plain questions
-	exitLeft       = 130
-	exitTerminated = 143
-)
+// setupProtocol is what ay setup probe prints. install.sh asks its plain
+// questions when it reads anything else, so change the number when the
+// arguments or the answers change.
+const setupProtocol = "ay-setup 1"
 
-var errLeft = errors.New("left")
+const setupUsage = `usage: ay setup --demo [--claude missing|old|current]
+       ay setup probe
+       ay setup ask --answers file [--claude missing|old|current] [--no-provider]
+       ay setup login --provider p [--path ok|new|missing] [--claude missing|old|current] [--no-browser] [--verbose]`
 
-// claudeQuestion is asked before the install when Claude Code is missing or
-// old; nil when it is recent enough.
+type setupOpts struct {
+	cmd, claude, answers, provider, path string
+	noProvider, noBrowser, verbose       bool
+}
+
+func parseSetup(args []string) (setupOpts, error) {
+	var o setupOpts
+	bad := config.Usagef("%s", setupUsage)
+	for i := 0; i < len(args); i++ {
+		key, val, hasVal := strings.Cut(args[i], "=")
+		var dst *string
+		switch key {
+		case "--demo", "probe", "ask", "login":
+			if o.cmd != "" || hasVal {
+				return o, bad
+			}
+			o.cmd = key
+			continue
+		case "--no-provider":
+			o.noProvider = true
+			continue
+		case "--no-browser":
+			o.noBrowser = true
+			continue
+		case "--verbose":
+			o.verbose = true
+			continue
+		case "--claude":
+			dst = &o.claude
+		case "--answers":
+			dst = &o.answers
+		case "--provider":
+			dst = &o.provider
+		case "--path":
+			dst = &o.path
+		default:
+			return o, bad
+		}
+		if !hasVal {
+			if i++; i >= len(args) {
+				return o, bad
+			}
+			val = args[i]
+		}
+		*dst = val
+	}
+	if o.cmd == "" || o.cmd == "ask" && o.answers == "" || o.cmd == "login" && o.provider == "" ||
+		!slices.Contains([]string{"", "missing", "old", "current"}, o.claude) ||
+		!slices.Contains([]string{"", "ok", "new", "missing"}, o.path) {
+		return o, bad
+	}
+	return o, nil
+}
+
+// setup is what install.sh runs, and the demo of it. Not in ay help.
+func (a *app) setup(args []string) error {
+	o, err := parseSetup(args)
+	if err != nil {
+		return err
+	}
+	switch o.cmd {
+	case "probe":
+		fmt.Fprintln(a.stdout, setupProtocol)
+		return nil
+	case "--demo":
+		return a.setupDemo(o)
+	case "login":
+		return a.setupLogin(o)
+	}
+	return a.setupAsk(o)
+}
+
+// setupQuestions is what the installer asks before it installs: the
+// provider, and Claude Code when there is something to do about it.
+func setupQuestions(c *config.Config, env map[string]string, o setupOpts) *ui.Login {
+	return &ui.Login{Providers: menu(c, env), PickOnly: true, Ask: claudeQuestion(o.claude), AskOnly: o.noProvider}
+}
+
 func claudeQuestion(state string) *ui.Question {
 	switch state {
 	case "missing":
-		return &ui.Question{Label: "Claude Code", Title: "Claude Code is not on this Mac. Install it?",
-			Yes: "with Anthropic's own installer", No: "ay cannot start without it",
-			DidYes: "install it", DidNo: "don't install it"}
+		return &ui.Question{Label: texts.ClaudeCode, Title: texts.ClaudeGet, Yes: texts.ClaudeGetY, No: texts.ClaudeGetN,
+			DidYes: texts.DidGet, DidNo: texts.DidNotGet}
 	case "old":
-		return &ui.Question{Label: "Claude Code", Title: "Claude Code is too old. Update it?",
-			Yes: "with claude update", No: "ay cannot start without a newer one",
-			DidYes: "update it", DidNo: "don't update it"}
+		return &ui.Question{Label: texts.ClaudeCode, Title: texts.ClaudeNew, Yes: texts.ClaudeNewY, No: texts.ClaudeNewN,
+			DidYes: texts.DidUpdate, DidNo: texts.DidntUpdate}
 	}
 	return nil
 }
 
-// setupQuestions is what the installer asks before it installs: the provider,
-// and Claude Code when there is something to do about it.
-func setupQuestions(c *config.Config, env map[string]string, claude string) *ui.Login {
-	return &ui.Login{
-		Providers: menu(c, env),
-		PickOnly:  true,
-		Ask:       claudeQuestion(claude),
+// setupAsk writes the answers as key=value lines of fixed words, which
+// install.sh reads without eval. There is no config yet.
+func (a *app) setupAsk(o setupOpts) error {
+	q := setupQuestions(&config.Config{}, a.env, o)
+	if q.AskOnly && q.Ask == nil {
+		return os.WriteFile(o.answers, nil, 0o600)
 	}
+	tty, err := a.setupTerminal()
+	if err != nil {
+		return err
+	}
+	defer tty.Close()
+	if err := ui.Run(tty, q); err != nil {
+		return err
+	}
+	if !q.Picked {
+		ui.Say(a.stdout, tty, texts.NothingDone)
+		return errLeft
+	}
+	out := ""
+	if !q.AskOnly {
+		out = "provider=" + q.Provider + "\n"
+	}
+	if q.Ask != nil {
+		out += "claude_code=" + map[bool]string{true: "yes", false: "no"}[q.Yes] + "\n"
+	}
+	return os.WriteFile(o.answers, []byte(out), 0o600)
 }
 
-var providerHints = map[string]string{
-	"claude":  "Pro, Max or Team plan",
-	"codex":   "ChatGPT plan, free or paid",
-	"copilot": "GitHub account with Copilot",
+func (a *app) setupTerminal() (*os.File, error) {
+	if a.ask == nil {
+		return nil, &ui.Unusable{Why: "there is no terminal"}
+	}
+	return a.ask()
 }
 
-// noBrowser reports a session whose browser, if any, is on another screen.
-func noBrowser(env map[string]string) bool {
-	return env["SSH_CONNECTION"] != "" || env["SSH_TTY"] != ""
+// setupLogin is ay login at the end of an install.
+func (a *app) setupLogin(o setupOpts) error {
+	c, err := a.load()
+	if err != nil {
+		return err
+	}
+	id, ok := accounts.ProviderID(o.provider)
+	if !ok {
+		return config.Usagef("unknown provider %q (%s)", o.provider, providerList)
+	}
+	if err := accounts.Available(c, id, a.env); err != nil {
+		return config.Usagef("%v", err)
+	}
+	gw, err := pickGateway(c, "")
+	if err != nil {
+		return err
+	}
+	tty, err := a.setupTerminal()
+	if err != nil {
+		return err
+	}
+	defer tty.Close()
+	end := ending{path: o.path, claude: o.claude}
+	if o.claude == "current" {
+		end.claude = ""
+	}
+	if c.SkipPermissions != nil && *c.SkipPermissions {
+		end.config = tilde(c.Path, a.home)
+	}
+	l := &ui.Login{Providers: menu(c, a.env), Provider: id, SignInNow: true}
+	return a.signIn(tty, l, gw, "", o.noBrowser, o.verbose, end)
 }
 
-func menu(c *config.Config, env map[string]string) []ui.Provider {
-	var out []ui.Provider
-	for _, p := range accounts.LoginProviders(c, env) {
-		out = append(out, ui.Provider{ID: p.ID, Label: p.Label, Hint: providerHints[p.ID]})
+func tilde(path, home string) string {
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok && home != "" {
+		return "~/" + rest
 	}
-	return out
-}
-
-const setupUsage = "usage: ay setup --demo [--claude missing|old|current]"
-
-// setup is hidden from ay help: install.sh runs it.
-func (a *app) setup(args []string) int {
-	demo, claude := false, "missing"
-	for i := 0; i < len(args); i++ {
-		key, val, ok := strings.Cut(args[i], "=")
-		switch {
-		case args[i] == "--demo":
-			demo = true
-			continue
-		case key == "--claude" && ok:
-			claude = val
-		case key == "--claude" && i+1 < len(args):
-			i++
-			claude = args[i]
-		default:
-			return a.finish(config.Usagef("%s", setupUsage))
-		}
-		if claude != "missing" && claude != "old" && claude != "current" {
-			return a.finish(config.Usagef("%s", setupUsage))
-		}
-	}
-	if !demo {
-		return a.finish(config.Usagef("%s", setupUsage))
-	}
-	err := a.setupDemo(claude)
-	var no *ui.Unusable
-	switch {
-	case errors.As(err, &no):
-		fmt.Fprintf(a.stderr, "ay: cannot ask here, %v\n", no)
-		return exitNoScreen
-	case errors.Is(err, ui.ErrTerminated):
-		return exitTerminated
-	case errors.Is(err, errLeft):
-		return exitLeft
-	}
-	return a.finish(err)
+	return path
 }

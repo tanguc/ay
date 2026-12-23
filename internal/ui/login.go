@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/tanguc/ay/internal/texts"
 )
 
 type Provider struct{ ID, Label, Hint string }
@@ -17,6 +20,11 @@ type Account struct {
 	Provider, Name string
 	Identity       string // the email, or a GitHub user name; may be empty
 	Command        string // what to type, empty when there is no command
+	Known          bool   // it was set up before
+	Models         string // what it runs on, empty when unknown
+	// Problem is what went wrong after the account was written: it is
+	// signed in and has its name, but may not start yet
+	Problem string
 }
 
 // Address is where to sign in, and for a device login the code to type
@@ -26,11 +34,11 @@ type Address struct{ URL, Code string }
 // SignedIn is what a sign-in found out.
 type SignedIn struct {
 	Identity string
-	// Known is set when this account has a name already: nothing to ask
-	Known *Account
-	// Name is the proposal for a new one. It must pass Check: leaving
-	// saves the account under it
-	Name string
+	// Name is the proposal, or the name the account has when Known: then
+	// there is nothing to ask. It must pass Check, leaving saves the
+	// account under it
+	Name  string
+	Known bool
 }
 
 // Backend does the work behind the questions. SignIn and Save run outside
@@ -38,12 +46,15 @@ type SignedIn struct {
 type Backend interface {
 	// SignIn listens at once and opens the browser, unless there is none.
 	// It calls at as soon as it knows the address, returns when the user
-	// finished in the browser, and stops when ctx ends.
-	SignIn(ctx context.Context, provider string, at func(Address)) (SignedIn, error)
+	// finished in the browser, and stops when ctx ends. pasted brings the
+	// address of the last page when the browser is on another machine.
+	SignIn(ctx context.Context, provider string, at func(Address), pasted <-chan string) (SignedIn, error)
 	// Check says why a name cannot be used, on every key press
 	Check(provider, name string) error
 	// Command is the command a name would get
 	Command(provider, name string) string
+	// Save writes the account and sets it up, again when it is known. An
+	// error means nothing was written and another name can be tried
 	Save(provider, name, identity string) (Account, error)
 }
 
@@ -79,10 +90,19 @@ type Login struct {
 	Ask      *Question
 	Yes      bool // the answer
 	Picked   bool
+	AskOnly  bool // only Ask, no provider
 
 	// SignInNow starts with the browser for Provider, which an earlier run
 	// asked for and shows above
 	SignInNow bool
+
+	// Name skips the name question
+	Name string
+	// Only is one sign-in: no other account is offered, and with SignInNow
+	// no provider either
+	Only bool
+	// Failed is why such a sign-in ended
+	Failed error
 
 	// OnWait runs on Enter while the browser is open, WaitKeys describes it.
 	// Only the demo uses it.
@@ -95,11 +115,14 @@ type Login struct {
 
 	page   loginPage
 	sel    int
+	work   sync.WaitGroup
+	paste  chan string
+	pasted bool
 	run    int // counts sign-ins: a cancelled one may still answer
 	cancel context.CancelFunc
 	send   func(tea.Msg)
 	at     bool // the address is printed
-	told   bool // the provider is on a printed line already
+	told   bool // the provider was chosen here, so its line is printed
 	err    string
 	who    SignedIn
 	from   int  // provider who signed in with
@@ -138,8 +161,10 @@ func (l *Login) Init() tea.Cmd {
 		l.width, l.height = 80, 24
 	}
 	l.Yes = true
+	if l.AskOnly {
+		l.PickOnly, l.page = true, askPage
+	}
 	if l.SignInNow {
-		l.told = true
 		return l.signIn()
 	}
 	return nil
@@ -149,6 +174,18 @@ func (l *Login) stop() {
 	if l.cancel != nil {
 		l.cancel()
 		l.cancel = nil
+	}
+}
+
+// settle ends a sign-in that is still open and waits for it, so it does
+// not keep its port after ay is gone.
+func (l *Login) settle() {
+	l.stop()
+	done := make(chan struct{})
+	go func() { l.work.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
 	}
 }
 
@@ -164,13 +201,17 @@ func (l *Login) signIn() tea.Cmd {
 	l.cancel = cancel
 	l.run++
 	run, id := l.run, l.Providers[l.sel].ID
-	l.page, l.at, l.err = waitPage, false, ""
+	l.page, l.at, l.err, l.pasted = waitPage, false, "", false
+	paste := make(chan string, 1)
+	l.paste = paste
+	l.work.Add(1)
 	return func() tea.Msg {
+		defer l.work.Done()
 		who, err := l.Backend.SignIn(ctx, id, func(at Address) {
 			if l.send != nil {
 				l.send(addressMsg{run, at})
 			}
-		})
+		}, paste)
 		return signedInMsg{run, who, err}
 	}
 }
@@ -187,6 +228,9 @@ func (l *Login) save(name string, after func() tea.Cmd) tea.Cmd {
 }
 
 func (l *Login) showDone() tea.Cmd {
+	if l.Only {
+		return l.finish()
+	}
 	l.page, l.again = donePage, false
 	return nil
 }
@@ -197,7 +241,7 @@ func (l *Login) leave() tea.Cmd {
 	switch {
 	case l.page == savePage && l.over:
 		// asked twice, do not wait for the save
-		l.Unnamed, l.Err = l.identity(), "it was interrupted"
+		l.Unnamed, l.Err = l.identity(), texts.Stopped
 		return l.quit()
 	case l.page == savePage:
 		l.over, l.after = true, l.finish
@@ -219,7 +263,7 @@ func (l *Login) identity() string {
 	if l.who.Identity != "" {
 		return l.who.Identity
 	}
-	return "The " + l.Providers[l.from].Label + " account"
+	return fmt.Sprintf(texts.SomeUser, l.Providers[l.from].Label)
 }
 
 func (l *Login) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -239,19 +283,25 @@ func (l *Login) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return l, nil
 		}
 		l.stop()
+		if m.err != nil && l.Only && l.SignInNow {
+			l.Failed = m.err
+			return l, l.quit()
+		}
 		if m.err != nil {
 			l.page, l.err = pickPage, clean(m.err.Error())
 			return l, nil
 		}
 		l.who, l.from = m.who, l.sel
 		l.who.Identity = clean(l.who.Identity)
-		if m.who.Known != nil {
-			l.Accounts = append(l.Accounts, *m.who.Known)
-			return l, l.showDone()
-		}
 		l.page, l.naming = namePage, true
 		l.input = newInput(m.who.Name, 60)
 		l.input.Focus()
+		switch {
+		case m.who.Known:
+			return l, l.save(m.who.Name, l.showDone)
+		case l.Name != "":
+			return l, l.save(l.Name, l.showDone)
+		}
 	case savedMsg:
 		if m.err != nil {
 			l.err = clean(m.err.Error())
@@ -259,16 +309,24 @@ func (l *Login) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				l.Unnamed, l.Err = l.identity(), l.err
 				return l, l.quit()
 			}
-			l.page = namePage
+			if l.who.Known {
+				l.page, l.naming = pickPage, false
+			} else {
+				l.page = namePage
+			}
 			return l, nil
 		}
 		l.naming = false
 		l.Accounts = append(l.Accounts, m.acct)
 		return l, l.after()
 	case tea.PasteMsg:
-		if l.page == namePage {
+		switch {
+		case l.page == namePage:
 			l.err = ""
 			typeInto(&l.input, m)
+		case l.page == waitPage && strings.Contains(m.Content, "=") && !l.pasted:
+			l.pasted = true
+			l.paste <- strings.TrimSpace(clean(m.Content))
 		}
 	case tea.KeyPressMsg:
 		return l, l.key(m)
@@ -282,18 +340,20 @@ func (l *Login) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (l *Login) print(at Address) tea.Cmd {
 	var lines []string
 	label := l.Providers[l.sel].Label
-	if !l.told {
-		lines = append(lines, answered("Account", label), "")
+	if l.told {
+		lines = append(lines, answered(texts.Account, label), "")
 	}
-	l.told = false // another choice later gets its own line
 	if l.NoBrowser {
-		lines = append(lines, wrap("To sign in to "+label+", open this in a browser:", l.width)...)
+		lines = append(lines, wrap(fmt.Sprintf(texts.OpenYourself, label), l.width)...)
 	} else {
-		lines = append(lines, wrap("Opening your browser for "+label+". If it doesn't open, go to:", l.width)...)
+		lines = append(lines, wrap(fmt.Sprintf(texts.BrowserOpens, label), l.width)...)
 	}
-	lines = append(lines, clean(at.URL))
+	lines = append(lines, Paint(link, clean(at.URL)))
 	if at.Code != "" {
-		lines = append(lines, "", "Enter this code there: "+paint(bold, clean(at.Code)))
+		lines = append(lines, "", fmt.Sprintf(texts.EnterCode, Paint(code, clean(at.Code))))
+	} else if l.NoBrowser {
+		lines = append(lines, "")
+		lines = append(lines, wrap(texts.PasteCallback, l.width)...)
 	}
 	return tea.Println(strings.Join(append(lines, ""), "\n"))
 }
@@ -347,6 +407,12 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 			return l.picked()
 		}
 	case askPage:
+		if back && l.AskOnly {
+			if k == "esc" {
+				return l.leave()
+			}
+			return nil
+		}
 		if back {
 			l.page = pickPage
 			return nil
@@ -357,6 +423,10 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 		}
 	case waitPage:
 		switch {
+		case back && l.Only && l.SignInNow:
+			if k == "esc" {
+				return l.leave()
+			}
 		case back:
 			l.stop()
 			l.run++
@@ -399,6 +469,7 @@ func (l *Login) key(m tea.KeyPressMsg) tea.Cmd {
 // picked is Enter on a provider.
 func (l *Login) picked() tea.Cmd {
 	l.Provider = l.Providers[l.sel].ID
+	l.told = true
 	switch {
 	case l.PickOnly && l.Ask != nil:
 		l.page, l.err = askPage, ""
@@ -410,6 +481,12 @@ func (l *Login) picked() tea.Cmd {
 	case l.naming:
 		return l.save(l.who.Name, l.signIn)
 	default:
+		if l.Name != "" {
+			if err := l.Backend.Check(l.Provider, l.Name); err != nil {
+				l.err = clean(err.Error())
+				return nil
+			}
+		}
 		return l.signIn()
 	}
 	return nil
@@ -419,10 +496,17 @@ func (l *Login) picked() tea.Cmd {
 func (l *Login) result() []string {
 	a := l.Accounts[len(l.Accounts)-1]
 	name := a.Name
-	if l.who.Known != nil {
-		name += " (set up before)"
+	if a.Known {
+		name = fmt.Sprintf(texts.NameBefore, name)
 	}
-	return []string{answered("Signed in", l.identity()), answered("Name", name)}
+	out := []string{answered(texts.SignedIn, l.identity()), answered(texts.Name, name)}
+	if a.Models != "" {
+		out = append(out, answered(texts.Models, a.Models))
+	}
+	if a.Problem != "" {
+		out = append(out, note(Failed, clean(a.Problem), l.width)...)
+	}
+	return out
 }
 
 func (l *Login) View() tea.View {
@@ -431,19 +515,20 @@ func (l *Login) View() tea.View {
 	add := func(s ...string) { lines = append(lines, s...) }
 	para := func(style, s string) {
 		for _, line := range wrap(s, l.width) {
-			add(paint(style, line))
+			add(Paint(style, line))
 		}
 	}
 	item := func(on bool, label, hint string) {
 		if on {
-			add(paint(accent, "> "+label) + paint(faint, hint))
+			add(Paint(Accent, "> "+label) + Paint(Faint, hint))
 		} else {
-			add("  " + label + paint(faint, hint))
+			add("  " + label + Paint(Faint, hint))
 		}
 	}
 	yesOrNo := func(yes bool, hintYes, hintNo string) {
-		item(yes, "Yes  ", hintYes)
-		item(!yes, "No   ", hintNo)
+		wide := max(len(texts.Yes), len(texts.No)) + 2
+		item(yes, pad(texts.Yes, wide), hintYes)
+		item(!yes, pad(texts.No, wide), hintNo)
 	}
 	label := l.Providers[l.sel].Label
 
@@ -451,25 +536,27 @@ func (l *Login) View() tea.View {
 	case l.over && l.PickOnly:
 		// what stays: the answers, or nothing when the user left
 		if l.Picked {
-			add(answered("Account", label))
+			if !l.AskOnly {
+				add(answered(texts.Account, label))
+			}
 			if l.Ask != nil {
-				did := l.Ask.DidYes
-				if !l.Yes {
-					did = l.Ask.DidNo
+				if l.Yes {
+					add(answered(l.Ask.Label, l.Ask.DidYes))
+				} else {
+					add(Line(Attention, l.Ask.Label, l.Ask.DidNo))
 				}
-				add(answered(l.Ask.Label, did))
 			}
 		}
 	case l.page == pickPage && !l.over:
 		if l.naming {
-			para(faint, l.identity()+" is signed in to "+l.Providers[l.from].Label+". Choose that again to name it, or another to keep it as "+l.who.Name+".")
+			para(Faint, fmt.Sprintf(texts.SignedInFrom, l.identity(), l.Providers[l.from].Label, l.who.Name))
 			add("")
 		}
 		if l.err != "" {
-			para(red, "That did not work: "+l.err)
+			add(note(Failed, fmt.Sprintf(texts.Failed, l.err), l.width)...)
 			add("")
 		}
-		add(paint(bold, "Which account do you want to use?"))
+		add(Paint(Bold, texts.WhichAccount))
 		wide := 0
 		for _, x := range l.Providers {
 			wide = max(wide, len(x.Label))
@@ -477,48 +564,60 @@ func (l *Login) View() tea.View {
 		for i, x := range l.Providers {
 			item(i == l.sel, fmt.Sprintf("%d. %s  ", i+1, pad(x.Label, wide)), x.Hint)
 		}
-		add(paint(faint, fmt.Sprintf("Up/Down or 1-%d, Enter to choose, Ctrl-C to leave", len(l.Providers))))
+		add(Paint(Faint, fmt.Sprintf(texts.ListKeys, len(l.Providers))))
 	case l.page == askPage:
-		add(answered("Account", label), "", paint(bold, l.Ask.Title))
+		keys := texts.YesNoKeys
+		if !l.AskOnly {
+			add(answered(texts.Account, label), "")
+			keys += texts.BackKeys
+		}
+		add(Paint(Bold, l.Ask.Title))
 		yesOrNo(l.Yes, l.Ask.Yes, l.Ask.No)
-		add(paint(faint, "Up/Down or y/n, Enter to choose, Left to go back"))
+		add(Paint(Faint, keys))
 	case l.page == waitPage && !l.over:
 		if !l.at {
-			add("Starting the sign-in to " + label + "...")
+			add(fmt.Sprintf(texts.Starting, label))
 			break
 		}
-		add("Waiting for the browser...", paint(faint, "Left to go back, Ctrl-C to leave"))
+		wait, keys := texts.Waiting, texts.WaitKeys
+		if l.pasted {
+			wait = texts.Pasted
+		}
+		if l.Only && l.SignInNow {
+			keys = texts.WaitKeysOnly
+		}
+		add(wait, Paint(Faint, keys))
 		if l.OnWait != nil {
-			add(paint(faint, l.WaitKeys))
+			add(Paint(Faint, l.WaitKeys))
 		}
 	case l.page == namePage && !l.over:
 		id, name := l.Providers[l.from].ID, l.input.Value()
-		add(answered("Signed in", l.identity()), "", paint(bold, "Name this account. The name becomes part of its command."))
+		add(answered(texts.SignedIn, l.identity()), "", Paint(Bold, texts.NameIt))
 		l.input.SetWidth(l.width - 3)
 		cursor = inputCursor(l.input, 2, len(lines))
-		add(paint(accent, "> ") + l.input.View())
+		add(Paint(Accent, "> ") + l.input.View())
 		if err := l.Backend.Check(id, name); err != nil {
 			para(red, clean(err.Error()))
 		} else {
-			add("Command: " + paint(bold, l.Backend.Command(id, name)))
+			add(fmt.Sprintf(texts.Command, Paint(Accent, l.Backend.Command(id, name))))
 			if l.err != "" {
-				para(red, "That did not work: "+l.err)
+				add(note(Failed, fmt.Sprintf(texts.Failed, l.err), l.width)...)
 			}
 		}
-		add(paint(faint, "Enter to save, Up to go back, Esc to keep "+l.who.Name))
+		add(Paint(Faint, fmt.Sprintf(texts.NameKeys, l.who.Name)))
 	case l.page == savePage:
-		add(answered("Signed in", l.identity()), answered("Name", l.input.Value()))
+		add(answered(texts.SignedIn, l.identity()), answered(texts.Name, l.input.Value()))
 		if l.over {
-			para("", "Finishing "+l.Backend.Command(l.Providers[l.from].ID, l.input.Value())+", then leaving. Ctrl-C again leaves now.")
+			para("", fmt.Sprintf(texts.Finishing, l.Backend.Command(l.Providers[l.from].ID, l.input.Value())))
 		} else {
-			add("Setting up " + l.Backend.Command(l.Providers[l.from].ID, l.input.Value()) + "...")
+			add(fmt.Sprintf(texts.SettingUp, l.Backend.Command(l.Providers[l.from].ID, l.input.Value())))
 		}
 	case l.page == donePage:
 		add(l.result()...)
 		if !l.over {
-			add("", paint(bold, "Add another account?"))
+			add("", Paint(Bold, texts.AddAnother))
 			yesOrNo(l.again, "", "")
-			add(paint(faint, "Up/Down or y/n, Enter to choose"))
+			add(Paint(Faint, texts.YesNoKeys))
 		}
 	}
 	for i := range lines {

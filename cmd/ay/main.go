@@ -22,6 +22,8 @@ import (
 	"github.com/tanguc/ay/internal/launch"
 	"github.com/tanguc/ay/internal/links"
 	"github.com/tanguc/ay/internal/pins"
+	"github.com/tanguc/ay/internal/texts"
+	"github.com/tanguc/ay/internal/ui"
 )
 
 // set with -ldflags "-X main.version=... -X main.commit=..."
@@ -71,6 +73,11 @@ type app struct {
 	cache   string       // directory for the claude version, empty = no cache
 	pinOpts pins.Options
 
+	// ask opens the terminal for the questions, nil or an error means the
+	// plain ones; openURL shows an address in the browser
+	ask     func() (*os.File, error)
+	openURL func(string) error
+
 	modelWait time.Duration // how long ay login waits for an account's model list, 0 = 30s
 }
 
@@ -92,6 +99,9 @@ func main() {
 		exec:   launch.Exec,
 		exe:    exe,
 		cache:  cache,
+
+		ask:     askTerminal,
+		openURL: openBrowser,
 	}
 	os.Exit(a.dispatch(os.Args[0], os.Args[1:]))
 }
@@ -144,7 +154,7 @@ func (a *app) main(args []string) int {
 	case "default":
 		err = a.defaultCmd(rest)
 	case "setup":
-		return a.setup(rest)
+		err = a.setup(rest)
 	case "version":
 		fmt.Fprintln(a.stdout, versionString())
 	case "help", "-h", "--help":
@@ -160,8 +170,18 @@ func (a *app) main(args []string) int {
 }
 
 func (a *app) finish(err error) int {
-	if err == nil {
+	switch {
+	case err == nil:
 		return 0
+	case errors.Is(err, errLeft): // has been said already
+		return exitLeft
+	case errors.Is(err, ui.ErrTerminated):
+		return exitTerminated
+	}
+	var no *ui.Unusable
+	if errors.As(err, &no) {
+		fmt.Fprintf(a.stderr, "ay: "+texts.CannotAskHere+"\n", no)
+		return exitNoTerminal
 	}
 	fmt.Fprintf(a.stderr, "ay: %v\n", err)
 	var pre *launch.PreError

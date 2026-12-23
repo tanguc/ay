@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -43,6 +44,8 @@ type LoginIO struct {
 	// NoBrowser passes -no-browser: the gateway prints the URL instead of
 	// opening it
 	NoBrowser bool
+	// Ctx ends the login, nil never does
+	Ctx context.Context
 }
 
 // LoginArgs is the gateway command line for an account's login flow.
@@ -75,9 +78,17 @@ func runLogin(gwName string, gw *config.Gateway, a *config.Account, now func() t
 	}
 	// mtimes can be coarser than the clock
 	marker := now().Truncate(time.Second)
-	cmd := exec.Command(gw.Binary, LoginArgs(gw, a, lio.NoBrowser)...)
+	ctx := lio.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, gw.Binary, LoginArgs(gw, a, lio.NoBrowser)...)
+	cmd.WaitDelay = 2 * time.Second
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = lio.Stdin, lio.Stdout, lio.Stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("gateway login: %w", err)
 	}
 	prefix, _ := matcher(a)
@@ -93,23 +104,32 @@ func runLogin(gwName string, gw *config.Gateway, a *config.Account, now func() t
 // Login runs the gateway's login flow for a declared account, checks the
 // fresh credential belongs to it, then applies its aliases.
 func Login(c *config.Config, name string, now func() time.Time, lio LoginIO) error {
+	if _, err := LoginAgain(c, name, now, lio); err != nil {
+		return err
+	}
+	return Finish(c, name, lio.Stdout)
+}
+
+// LoginAgain is Login without the aliases. It returns the credential.
+func LoginAgain(c *config.Config, name string, now func() time.Time, lio LoginIO) (*Credential, error) {
 	a := c.Accounts[name]
 	if a == nil {
-		return config.Usagef("unknown account %q", name)
+		return nil, config.Usagef("unknown account %q", name)
 	}
 	gw := c.Gateways[a.Gateway]
 	fresh, err := runLogin(a.Gateway, gw, a, now, lio)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, keep := matcher(a)
-	if newest(fresh, keep) == nil {
+	cred := newest(fresh, keep)
+	if cred == nil {
 		if other := newest(fresh, func(*Credential) bool { return true }); other != nil {
-			return mismatch(c, name, other)
+			return nil, mismatch(c, name, other)
 		}
-		return fmt.Errorf("login finished but no new %s credential for %s turned up in %s", a.Provider, name, strings.Join(gw.AuthDirs, ", "))
+		return nil, fmt.Errorf("login finished but no new %s credential for %s turned up in %s", a.Provider, name, strings.Join(gw.AuthDirs, ", "))
 	}
-	return Finish(c, name, lio.Stdout)
+	return cred, nil
 }
 
 // LoginNew runs the gateway login for an account ay does not know yet and

@@ -14,13 +14,13 @@ import (
 	"github.com/tanguc/ay/internal/config"
 )
 
-const loginUsage = "usage: ay login [account] [--provider claude|codex|copilot] [--name account] [--gateway name] [--yes] [--no-browser]"
+const loginUsage = "usage: ay login [account] [--provider claude|codex|copilot] [--name account] [--gateway name] [--yes] [--no-browser] [--verbose]"
 
 const providerList = "claude, codex, copilot, or gemini with your own Google OAuth client"
 
 type loginOpts struct {
 	name, provider, gateway string
-	yes, noBrowser          bool
+	yes, noBrowser, verbose bool
 }
 
 // parseLoginArgs takes flags before or after the account name, as
@@ -42,6 +42,9 @@ func parseLoginArgs(args []string) (loginOpts, error) {
 			continue
 		case "no-browser":
 			o.noBrowser = true
+			continue
+		case "verbose", "v":
+			o.verbose = true
 			continue
 		case "provider":
 			dst = &o.provider
@@ -118,6 +121,10 @@ func (a *app) login(args []string) error {
 	if o.gateway != "" && o.gateway != acct.Gateway {
 		return config.Usagef("account %s is on gateway %s, not %s", key, acct.Gateway, o.gateway)
 	}
+	if tty := a.terminal(o); tty != nil {
+		defer tty.Close()
+		return a.loginPages(tty, c, o, acct.Gateway, key)
+	}
 	if err := accounts.Login(c, key, a.now, a.loginIO(o.noBrowser)); err != nil {
 		return err
 	}
@@ -147,6 +154,19 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 			return config.Usagef("%v", err)
 		}
 	}
+	if screen := a.terminal(o); screen != nil {
+		defer screen.Close()
+		if o.provider != "" {
+			if err := a.checkNew(c, o); err != nil {
+				return err
+			}
+		}
+		gw, err := pickGateway(c, o.gateway)
+		if err != nil {
+			return err
+		}
+		return a.loginPages(screen, c, o, gw, "")
+	}
 	if o.provider == "" {
 		if !tty {
 			return errNoProvider
@@ -162,13 +182,8 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 		}
 		o.provider = p
 	}
-	if err := accounts.Available(c, o.provider, a.env); err != nil {
-		return config.Usagef("%v", err)
-	}
-	if o.name != "" {
-		if err := accounts.NameTaken(c, o.provider, o.name); err != nil {
-			return config.Usagef("%v", err)
-		}
+	if err := a.checkNew(c, o); err != nil {
+		return err
 	}
 	gw, err := pickGateway(c, o.gateway)
 	if err != nil {
@@ -179,15 +194,14 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 	if err != nil {
 		return err
 	}
-	ident := accounts.Identity(o.provider, cred)
-	if ident == "" && o.provider == "claude" {
-		return fmt.Errorf("the new claude credential %s has no email, ay cannot tell which account it is", filepath.Base(cred.Path))
+	ident, err := newIdentity(o.provider, cred)
+	if err != nil {
+		return err
 	}
 
 	if known := knownAccount(c, gw, o.provider, ident); known != "" {
 		if o.name != "" {
-			full := c.AccountProfile(known)
-			return fmt.Errorf("%s is already account %s; run ay login %s", ident, known, full)
+			return alreadyAccount(c, ident, known)
 		}
 		fmt.Fprintf(a.stdout, "Signed in as %s, which is account %s.\n", ident, known)
 		if err := accounts.Finish(c, known, a.stdout); err != nil {
@@ -206,28 +220,70 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 			return err
 		}
 	}
-	key := accounts.NewKey(c, o.provider, name)
-	entry := config.NewAccount{Provider: o.provider, Gateway: gw}
-	if o.provider == "copilot" {
+	key, err := a.addAccount(c, gw, o.provider, name, ident)
+	if err != nil {
+		return err
+	}
+	if err := a.finishNew(key); err != nil {
+		return err
+	}
+	a.loginSummary(key, ident)
+	return nil
+}
+
+// checkNew says why o cannot sign in a new account, before any login.
+func (a *app) checkNew(c *config.Config, o loginOpts) error {
+	if err := accounts.Available(c, o.provider, a.env); err != nil {
+		return config.Usagef("%v", err)
+	}
+	if o.name != "" {
+		if err := accounts.NameTaken(c, o.provider, o.name); err != nil {
+			return config.Usagef("%v", err)
+		}
+	}
+	return nil
+}
+
+func newIdentity(provider string, cred *accounts.Credential) (string, error) {
+	ident := accounts.Identity(provider, cred)
+	if ident == "" && provider == "claude" {
+		return "", fmt.Errorf("the new claude credential %s has no email, ay cannot tell which account it is", filepath.Base(cred.Path))
+	}
+	return ident, nil
+}
+
+func alreadyAccount(c *config.Config, ident, known string) error {
+	return fmt.Errorf("%s is already account %s; run ay login %s", ident, known, c.AccountProfile(known))
+}
+
+// addAccount writes a new account to the config and returns its key.
+func (a *app) addAccount(c *config.Config, gw, provider, name, ident string) (string, error) {
+	key := accounts.NewKey(c, provider, name)
+	entry := config.NewAccount{Provider: provider, Gateway: gw}
+	if provider == "copilot" {
 		entry.User = ident
 	} else {
 		entry.Email = ident
 	}
 	if err := config.PutAccount(c.Path, a.home, key, entry); err != nil {
-		return fmt.Errorf("write account %s: %w", key, err)
+		return "", fmt.Errorf("write account %s: %w", key, err)
 	}
 	fmt.Fprintf(a.stdout, "%s: account written to %s\n", key, c.Path)
-	if c, err = a.load(); err != nil {
+	return key, nil
+}
+
+// finishNew sets up an account addAccount wrote.
+func (a *app) finishNew(key string) error {
+	c, err := a.load()
+	if err != nil {
 		return err
 	}
-	full := c.AccountProfile(key)
-	if err := accounts.Finish(c, key, a.stdout); err != nil {
-		return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, full)
+	if err = accounts.Finish(c, key, a.stdout); err == nil {
+		err = a.setupAccount(c, key)
 	}
-	if err := a.setupAccount(c, key); err != nil {
-		return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, full)
+	if err != nil {
+		return fmt.Errorf("%w; the account is saved, run ay login %s to finish", err, c.AccountProfile(key))
 	}
-	a.loginSummary(key, ident)
 	return nil
 }
 
@@ -353,11 +409,8 @@ func (a *app) loginSummary(key, ident string) {
 		return
 	}
 	acct, pname := c.Accounts[key], c.AccountProfile(key)
-	run := ""
-	if p := c.Profiles[pname]; p != nil && p.Account == key {
-		if run = a.linkProfile(c, key, pname); run == "" {
-			run = "ay " + pname
-		}
+	run := a.accountCommand(c, key)
+	if run != "" {
 		if d, _ := c.DefaultProfile(); d == pname {
 			run += ", or ay (the default)"
 		}
@@ -372,4 +425,17 @@ func (a *app) loginSummary(key, ident string) {
 		return
 	}
 	fmt.Fprintf(w, "\nrun: %s\n", run)
+}
+
+// accountCommand makes the command of an account and returns it, or how to
+// run its profile without one. Empty when the account has no profile.
+func (a *app) accountCommand(c *config.Config, key string) string {
+	pname := c.AccountProfile(key)
+	if p := c.Profiles[pname]; p == nil || p.Account != key {
+		return ""
+	}
+	if cmd := a.linkProfile(c, key, pname); cmd != "" {
+		return cmd
+	}
+	return "ay " + pname
 }
