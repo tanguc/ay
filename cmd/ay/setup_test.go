@@ -158,7 +158,7 @@ const (
 func (s *session) keys(k ...string) { s.pty.WriteString(strings.Join(k, "")) }
 
 // end waits for ay to exit and checks it left the terminal as it was and
-// HOME empty.
+// HOME empty, but for the file that holds why ay failed.
 func (s *session) end(code int) string {
 	s.t.Helper()
 	done := make(chan error, 1)
@@ -182,6 +182,11 @@ func (s *session) end(code int) string {
 	}
 	if strings.LastIndex(raw, "\x1b[?25l") > strings.LastIndex(raw, "\x1b[?25h") {
 		s.t.Error("the cursor is still hidden")
+	}
+	if code == 1 || code == 2 {
+		for _, d := range []string{"Library/Caches/ay/errors.jsonl", ".cache/ay/errors.jsonl", "Library/Caches/ay", ".cache/ay", "Library/Caches", ".cache", "Library"} {
+			os.Remove(filepath.Join(s.home, d))
+		}
 	}
 	if left, _ := os.ReadDir(s.home); len(left) > 0 {
 		s.t.Errorf("HOME is not empty: %v", left)

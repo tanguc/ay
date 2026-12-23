@@ -60,6 +60,7 @@ To update, repeat the same steps. The binary is replaced in place; the config an
 | `~/.config/ay/<gateway>.management-key` | the gateway management key | the installer, or you; `ay` only reads it |
 | gateway config, through its management API | one client key and one `account-scope` pin per account, `account-scope` enabled and required | `ay login`; `ay logout` removes them |
 | `~/Library/Caches/ay/claude-version.json` | the version of the last `claude` seen, so a launch doesn't run `claude --version` each time | every launch after `claude` changed; safe to delete |
+| `~/Library/Caches/ay/errors.jsonl` | the last failures of `ay`, without private data, for `ay logs` | `ay`, when it ends with an error; safe to delete |
 | `~/.local/bin/ay-*` (next to the binary, or `links_dir`) | one symlink to `ay` per profile | `ay links` and `ay login`; `ay logout` and `ay links --remove` remove them |
 | `~/.zshrc` / `~/.bashrc` | the `PATH` line, and the optional `eval "$(ay shell-init ...)"` line | you, at install; `ay` never edits rc files |
 | each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |

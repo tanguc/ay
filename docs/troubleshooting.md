@@ -1,9 +1,10 @@
 # Troubleshooting
 
-`ay doctor` checks the config, `claude`, the gateway, credentials and pins, and is the first thing to run.
+`ay doctor` checks the config, `claude`, the gateway, credentials and pins, and is the first thing to run. To ask somebody for help, run `ay logs --copy` and paste the result: it holds your versions, what `ay doctor` finds and the recent errors, without your prompts, keys, emails or account names.
 
 | You see | Cause and fix |
 |---|---|
+| `API Error: 400 unknown provider for model ...` in Claude Code | The gateway does not offer that model for the account. Run `ay doctor`; for a Claude account, `ay fix-aliases` repairs it. |
 | `ay: command not found` | `~/.local/bin` is not on `PATH`. Add the `PATH` line from [docs/install.md](install.md#install-by-hand) and open a new terminal. |
 | `ay: read config: open .../config.yaml: no such file or directory` (exit 2) | No config yet. Write `~/.config/ay/config.yaml`, or set `AY_CONFIG`. `ay` never creates one. |
 | `ay: config: yaml: unmarshal errors: ... field X not found` (exit 2) | Unknown or misspelled key. Unknown keys are rejected. |

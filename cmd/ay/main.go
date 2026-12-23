@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -58,6 +59,8 @@ commands:
   statusline [show|set|on|off]    the line at the bottom of Claude Code: account, model, context
   mcp                             serve the status line settings to an agent, on stdin and stdout
   doctor                          check config, claude, gateways and credentials
+  logs [--copy] [--all]           print versions, checks and recent errors, to copy and paste
+                                  when you ask for help
   version                         print version and commit
 `
 
@@ -86,6 +89,9 @@ type app struct {
 	managed []string // an organization's
 
 	modelWait time.Duration // how long ay login waits for an account's model list, 0 = 30s
+
+	cmd      string   // the command that runs, for error reports
+	problems []string // what doctor found
 }
 
 func main() {
@@ -131,7 +137,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -140,6 +146,10 @@ func (a *app) main(args []string) int {
 		return a.finish(err)
 	}
 	cmd, rest := args[0], args[1:]
+	a.cmd = cmd
+	if cmd == "setup" && slices.Contains(rest, "--demo") {
+		a.cmd = "demo"
+	}
 	switch cmd {
 	case "run":
 		err = a.run(rest)
@@ -167,6 +177,8 @@ func (a *app) main(args []string) int {
 		err = a.statuslineCmd(rest)
 	case "mcp":
 		err = a.mcp(rest)
+	case "logs":
+		err = a.logs(rest)
 	case "version":
 		fmt.Fprintln(a.stdout, versionString())
 	case "help", "-h", "--help":
@@ -195,6 +207,7 @@ func (a *app) finish(err error) int {
 		fmt.Fprintf(a.stderr, "ay: "+texts.CannotAskHere+"\n", no)
 		return exitNoTerminal
 	}
+	a.noteFailure(err)
 	fmt.Fprintf(a.stderr, "ay: %v\n", err)
 	var pre *launch.PreError
 	if errors.As(err, &pre) {
@@ -600,6 +613,7 @@ func (a *app) doctor(args []string) error {
 		if !ok {
 			state = "FAIL"
 			bad++
+			a.problems = append(a.problems, fmt.Sprintf(format, v...))
 		}
 		fmt.Fprintf(a.stdout, "%s %s\n", state, fmt.Sprintf(format, v...))
 	}
@@ -647,6 +661,7 @@ func (a *app) doctor(args []string) error {
 	a.doctorPins(c, report)
 	a.doctorLinks(c)
 	if bad > 0 {
+		fmt.Fprintln(a.stdout, "note ay logs prints a report you can copy and paste when you ask for help")
 		return fmt.Errorf("doctor found %d problem(s)", bad)
 	}
 	return nil

@@ -52,6 +52,7 @@ The installer sends install statistics that are stored with your IP address; add
 | `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email. Signing in again with the same account renews it and keeps your settings |
 | `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
 | `ay doctor` | check the config, Claude Code, the gateway and every account |
+| `ay logs` | print versions, checks and recent errors, cleaned of private data, to paste when you ask for help |
 | `ay env <name>` | show what `ay <name>` would run, without running it |
 
 [docs/commands.md](docs/commands.md) has the rest.
