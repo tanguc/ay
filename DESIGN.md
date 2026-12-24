@@ -175,9 +175,10 @@ A profile's command is a symlink named `ay-<name>` to the ay binary. `main` look
 | Profile | Command |
 |---|---|
 | any | `ay-<profile>` |
-| the first codex, copilot or antigravity account's | also `ay-codex`, `ay-copilot`, `ay-gemini`, unless a profile has that name |
+| `claude` exactly as the installer writes it | `ay-claude`, only before the first account |
 
 - **Clashes:** names are compared without case (macOS file names), the first profile gets the command. A reserved name is never a command: `ay-list` is not made for a profile `list`. `ay links` prints a `note` for each.
+- **Bare names:** `ay claude`, `codex`, `copilot` or `gemini` is a profile of the user's own with that name, else the provider's only account, else a usage error (exit 2) that lists the commands. `ay run claude` and an old `ay-claude` link do the same. `default: claude` in a config still runs that profile.
 - **Older names:** ay up to 0.10 linked `claude-<x>` account profiles as `ay-<x>`. `ay links` and any `ay login` replace such a link of ours with `ay-claude-<x>`, unless a profile `<x>` uses it. Until then it runs `ay <x>`.
 - **Dir:** `links_dir` (absolute or `~/`), else the directory of the running binary as started (`os.Executable`, the final symlink not followed, so a Homebrew `bin/ay` symlink keeps the commands in `bin`). A link points to `ay` relative when that dir holds this binary as `ay`, else to its absolute path.
 - **Ours:** a symlink whose target's basename is `ay`, or that resolves to the running binary or to a file named `ay`. Only those are created, replaced (temp link, then rename) or removed, each checked again right before. A regular file, a directory or a link elsewhere is a conflict: skipped with a warning on stderr, exit 0, exit 1 with `--strict`. A wanted name with a non-ay file of that name in another `PATH` dir is a conflict too.

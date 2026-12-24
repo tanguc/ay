@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -71,36 +73,51 @@ func (c *Config) AccountsOf(provider string) []string {
 	return out
 }
 
-// Shortcuts maps codex, copilot and gemini to the profile of that
-// provider's first account, unless a profile has the name.
-func (c *Config) Shortcuts() map[string]string {
-	out := map[string]string{}
-	for provider := range providers {
-		name := CommandProvider(provider)
-		if provider == "claude" || c.Profiles[name] != nil {
+// Starter reports the claude profile the installer writes, as it wrote it.
+// It names no account, so it runs on any Claude account of its gateway. With
+// anything changed in it, it is a profile of the user's own.
+func (c *Config) Starter(name string) bool {
+	p := c.Profiles[name]
+	return name == "claude" && p != nil && reflect.DeepEqual(*p, Profile{Gateway: p.Gateway,
+		Models: &Models{Opus: "{opus}", Sonnet: "{sonnet}", Haiku: "{haiku}", Main: "{opus}"}})
+}
+
+// Bare lists the profiles of the accounts a provider's name alone (claude,
+// codex, copilot, gemini) could mean, in config file order. It is empty when
+// a profile of the user's own has that name.
+func (c *Config) Bare(name string) []string {
+	if !slices.Contains(providerNames, name) || c.Profiles[name] != nil && !c.Starter(name) {
+		return nil
+	}
+	var out []string
+	for _, k := range c.accountOrder {
+		a := c.Accounts[k]
+		if a == nil || CommandProvider(a.Provider) != name {
 			continue
 		}
-		for _, k := range c.AccountsOf(provider) {
-			pn := c.AccountProfile(k)
-			if p := c.Profiles[pn]; p != nil && p.Account == k {
-				out[name] = pn
-				break
-			}
+		pn := c.AccountProfile(k)
+		if p := c.Profiles[pn]; p != nil && p.Account == k {
+			out = append(out, pn)
 		}
 	}
 	return out
 }
 
+// BareNames are the names Bare knows.
+func BareNames() []string { return slices.Clone(providerNames) }
+
 // ResolveProfile maps what a user typed to a profile: the profile of that
-// name, else a provider's first account (codex), else the one account
-// called that (foo for codex-foo). The error is a UsageError; when several
-// accounts have the name it lists their commands.
+// name, else a provider's only account (codex), else the one account called
+// that (foo for codex-foo). The error is a UsageError; when several accounts
+// could be meant it lists their commands.
 func (c *Config) ResolveProfile(name string) (string, error) {
-	if c.Profiles[name] != nil {
+	switch bare := c.Bare(name); {
+	case len(bare) == 1:
+		return bare[0], nil
+	case len(bare) > 1:
+		return "", Usagef("there are several %s accounts, use one of: ay-%s", name, strings.Join(bare, ", ay-"))
+	case c.Profiles[name] != nil:
 		return name, nil
-	}
-	if pn := c.Shortcuts()[name]; pn != "" {
-		return pn, nil
 	}
 	if p, rest := SplitName(name); p != "" && c.Profiles[ProfileName(p, rest)] != nil {
 		return ProfileName(p, rest), nil // antigravity-foo

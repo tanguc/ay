@@ -42,8 +42,8 @@ const usage = `usage: ay
 
 ay starts claude code on the default profile, ay-claude-work on the Claude
 account called work, ay-codex-work on the ChatGPT account called work.
-With several Claude accounts, ay-claude uses them all. ay-<profile> starts
-any other profile. ay <name> does the same; ay work is enough when only one
+Every account has a command of its own. ay-<profile> starts any other
+profile. ay <name> does the same; ay work is enough when only one
 account is called work.
 
 commands:
@@ -271,7 +271,7 @@ func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 		return nil, err
 	}
 	profile := args[0]
-	if cmd == "env" {
+	if cmd == "env" || c.Starter(profile) {
 		p, err := c.ResolveProfile(profile)
 		if err != nil {
 			return nil, a.resolveErr(c, profile, err)
@@ -598,6 +598,9 @@ func (a *app) shellInit(args []string) error {
 	// tells ay login the functions are loaded
 	fmt.Fprintln(a.stdout, "export AY_SHELL_INIT=1")
 	for _, name := range c.ProfileNames() {
+		if c.Starter(name) && len(c.Bare(name)) > 0 {
+			continue // the accounts have theirs
+		}
 		fmt.Fprintf(a.stdout, "%s%s() { ay run %s \"$@\"; }\n", c.Prefix(), name, name)
 	}
 	return nil

@@ -25,7 +25,7 @@ gateways: {main: {url: "http://127.0.0.1:1", key_env: K}}
 accounts: {ACC: {provider: claude, gateway: main, email: me@example.com}}
 profiles:
   claude-ACC: {account: ACC, models: {opus: a, sonnet: b, haiku: c, main: a}}
-  claude: {gateway: main, models: {opus: a, sonnet: b, haiku: c, main: a}}
+  claude: {gateway: main, models: {opus: "{opus}", sonnet: "{sonnet}", haiku: "{haiku}", main: "{opus}"}}
 claude_models: {opus: claude-opus-5-6, sonnet: claude-sonnet-5-6, haiku: claude-haiku-5-5}
 `, "ACC", acc)
 		os.WriteFile(filepath.Join(home, ".config/ay/config.yaml"), []byte(cfg), 0o600)

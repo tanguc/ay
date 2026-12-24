@@ -166,7 +166,7 @@ func TestSameNameUnderTwoProviders(t *testing.T) {
 			t.Errorf("%v: exit %d %q", args, code, p.errOut.String())
 		}
 	}
-	for name, profile := range map[string]string{"codex-foo": "codex-foo", "claude-foo": "claude-foo", "codex": "codex-foo", "claude": "claude"} {
+	for name, profile := range map[string]string{"codex-foo": "codex-foo", "claude-foo": "claude-foo", "codex": "codex-foo", "claude": "claude-foo"} {
 		p.ok(t, false, "", name)
 		if p.plan.Profile != profile {
 			t.Errorf("ay %s ran %s", name, p.plan.Profile)
@@ -190,9 +190,9 @@ func TestSecondAccountOfAProvider(t *testing.T) {
 	if strings.Contains(out, "command ay-codex linked") {
 		t.Errorf("the second account took ay-codex:\n%s", out)
 	}
-	p.ok(t, false, "", "codex")
-	if p.plan.Profile != "codex-acme" || len(p.pins(t)) != 2 {
-		t.Errorf("ay codex ran %s, pins %v", p.plan.Profile, p.pins(t))
+	p.refused(t, 2, "there are several codex accounts, use one of: ay-codex-acme, ay-codex-acme-2", "codex")
+	if len(p.pins(t)) != 2 {
+		t.Errorf("pins %v", p.pins(t))
 	}
 	// signing in the first one again under a new name is refused
 	p.codex(t)
@@ -205,7 +205,7 @@ func TestSecondAccountOfAProvider(t *testing.T) {
 	if code := p.run(t, false, "", "login", "codex-acme-2"); code != 1 || !strings.Contains(p.errOut.String(), "belongs to an account at @acme.example (account codex-acme)") {
 		t.Errorf("exit %d %q", code, p.errOut.String())
 	}
-	// ay codex moves on when the first account goes
+	// ay codex is the only account again
 	p.ok(t, false, "", "logout", "codex-acme")
 	p.ok(t, false, "", "codex")
 	if p.plan.Profile != "codex-acme-2" {
@@ -381,24 +381,77 @@ func TestLoginReplacesOldCommands(t *testing.T) {
 	}
 }
 
-// ay-claude is there while it means more than the one account
-func TestClaudeCommandNeedsTwoAccounts(t *testing.T) {
-	p := newPinHarness(t, strings.Replace(pinCfg, "profiles:\n", "profiles:\n  claude: {gateway: main, models: {opus: \"{opus}\", sonnet: \"{sonnet}\", haiku: \"{haiku}\", main: \"{opus}\"}}\n", 1))
-	there := func() bool { _, err := os.Lstat(p.bin("ay-claude")); return err == nil }
-	os.Remove(p.bin("ay-claude"))
-	os.Symlink("ay", p.bin("ay-claude")) // from the installer
+const twoClaude = "profiles:\n  claude: {gateway: main, models: {opus: \"{opus}\", sonnet: \"{sonnet}\", haiku: \"{haiku}\", main: \"{opus}\"}}\n"
+
+func (p *pinHarness) has(name string) bool { _, err := os.Lstat(p.bin(name)); return err == nil }
+
+// once there is an account, every command names one
+func TestNoCommandWithoutAnAccountName(t *testing.T) {
+	p := newPinHarness(t, strings.Replace(pinCfg, "profiles:\n", twoClaude, 1))
+	old := func() { os.Remove(p.bin("ay-claude")); os.Symlink("ay", p.bin("ay-claude")) }
+	old() // from the installer
 	p.login(t, "work", "me@example.com")
-	if there() {
+	if p.has("ay-claude") {
 		t.Errorf("one account, and ay-claude is there:\n%s", p.out.String())
 	}
 	want(t, p.out.String(), "command ay-claude is now ay-claude-work")
-	p.login(t, "home", "home@example.com")
-	if !there() {
-		t.Errorf("two accounts, and no ay-claude:\n%s", p.out.String())
+	for _, args := range [][]string{{"claude"}, {"run", "claude"}} {
+		if p.ok(t, false, "", args...); p.plan.Profile != "claude-work" {
+			t.Errorf("%v ran %s", args, p.plan.Profile)
+		}
 	}
+
+	// an older ay made it again with the second account
+	old()
+	p.login(t, "home", "home@example.com")
+	if p.has("ay-claude") || !p.has("ay-claude-home") || !p.has("ay-claude-work") {
+		t.Errorf("two accounts:\n%s", p.out.String())
+	}
+	want(t, p.out.String(), "command ay-claude is now ay-claude-work, ay-claude-home")
+	old()
+	want(t, p.ok(t, false, "", "links"), "removed ay-claude (now ay-claude-work, ay-claude-home)")
+	old()
+	p.out.Reset()
+	p.app.main([]string{"doctor"})
+	want(t, p.out.String(), "note links: ay-claude is now ay-claude-work, ay-claude-home")
+
+	// nothing is picked for the user, with the old command either
+	const list = "there are several claude accounts, use one of: ay-claude-work, ay-claude-home"
+	for _, args := range [][]string{{"claude"}, {"run", "claude"}, {"env", "claude"}, {"default", "claude"}} {
+		p.plan = nil
+		if p.refused(t, 2, list, args...); p.plan != nil {
+			t.Errorf("%v ran %s", args, p.plan.Profile)
+		}
+	}
+	p.errOut.Reset()
+	if code := p.app.dispatch(p.bin("ay-claude"), nil); code != 2 || p.plan != nil {
+		t.Errorf("ay-claude: exit %d", code)
+	}
+	want(t, p.errOut.String(), list)
+	if out := p.ok(t, false, "", "shell-init"); strings.Contains(out, "claude()") {
+		t.Errorf("%s", out)
+	}
+
+	// plain ay has its default, and the next start takes the old command away
+	p.ok(t, false, "")
+	if p.plan.Profile != "claude-work" || p.has("ay-claude") {
+		t.Errorf("ran %s, ay-claude there: %v", p.plan.Profile, p.has("ay-claude"))
+	}
+	want(t, p.errOut.String(), "ay-claude is now ay-claude-work, ay-claude-home")
 	p.ok(t, false, "", "logout", "home")
-	if there() {
+	if p.has("ay-claude") {
 		t.Errorf("back to one account:\n%s", p.out.String())
+	}
+}
+
+func TestOwnClaudeProfileKeepsItsCommand(t *testing.T) {
+	p := newPinHarness(t, strings.Replace(pinCfg, "profiles:\n", "profiles:\n  claude: {model: my-model}\n", 1))
+	p.login(t, "work", "me@example.com")
+	p.login(t, "home", "home@example.com")
+	p.ok(t, false, "", "links")
+	p.ok(t, false, "", "claude")
+	if !p.has("ay-claude") || p.plan.Env["ANTHROPIC_MODEL"] != "my-model" {
+		t.Errorf("ay-claude there: %v, ran %s", p.has("ay-claude"), p.plan.Profile)
 	}
 }
 

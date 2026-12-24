@@ -25,10 +25,10 @@ func (a *app) dispatch(argv0 string, args []string) int {
 	if err != nil {
 		return a.finish(err)
 	}
-	// ay-claude of an older version, with one account: that account
+	// a command of an older version: ay-claude is the only account's
 	m := links.Commands(c, reserved)
-	if now := links.Renamed(c, m)[links.Command(name)]; now != "" {
-		name = m.Profiles()[now]
+	if now := links.Renamed(c, m)[links.Command(name)]; len(now) == 1 {
+		name = m.Profiles()[now[0]]
 	}
 	if _, err := c.ResolveProfile(name); errors.As(err, new(*config.UnknownError)) {
 		return a.finish(config.Usagef("%s: no profile %s (profiles: %s); ay links removes commands whose profile is gone",
@@ -111,8 +111,8 @@ func (a *app) linksCmd(args []string) error {
 			fmt.Fprintf(a.stdout, "%s %s -> %s, was %s\n", verb[act.Kind], act.Name, act.Target, act.Old)
 		case links.Remove:
 			why := "no profile has this command"
-			if to := renamed[act.Name]; to != "" {
-				why = "now " + to
+			if to := renamed[act.Name]; to != nil {
+				why = "now " + strings.Join(to, ", ")
 			}
 			if remove {
 				why = "--remove"
@@ -138,10 +138,9 @@ func (a *app) linksCmd(args []string) error {
 	return nil
 }
 
-// linkProfile makes the command of one profile for ay login, the one that
-// uses all Claude accounts when this is the second, and replaces the
-// commands older versions made. It returns the
-// command, or "" after saying why there is none.
+// linkProfile makes the command of one profile for ay login and replaces
+// the commands older versions made. It returns the command, or "" after
+// saying why there is none.
 func (a *app) linkProfile(c *config.Config, account, profile string) string {
 	m := links.Commands(c, reserved)
 	name := m.Cmd[profile]
@@ -158,21 +157,19 @@ func (a *app) linkProfile(c *config.Config, account, profile string) string {
 		fmt.Fprintf(a.stdout, "%s: no %s command: %v\n", account, name, err)
 		return ""
 	}
-	if !a.link(d, account, name, "") {
+	if !a.link(d, account, name) {
 		name = ""
 	} else if !onPath(d.Path, a.env["PATH"]) {
 		fmt.Fprintf(a.stdout, "%s: %s is not on PATH yet\n", account, d.Path)
 	}
-	if pool := links.Pooled(c, m); pool != "" {
-		a.link(d, account, pool, ", it uses all your Claude accounts")
-	}
 	renamed := links.Renamed(c, m)
 	for _, old := range slices.Sorted(maps.Keys(renamed)) {
-		if !d.Ours(filepath.Join(d.Path, old)) || renamed[old] != name && !a.link(d, account, renamed[old], "") {
+		if !d.Ours(filepath.Join(d.Path, old)) ||
+			slices.ContainsFunc(renamed[old], func(now string) bool { return now != name && !a.link(d, account, now) }) {
 			continue
 		}
 		if removed, _, err := d.Remove([]string{old}); err == nil && len(removed) > 0 {
-			fmt.Fprintf(a.stdout, "%s: command %s is now %s\n", account, old, renamed[old])
+			fmt.Fprintf(a.stdout, "%s: command %s is now %s\n", account, old, strings.Join(renamed[old], ", "))
 		}
 	}
 	return name
@@ -195,18 +192,18 @@ func (a *app) renameOld() {
 			continue
 		}
 		now := renamed[old]
-		acts, err := d.Plan([]string{now}, false)
-		if err != nil || acts[0].Kind == links.Conflict || d.Apply(acts) != nil {
+		acts, err := d.Plan(now, false)
+		if err != nil || slices.ContainsFunc(acts, func(x links.Action) bool { return x.Kind == links.Conflict }) || d.Apply(acts) != nil {
 			continue
 		}
 		if removed, _, err := d.Remove([]string{old}); err == nil && len(removed) > 0 {
-			fmt.Fprintf(a.stderr, "%s is now %s\n", old, now)
+			fmt.Fprintf(a.stderr, "%s is now %s\n", old, strings.Join(now, ", "))
 		}
 	}
 }
 
 // link makes one command and reports whether it is there now.
-func (a *app) link(d links.Dir, account, name, note string) bool {
+func (a *app) link(d links.Dir, account, name string) bool {
 	acts, err := d.Plan([]string{name}, false)
 	if err == nil {
 		switch act := acts[0]; act.Kind {
@@ -216,7 +213,7 @@ func (a *app) link(d links.Dir, account, name, note string) bool {
 			err = errors.New(act.Why)
 		default:
 			if err = d.Apply(acts); err == nil {
-				fmt.Fprintf(a.stdout, "%s: command %s linked in %s%s\n", account, name, d.Path, note)
+				fmt.Fprintf(a.stdout, "%s: command %s linked in %s\n", account, name, d.Path)
 				return true
 			}
 		}
@@ -279,8 +276,8 @@ func (a *app) doctorLinks(c *config.Config) {
 		case links.Update:
 			fmt.Fprintf(a.stdout, "note links: %s points to %s, not %s\n", act.Name, act.Old, act.Target)
 		case links.Remove:
-			if to := renamed[act.Name]; to != "" {
-				fmt.Fprintf(a.stdout, "note links: %s is now %s\n", act.Name, to)
+			if to := renamed[act.Name]; to != nil {
+				fmt.Fprintf(a.stdout, "note links: %s is now %s\n", act.Name, strings.Join(to, ", "))
 			} else {
 				fmt.Fprintf(a.stdout, "note links: %s is stale, no profile has this command\n", act.Name)
 			}

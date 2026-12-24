@@ -119,8 +119,8 @@ func TestNamedProfile(t *testing.T) {
 		{[]string{"acme", "--model", "x", "-p", "hi there"}, "claude-acme", "claude --effort high --model x -p hi there"},
 		// the same args through ay run
 		{[]string{"run", "claude-acme", "--model", "x"}, "claude-acme", "claude --effort high --model x"},
-		// a profile named claude wins over claude-<name>, and claude is a profile here
-		{[]string{"claude", "-c"}, "claude", "claude -c"},
+		// the installer's claude profile gives way to the only account
+		{[]string{"claude", "-c"}, "claude-acme", "claude --effort high -c"},
 	}
 	for _, tc := range cases {
 		h := newHarness(t, oneAccountCfg)

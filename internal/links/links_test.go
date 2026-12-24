@@ -52,12 +52,12 @@ func TestCommandsAreTheProfileNames(t *testing.T) {
 		t.Errorf("notes %v", m.Notes)
 	}
 	// ay-gmail is profile gmail's, claude-plain has no account
-	if got, want := Renamed(c, m), map[string]string{"ay-acme-fable": "ay-claude-acme-fable"}; !reflect.DeepEqual(got, want) {
+	if got, want := Renamed(c, m), map[string][]string{"ay-acme-fable": {"ay-claude-acme-fable"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("renamed %v", got)
 	}
 }
 
-// one account, one command; ay-claude is for several Claude accounts
+// every command names its account once there is one
 func TestOneCommandPerAccount(t *testing.T) {
 	head := `version: 1
 gateways: {main: {url: "http://127.0.0.1:1", config: /x/gw.yaml}}
@@ -70,21 +70,29 @@ claude_models: {opus: claude-opus-5-6, sonnet: claude-sonnet-5-6, haiku: claude-
 	starter := "  claude: {gateway: main, models: {opus: \"{opus}\", sonnet: \"{sonnet}\", haiku: \"{haiku}\", main: \"{opus}\"}}\n"
 	codex := "  codex-amy: {provider: codex, gateway: main, email: a@example.com}\n"
 	for _, tc := range []struct {
-		name, src, pooled string
-		cmds              []string
-		renamed           map[string]string
+		name, src string
+		cmds      []string
+		renamed   map[string][]string
 	}{
-		{"no account", "profiles:\n" + starter, "", []string{"ay-claude"}, map[string]string{}},
-		{"one", "accounts:\n" + acct("work") + "profiles:\n" + starter + prof("work"), "",
-			[]string{"ay-claude-work"}, map[string]string{"ay-work": "ay-claude-work", "ay-claude": "ay-claude-work"}},
-		{"two", "accounts:\n" + acct("work") + acct("home") + "profiles:\n" + starter + prof("work") + prof("home"), "ay-claude",
-			[]string{"ay-claude", "ay-claude-home", "ay-claude-work"}, map[string]string{"ay-work": "ay-claude-work", "ay-home": "ay-claude-home"}},
-		{"your own claude profile", "accounts:\n" + acct("work") + "profiles:\n  claude: {model: mine}\n" + prof("work"), "",
-			[]string{"ay-claude", "ay-claude-work"}, map[string]string{"ay-work": "ay-claude-work"}},
-		{"codex", "accounts:\n" + codex + "profiles:\n  codex-amy: {account: codex-amy, model: m}\n", "",
-			[]string{"ay-codex-amy"}, map[string]string{"ay-codex": "ay-codex-amy"}},
-		{"codex and the starter", "accounts:\n" + codex + "profiles:\n" + starter + "  codex-amy: {account: codex-amy, model: m}\n", "",
-			[]string{"ay-codex-amy"}, map[string]string{"ay-codex": "ay-codex-amy"}},
+		{"no account", "profiles:\n" + starter, []string{"ay-claude"}, map[string][]string{}},
+		{"one", "accounts:\n" + acct("work") + "profiles:\n" + starter + prof("work"),
+			[]string{"ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-claude": {"ay-claude-work"}}},
+		{"two", "accounts:\n" + acct("work") + acct("home") + "profiles:\n" + starter + prof("work") + prof("home"),
+			[]string{"ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-work", "ay-claude-home"}}},
+		{"two without the starter", "accounts:\n" + acct("work") + acct("home") + "profiles:\n" + prof("work") + prof("home"),
+			[]string{"ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-work", "ay-claude-home"}}},
+		{"your own claude profile", "accounts:\n" + acct("work") + acct("home") + "profiles:\n  claude: {model: mine}\n" + prof("work") + prof("home"),
+			[]string{"ay-claude", "ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}}},
+		{"the starter with your changes", "accounts:\n" + acct("work") + "profiles:\n" + strings.Replace(starter, "gateway: main,", "gateway: main, label: Mine,", 1) + prof("work"),
+			[]string{"ay-claude", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}}},
+		{"codex", "accounts:\n" + codex + "profiles:\n  codex-amy: {account: codex-amy, model: m}\n",
+			[]string{"ay-codex-amy"}, map[string][]string{"ay-codex": {"ay-codex-amy"}}},
+		{"codex and the starter", "accounts:\n" + codex + "profiles:\n" + starter + "  codex-amy: {account: codex-amy, model: m}\n",
+			[]string{"ay-codex-amy"}, map[string][]string{"ay-codex": {"ay-codex-amy"}}},
+		{"two codex", "accounts:\n" + codex + strings.ReplaceAll(codex, "amy", "bob") + "profiles:\n  codex-amy: {account: codex-amy, model: m}\n  codex-bob: {account: codex-bob, model: m}\n",
+			[]string{"ay-codex-amy", "ay-codex-bob"}, map[string][]string{"ay-codex": {"ay-codex-amy", "ay-codex-bob"}}},
+		{"two codex and your own profile", "accounts:\n" + codex + strings.ReplaceAll(codex, "amy", "bob") + "profiles:\n  codex: {model: m}\n  codex-amy: {account: codex-amy, model: m}\n  codex-bob: {account: codex-bob, model: m}\n",
+			[]string{"ay-codex", "ay-codex-amy", "ay-codex-bob"}, map[string][]string{}},
 	} {
 		c, err := config.Parse([]byte(head+tc.src), "/home/test")
 		if err != nil {
@@ -96,9 +104,6 @@ claude_models: {opus: claude-opus-5-6, sonnet: claude-sonnet-5-6, haiku: claude-
 		}
 		if got := Renamed(c, m); !reflect.DeepEqual(got, tc.renamed) {
 			t.Errorf("%s: renamed %v", tc.name, got)
-		}
-		if got := Pooled(c, m); got != tc.pooled {
-			t.Errorf("%s: pooled %q", tc.name, got)
 		}
 	}
 }
