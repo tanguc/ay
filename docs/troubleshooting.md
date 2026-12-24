@@ -37,6 +37,9 @@
 | `management API refused the key (401 Unauthorized)` | The key in the file is not the gateway's `management.secret-key`. Five wrong tries ban the address for 30 minutes. |
 | `ay-bulkhead (plugin account-scope) is not installed on this gateway` | A second account of the same provider needs ay-bulkhead. Install it (ay-shipyard `--components bulkhead`), then rerun `ay login`. |
 | `account-scope did not become active with the pin, the change was rolled back` | Usually an ay-bulkhead release that predates pins-only configs. Upgrade it, restart the gateway, rerun `ay login`. `grep account-scope` in the gateway log has the reason. |
+| `one key cannot reach accounts of these account-scope scopes together` | ay-bulkhead allows one scope besides the default one per key. Make one key per scope (see [Pins for several accounts](accounts.md#pins-for-several-accounts)). |
+| `a client key that is not this account's has that name` | `ay key add` made a key with the name of the account you are adding. Run `ay key remove <name>`, then `ay login` again; `ay key add` can make the key again under another name. |
+| `account-scope is not active on gateway main, so nothing limits these keys to their accounts` | ay-bulkhead is off, missing or refused its config, so every key can reach every account. `ay doctor` and `grep account-scope` in the gateway log say why. |
 | `profile claude-work exists and is not for account work` | You have a profile by that name for something else. Rename it, then rerun `ay login`. |
 | `ay: several accounts are called work, use one of: ...` (exit 2) | A Claude and a ChatGPT account, for example, share the name. Use one of the full names it lists. |
 | `no profile written, ay found no models for this account` | The gateway lists no model for it that `ay` knows, or has not asked the provider yet. Run `ay login <account>` again, or write the profile it prints. |

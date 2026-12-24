@@ -128,3 +128,26 @@ If ay-bulkhead does not come up with the new config (an ay-bulkhead release that
 `ay logout <account>` undoes steps 2 to 6: it removes the key, then the pin, then the profile, its command and the aliases. When no pin and no scope is left, it takes `account-scope` out of `plugins.require` and disables it, so the gateway does not refuse to start. It leaves the credential and the `accounts.<account>` entry; delete the credential file to sign the account out of the gateway. A profile with keys of your own (a label, for example) is kept, without its `key_sha256`.
 
 For a gateway with no local `config:` file (a remote gateway on `key_env`), the profile also gets `key_env: AY_KEY_<ACCOUNT>`: export the gateway's `access.api-keys` entry whose SHA-256 starts with the prefix `ay login` prints.
+
+## Pins for several accounts
+
+`ay key add <name> --accounts a,b` makes a pin called `<name>` that reaches several accounts. An account stands for what its own pin holds: its login file and its `extra_credentials`. A Console API key listed there is billed to whoever pays for it, and `ay key add` prints which ones come along.
+
+ay-bulkhead puts a pin in one scope. It can take accounts of the default scope along through `shared`:
+
+| The accounts are in | The pin |
+|---|---|
+| the default scope | `credentials` with all of them |
+| one other scope | `scope` with that one, `credentials` with all of them |
+| one other scope and the default scope | `scope` with the other one, its accounts in `credentials`, those of the default scope in `shared` |
+| two other scopes | not possible, `ay key add` stops: make one key per scope |
+
+`ay key add` also stops, and changes nothing, when it cannot be sure the key reaches only the accounts you named:
+
+- two scopes claim the same credential
+- a pattern in `extra_credentials` also matches the sign-in of another account
+- the entry of an account has no `email`, `user` or `org` and several sign-ins fit it
+
+The pin names the sign-in files the accounts have now. When an account moves to a new file, after a ChatGPT plan change for example, `ay login` updates the account's own pin but not these. The key then keeps the old sign-in and never gets another one; remove it and add it again.
+
+`ay login` and `ay logout` leave a client key alone when a new account has the same name. `ay login` stops and tells you to free the name with `ay key remove`.

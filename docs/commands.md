@@ -15,6 +15,9 @@
 | `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | sign in, name the account from its email and write it to the config, then a pin key, a `<provider>-<name>` profile and its command (see [Signing in](#signing-in)) |
 | `ay models [account] [--opus m] [--sonnet m] [--haiku m] [--fable m] [--main slot]` | show which models an account uses, or change them (see [Changing models](#changing-models)) |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays) |
+| `ay key add <name> --accounts a,b [--gateway g]` | make a client key that reaches only these accounts, and print it once (see [Client keys](#client-keys)) |
+| `ay key list [--gateway g]` | the client keys, the accounts each one reaches and the start of its SHA-256 |
+| `ay key remove <name> [--gateway g] [--yes]` | remove a client key and its pin; asks first, `--yes` skips the question |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay statusline [show\|set\|preview\|on\|off\|replace\|keep-mine\|import]` | the line at the bottom of Claude Code (see [statusline.md](statusline.md)). Without an argument it prints the line, which is how Claude Code calls it |
 | `ay mcp install`, `ay mcp uninstall` | give Claude Code and Codex the [tools of `ay`](mcp.md) in sessions `ay` did not start, or take them away |
@@ -55,6 +58,31 @@ ay models claude-work --opus default     # back to claude_models
 ```
 
 `--main` names the slot Claude Code starts on. A model the account does not have is refused with the list of those it has, and nothing is changed. Running sessions keep the models they started with.
+
+## Client keys
+
+Your own commands have their keys from `ay login`. For anything else that uses the gateway, such as an app, a script or another person, make one key each:
+
+```sh
+ay key add my-app --accounts work,home
+```
+
+```
+key my-app added on gateway main (http://127.0.0.1:8317), key sha256 a53c4b46...
+it reaches work, home and no other account
+This is the only time ay shows the key:
+<the key>
+```
+
+The key goes to stdout and the rest to stderr, so `ay key add my-app --accounts work | pbcopy` copies the key alone. The gateway keeps the key in its config; `ay` stores it nowhere, and the [pin](accounts.md#pins-for-several-accounts) holds only its SHA-256. If you lose it, remove it and add it again.
+
+Accounts have the names of `ay login`: `work`, or `codex-work` when several are called work. They have to be on one gateway, and signed in. A name that is in use, or that `ay login` would give the pin of an account, is refused.
+
+`ay key list` shows the accounts each key reaches now. The pins `ay login` made are in a table of their own, with the profile that uses them. A pattern after the accounts comes from a pin you wrote yourself, or belongs to a sign-in that is gone. `ay` warns when ay-bulkhead is not active, because then nothing limits the keys.
+
+`ay key remove my-app` asks first. Whoever uses the key is refused from then on. It does not remove a key that one of your profiles runs on: use `ay logout` for those.
+
+These commands need the gateway's [management key](configuration.md#management-key-file) and ay-bulkhead.
 
 ## The default profile
 

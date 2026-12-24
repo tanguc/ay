@@ -62,6 +62,10 @@ commands:
   models [account] [flags]        show which models an account uses, or change them
                                   flags: --opus m, --sonnet m, --haiku m, --fable m, --main slot
   logout <account>                remove the account's pin, key, profile, command and aliases
+  key add <name> --accounts a,b   make a client key for an app or a person that reaches only
+                                  these accounts, and print it once
+  key list                        list the client keys and the accounts they reach
+  key remove <name> [--yes]       remove a client key
   fix-aliases [account...]        rewrite model aliases on account credentials
   statusline [show|set|on|off]    the line at the bottom of Claude Code: account, model, context
   mcp install|uninstall           give Claude Code and Codex ay's tools in sessions ay did not start,
@@ -173,7 +177,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -219,6 +223,8 @@ func (a *app) main(args []string) int {
 		err = a.uninstallCmd(rest)
 	case "models":
 		err = a.models(rest)
+	case "key":
+		err = a.key(rest)
 	case "logs":
 		err = a.logs(rest)
 	case "version":

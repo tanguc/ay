@@ -151,6 +151,14 @@ const (
 	CannotAskHere = "cannot ask here, %s"
 )
 
+// client keys
+const (
+	RemoveKey   = "Remove key %s from gateway %s? It reaches %s, and whoever uses it is refused from then on. [y/N]: "
+	KeyStays    = "Nothing was removed."
+	KeyOnce     = "This is the only time ay shows the key:"
+	KeyInactive = "warning: account-scope is not active on gateway %s, so nothing limits these keys to their accounts"
+)
+
 // the status line
 const (
 	StatusLine     = "Status line"
