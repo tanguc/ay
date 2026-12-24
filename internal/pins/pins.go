@@ -33,6 +33,8 @@ const DefaultScope = "personal"
 var (
 	// ErrPluginMissing means the gateway has no account-scope library.
 	ErrPluginMissing = errors.New("ay-bulkhead (plugin account-scope) is not installed on this gateway")
+	// ErrNotAccounts means a pin has the name an account's would get.
+	ErrNotAccounts = errors.New("a client key that is not this account's has that name")
 	// ErrPluginRefused means the plugin did not come up with the new config.
 	ErrPluginRefused = errors.New("account-scope did not become active with the pin, the change was rolled back. " +
 		"An ay-bulkhead release that predates pins-only configs refuses a config with pins and no other scope: " +
@@ -151,12 +153,22 @@ func (s *state) block() map[string]any {
 }
 
 func (s *state) pin(name string) (Pin, bool) {
-	raw := obj(obj(s.block(), "pins"), name)
-	if raw == nil {
+	v, ok := obj(s.block(), "pins")[name]
+	if !ok {
 		return Pin{}, false
 	}
+	raw, _ := v.(map[string]any)
 	scope, _ := raw["scope"].(string)
 	return Pin{Scope: scope, Credentials: strs(raw["credentials"]), ClientKeysSHA256: strs(raw["client_keys_sha256"]), Shared: strs(raw["shared"])}, true
+}
+
+// defaultScope is the block's default_scope, DefaultScope when unset.
+func defaultScope(block map[string]any) string {
+	def, _ := block["default_scope"].(string)
+	if def = strings.TrimSpace(def); def == "" {
+		return DefaultScope
+	}
+	return def
 }
 
 // otherScopes counts scopes besides default_scope.
@@ -181,7 +193,7 @@ func (s *state) check(name string, globs []string, sum string) error {
 			return fmt.Errorf("credential glob %q is invalid", glob)
 		}
 	}
-	if def, _ := block["default_scope"].(string); def == name {
+	if defaultScope(block) == name {
 		return fmt.Errorf("pin %s has the name of the default scope", name)
 	}
 	for scope, raw := range obj(block, "scopes") {
@@ -255,6 +267,31 @@ func Ensure(m *gateway.Mgmt, name string, globs, shared []string, reuse string, 
 	if len(globs) == 0 {
 		return nil, errors.New("a pin needs at least one credential glob")
 	}
+	return ensure(m, name, reuse, opt, func(s *state) (Pin, error) {
+		pin := Pin{Credentials: globs, Shared: shared}
+		if old, exists := s.pin(name); exists && !old.of(reuse, append(slices.Clone(globs), shared...)) {
+			return pin, fmt.Errorf("%w: ay key list shows what it reaches, ay key remove %s frees the name", ErrNotAccounts, name)
+		}
+		if len(shared) > 0 {
+			var err error
+			if pin.Scope, err = scopeOf(s.block(), globs); err != nil {
+				return pin, fmt.Errorf("pin %s: %w", name, err)
+			}
+		}
+		return pin, nil
+	})
+}
+
+// of reports whether the pin is an account's own: it lists the profile's
+// key, or nothing but the account's credentials.
+func (p Pin) of(sum string, globs []string) bool {
+	return sum != "" && p.Has(sum) || !slices.ContainsFunc(append(slices.Clone(p.Credentials), p.Shared...),
+		func(g string) bool { return !slices.Contains(globs, g) })
+}
+
+// ensure writes the pin plan returns for the config as just read; plan runs
+// again after a concurrent change.
+func ensure(m *gateway.Mgmt, name, reuse string, opt Options, plan func(*state) (Pin, error)) (*Result, error) {
 	pl, err := m.Plugin(PluginID)
 	if err != nil {
 		return nil, err
@@ -268,7 +305,7 @@ func Ensure(m *gateway.Mgmt, name string, globs, shared []string, reuse string, 
 		if err != nil {
 			return nil, err
 		}
-		res, prev, err := ensureOnce(m, s, name, globs, shared, reuse)
+		res, prev, err := ensureOnce(m, s, name, reuse, plan)
 		if errors.Is(err, gateway.ErrConflict) {
 			continue
 		}
@@ -295,16 +332,14 @@ func Ensure(m *gateway.Mgmt, name string, globs, shared []string, reuse string, 
 	return nil, gateway.ErrConflict
 }
 
-func ensureOnce(m *gateway.Mgmt, s *state, name string, globs, shared []string, reuse string) (*Result, *state, error) {
+func ensureOnce(m *gateway.Mgmt, s *state, name, reuse string, plan func(*state) (Pin, error)) (*Result, *state, error) {
 	block := s.block()
 	old, exists := s.pin(name)
-	scope := ""
-	if len(shared) > 0 {
-		var err error
-		if scope, err = scopeOf(block, globs); err != nil {
-			return nil, nil, fmt.Errorf("pin %s: %w", name, err)
-		}
+	want, err := plan(s)
+	if err != nil {
+		return nil, nil, err
 	}
+	globs, shared, scope := want.Credentials, want.Shared, want.Scope
 	require := strs(s.plugins["require"])
 	enabled, _ := block["enabled"].(bool)
 	pluginsOn, _ := s.plugins["enabled"].(bool)
@@ -403,22 +438,22 @@ func waitActive(m *gateway.Mgmt, wasActive bool, opt Options) (bool, string, err
 	}
 }
 
-// rollback puts plugins and access.api-keys back as they were read.
+// rollback puts access.api-keys and plugins back as they were read. The keys
+// go first: a new key left without its pin would reach every account.
 func rollback(m *gateway.Mgmt, prev *state) error {
 	cur, err := read(m)
 	if err != nil {
 		return err
 	}
-	etag := cur.etag
-	if prev.plugins == nil {
-		etag, err = m.Write(http.MethodDelete, "plugins", nil, etag)
-	} else {
-		etag, err = m.Write(http.MethodPut, "plugins", prev.plugins, etag)
-	}
+	etag, err := m.Write(http.MethodPut, "access/api-keys", prev.keys, cur.etag)
 	if err != nil {
 		return err
 	}
-	_, err = m.Write(http.MethodPut, "access/api-keys", prev.keys, etag)
+	if prev.plugins == nil {
+		_, err = m.Write(http.MethodDelete, "plugins", nil, etag)
+	} else {
+		_, err = m.Write(http.MethodPut, "plugins", prev.plugins, etag)
+	}
 	return err
 }
 
@@ -427,6 +462,7 @@ type Removed struct {
 	Keys     int  // client keys taken out of access.api-keys
 	Pin      bool // the pin was deleted
 	Disabled bool // account-scope was turned off, no pin or scope left
+	Kept     bool // a pin of that name is not the account's, left alone
 }
 
 // Remove deletes pin name and its client keys (plus the key with sha256
@@ -435,29 +471,52 @@ type Removed struct {
 // the gateway never requires a plugin with nothing to enforce. The key
 // goes first: a pin key without its pin would reach every account.
 func Remove(m *gateway.Mgmt, name, extra string) (*Removed, error) {
+	return remove(m, name, extra, nil)
+}
+
+// RemoveAccount is Remove for an account's pin. A pin called name that is
+// not the account's (see Ensure) stays.
+func RemoveAccount(m *gateway.Mgmt, name, sum string, globs []string) (*Removed, error) {
+	return remove(m, name, sum, func(_ *state, old Pin) (bool, error) { return old.of(sum, globs), nil })
+}
+
+// remove asks take about an existing pin: false leaves it, an error stops
+// before any write.
+func remove(m *gateway.Mgmt, name, extra string, take func(*state, Pin) (bool, error)) (*Removed, error) {
 	s, err := read(m)
 	if err != nil {
 		return nil, err
 	}
 	out := &Removed{}
 	old, exists := s.pin(name)
+	if exists && take != nil {
+		ok, err := take(s, old)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			old, exists, out.Kept = Pin{}, false, true
+		}
+	}
 	drop := old.ClientKeysSHA256
 	if extra != "" {
 		drop = append(drop, extra)
 	}
+	gone := 0
 	var keys []string
 	for i, k := range s.keys {
 		if i > 0 && has(drop, gateway.KeySum(strings.TrimSpace(k))) {
-			out.Keys++
+			gone++
 			continue
 		}
 		keys = append(keys, k)
 	}
 	etag := s.etag
-	if out.Keys > 0 {
+	if gone > 0 {
 		if etag, err = m.Write(http.MethodPut, "access/api-keys", keys, etag); err != nil {
 			return out, fmt.Errorf("remove the key: %w", err)
 		}
+		out.Keys = gone
 	}
 	if !exists {
 		return out, nil
@@ -517,7 +576,7 @@ func Inspect(m *gateway.Mgmt) (*Status, error) {
 
 func match(globs []string, id string) bool {
 	for _, g := range globs {
-		if ok, _ := path.Match(g, id); ok {
+		if GlobMatches(g, id) {
 			return true
 		}
 	}

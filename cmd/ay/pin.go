@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -259,7 +260,11 @@ func (a *app) logout(args []string) error {
 		return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
 	default:
 		m.HTTP = a.http
-		r, err := pins.Remove(m, pin, sum)
+		own := acct.ExtraCredentials
+		if cred, err := accounts.Find(acct, gw.AuthDirs); err == nil {
+			own = append(slices.Clone(own), pins.Glob(cred.Path, gw.AuthDirs))
+		}
+		r, err := pins.RemoveAccount(m, pin, sum, own)
 		if err != nil {
 			return fmt.Errorf("pin %s on gateway %s: %w", pin, acct.Gateway, err)
 		}
@@ -268,6 +273,9 @@ func (a *app) logout(args []string) error {
 		}
 		if r.Pin {
 			fmt.Fprintf(a.stdout, "%s: pin %s removed\n", name, pin)
+		}
+		if r.Kept {
+			fmt.Fprintf(a.stdout, "%s: pin %s is not this account's, left alone; ay key remove %s removes it\n", name, pin, pin)
 		}
 		if r.Disabled {
 			fmt.Fprintf(a.stdout, "%s: no pin left, account-scope disabled and no longer required\n", name)
