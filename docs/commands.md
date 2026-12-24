@@ -18,6 +18,9 @@
 | `ay key add <name> --accounts a,b [--gateway g]` | make a client key that reaches only these accounts, and print it once (see [Client keys](#client-keys)) |
 | `ay key list [--gateway g]` | the client keys, the accounts each one reaches and the start of its SHA-256 |
 | `ay key remove <name> [--gateway g] [--yes]` | remove a client key and its pin; asks first, `--yes` skips the question |
+| `ay key pause <name>`, `ay key resume <name>` | stop a client key for a while, and let it work again (see [Rules for a key](#rules-for-a-key)); a pause asks first |
+| `ay key renew <name> [--overlap 7d]` | give a client key a new value and print it once; the old one stops at once, after a question, or works that much longer |
+| `ay key limits <name> [--per-day n] [--per-month n] [--per-minute n] [--models a,b] [--expires day]` | change what a client key may do; without flags, show its rules and what it used today |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay statusline [show\|set\|preview\|on\|off\|replace\|keep-mine\|import]` | the line at the bottom of Claude Code (see [statusline.md](statusline.md)). Without an argument it prints the line, which is how Claude Code calls it |
 | `ay mcp install`, `ay mcp uninstall` | give Claude Code and Codex the [tools of `ay`](mcp.md) in sessions `ay` did not start, or take them away |
@@ -80,17 +83,48 @@ Accounts have the names of `ay login`: `work`, or `codex-work` when several are 
 
 `ay key list` shows the accounts each key reaches now. The pins `ay login` made are in a table of their own, with the profile that uses them. A pattern after the accounts comes from a pin you wrote yourself, or belongs to a sign-in that is gone. `ay` warns when ay-bulkhead is not active, because then nothing limits the keys.
 
-On gateways after 0.6 a key can have rules: a pause, an expiry date, allowed models, limits, or a new key that takes over while the old one works a little longer. You set them on the gateway's admin page. `ay key list` shows what they mean for the key, after its hash:
-
-```
-KEY     ACCOUNTS  SHA256                                                          GATEWAY
-bot     work      7dd259c8... (paused)                                            main
-my-app  home      a53c4b46..., 1f0e2d3c... (old key, works until 2027-01-31 18:00)  main
-```
-
 `ay key remove my-app` asks first. Whoever uses the key is refused from then on. It does not remove a key that one of your profiles runs on: use `ay logout` for those. Neither command takes the gateway's only client key, because a gateway without one lets everyone in: make another key first.
 
 These commands need the gateway's [management key](configuration.md#management-key-file) and ay-bulkhead.
+
+### Rules for a key
+
+The gateway has to be newer than 0.6; an older one is left as it is, and `ay` says so. The commands work for the keys of `ay login` too, under the name `ay key list` shows.
+
+```sh
+ay key pause my-app
+ay key resume my-app
+ay key renew my-app --overlap 7d
+ay key limits my-app --per-day 5M --per-minute 60 --models "claude-*" --expires 2027-01-31
+ay key limits my-app --expires none
+```
+
+- `renew` prints the new key once. With `--overlap` the old one works that much longer, 90 days at most, so you have time to replace it everywhere. When a profile runs on the key, `ay` changes the profile to the new one, without a new sign-in, and keeps the key to itself.
+- `--per-day` and `--per-month` count tokens: input, output and cache writes, in the gateway's time zone. `--per-minute` counts requests. `5M`, `250k` and `2B` are short for the full number.
+- `--models` takes the names a client sends, `*` stands for any text.
+- `--expires` is the last day the key works.
+- `none` takes a rule away. A rule you do not name stays.
+
+`ay` asks before something stops working at once: a pause, a new key without `--overlap`, a list of models that leaves some out, a limit that is used up already. `--yes` skips the question; without a terminal it is needed. The gateway's first client key can have no rules, because `ay` and other tools use it as the gateway's own.
+
+Without flags `ay key limits my-app` shows the rules:
+
+```
+key my-app on gateway main: works
+  tokens per day       5,000,000  used today 1,234,567
+  tokens per month     no limit   used 1,234,567
+  requests per minute  60         in the last minute 3
+  models               claude-*
+  expires              2027-01-31 23:59
+```
+
+`ay key list` shows whether a key works, after its hash:
+
+```
+KEY     ACCOUNTS  SHA256                                                            GATEWAY
+bot     work      7dd259c8... (paused)                                              main
+my-app  home      a53c4b46..., 1f0e2d3c... (old key, works until 2027-01-31 18:00)  main
+```
 
 ## The default profile
 

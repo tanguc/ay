@@ -68,16 +68,16 @@ func TestKeyWithRules(t *testing.T) {
 		"limits only": {set: map[string]any{"limits": map[string]any{"requests-per-minute": 60}},
 			doctor: "ok   profile claude-work key found\n", login: "pin work already in place\n"},
 		"paused": {set: map[string]any{"paused": true}, list: " (paused)",
-			doctor: "FAIL profile claude-work: its client key is paused; resume it on the gateway's admin page, URL/admin\n",
-			start:  "ay: the client key of profile claude-work is paused; resume it on the gateway's admin page, URL/admin\n", code: 1,
-			login: "work: note: the client key is paused; resume it on the gateway's admin page, URL/admin\n"},
+			doctor: "FAIL profile claude-work: its client key is paused; run ay key resume work\n",
+			start:  "ay: the client key of profile claude-work is paused; run ay key resume work\n", code: 1,
+			login: "work: note: the client key is paused; run ay key resume work\n"},
 		"expired": {set: map[string]any{"expires-at": iso(past)}, list: " (expired " + at(past) + ")",
-			doctor: "FAIL profile claude-work: its client key expired on " + at(past) + "; give it a later date on the gateway's admin page, URL/admin\n",
+			doctor: "FAIL profile claude-work: its client key expired on " + at(past) + "; give it a later date with ay key limits work --expires <date>\n",
 			start:  "ay: the client key of profile claude-work expired on " + at(past) + "; give it a later date", code: 1,
 			login: "work: note: the client key expired on " + at(past)},
 		"expires soon": {set: map[string]any{"expires-at": iso(soon)}, list: " (expires " + at(soon) + ")",
-			doctor: "FAIL profile claude-work: its client key expires on " + at(soon) + "; give it a later date on",
-			start:  "warning: the client key of profile claude-work expires on " + at(soon) + "; give it a later date on",
+			doctor: "FAIL profile claude-work: its client key expires on " + at(soon) + "; give it a later date with",
+			start:  "warning: the client key of profile claude-work expires on " + at(soon) + "; give it a later date with",
 			login:  "work: note: the client key expires on " + at(soon)},
 		"expires later": {set: map[string]any{"expires-at": iso(later)}, list: " (expires " + at(later) + ")",
 			doctor: "ok   profile claude-work key found (expires " + at(later) + ")\n", login: "pin work already in place\n"},
@@ -212,7 +212,7 @@ func TestRemoteKeyWithRules(t *testing.T) {
 	writeCred(t, r.auth, "claude-me@acme.example.json", "me@acme.example", "tok-new", time.Hour)
 	rules(t, r.gw, "work", remotePin, "", time.Time{}, map[string]any{"paused": true})
 	for range 2 {
-		if code := r.run(t, "claude-work"); code != 1 || !strings.Contains(r.errOut.String(), "the client key of profile claude-work is paused; resume it on the gateway's admin page") {
+		if code := r.run(t, "claude-work"); code != 1 || !strings.Contains(r.errOut.String(), "the client key of profile claude-work is paused; run ay key resume work") {
 			t.Fatalf("exit %d: %s", code, r.errOut.String())
 		}
 	}

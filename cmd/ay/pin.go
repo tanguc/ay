@@ -126,7 +126,7 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 		fmt.Fprintf(a.stdout, "%s: pin %s already in place\n", name, pin)
 	}
 	if pr := res.State.Problem(a.now()); pr != nil {
-		fmt.Fprintf(a.stdout, "%s: note: the client key %s; %s\n", name, pr.Text, launch.KeyFix(c, pname, &config.Profile{Account: name}, gw, pr))
+		fmt.Fprintf(a.stdout, "%s: note: the client key %s; %s\n", name, pr.Text, launch.KeyFix(c, pname, &config.Profile{Account: name}, pr))
 	}
 	keyEnv := ""
 	if gw.Config == "" && !gw.Remote {

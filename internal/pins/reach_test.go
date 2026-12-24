@@ -106,3 +106,22 @@ func TestLogoutLeavesTheGatewaysOwnKey(t *testing.T) {
 		t.Errorf("%+v err %v", r, err)
 	}
 }
+
+func TestRemoveRulesWithoutAPin(t *testing.T) {
+	s := ruledServer(t)
+	s.Set(pinPath, map[string]any{"team": at(t, s.Config(), pinPath+"/team")})
+	v, err := Read(client(s))
+	if err != nil || !slices.Equal(v.Orphans, []string{"work"}) {
+		t.Fatalf("%v err %v", v.Orphans, err)
+	}
+	if r, err := RemoveKey(client(s), "work", func(Pin) error { return nil }); err != nil || r.Keys != 2 {
+		t.Errorf("%+v err %v", r, err)
+	}
+	// the last key goes neither with its rules
+	s = ruledServer(t)
+	s.Set("access/api-keys", []any{testmgmt.Guard})
+	s.Set("access/managed-keys", at(t, s.Config(), "access/managed-keys").([]any)[:1])
+	if _, err := RemoveKey(client(s), "team", func(Pin) error { return nil }); !errors.Is(err, ErrOnlyKey) || at(t, s.Config(), pinPath+"/team") == nil {
+		t.Errorf("err %v", err)
+	}
+}

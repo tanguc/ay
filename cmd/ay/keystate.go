@@ -102,7 +102,7 @@ func (a *app) doctorKey(c *config.Config, name, gwName, key string, keys *gatewa
 	if p.Account != "" {
 		pin, _ = pins.PinName(p.Account)
 	}
-	fix := func(pr *gateway.KeyProblem) string { return launch.KeyFix(c, name, p, gw, pr) }
+	fix := func(pr *gateway.KeyProblem) string { return launch.KeyFix(c, name, p, pr) }
 	if found, _ := keys.Find(sum); found == "" {
 		do := "give it another key"
 		if p.Account != "" {

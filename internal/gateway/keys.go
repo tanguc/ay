@@ -6,8 +6,6 @@ package gateway
 import (
 	"encoding/json"
 	"errors"
-	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,6 +49,7 @@ func withoutGuard(keys []string) []string {
 
 // KeyState says whether a key with rules works.
 type KeyState struct {
+	Name      string // the pin the rules are for
 	Paused    bool
 	ExpiresAt *time.Time // a rule for every key of the pin
 	EndsAt    *time.Time // this key has a successor
@@ -75,7 +74,7 @@ func (k Keys) Find(sum string) (string, *KeyState) {
 	for _, m := range k.Managed {
 		for _, v := range m.Keys {
 			if key := strings.TrimSpace(v.Key); key != "" && KeySum(key) == strings.ToLower(sum) {
-				return key, &KeyState{m.Paused, m.ExpiresAt, v.EndsAt}
+				return key, &KeyState{m.Name, m.Paused, m.ExpiresAt, v.EndsAt}
 			}
 		}
 	}
@@ -91,7 +90,7 @@ func (k Keys) State(sum, name string) *KeyState {
 	}
 	for _, m := range k.Managed {
 		if m.Name == name {
-			return &KeyState{Paused: m.Paused, ExpiresAt: m.ExpiresAt}
+			return &KeyState{Name: m.Name, Paused: m.Paused, ExpiresAt: m.ExpiresAt}
 		}
 	}
 	return nil
@@ -103,10 +102,11 @@ const Soon = 7 * 24 * time.Hour
 // KeyProblem is why a key does not work, or will not for long.
 type KeyProblem struct {
 	Text string
+	Key  string // its name, for ay key
 	// Blocked is set when the gateway refuses the key now
 	Blocked bool
 	// Replaced is set when there is a newer key to change to. Everything else
-	// is a rule, which only the gateway's admin can change
+	// is a rule
 	Replaced bool
 	Paused   bool
 }
@@ -120,15 +120,15 @@ func (s *KeyState) Problem(now time.Time) *KeyProblem {
 	switch {
 	case s == nil:
 	case past(s.EndsAt):
-		return &KeyProblem{Text: "was replaced by a new one and ended on " + day(s.EndsAt), Blocked: true, Replaced: true}
+		return &KeyProblem{Key: s.Name, Text: "was replaced by a new one and ended on " + day(s.EndsAt), Blocked: true, Replaced: true}
 	case past(s.ExpiresAt):
-		return &KeyProblem{Text: "expired on " + day(s.ExpiresAt), Blocked: true}
+		return &KeyProblem{Key: s.Name, Text: "expired on " + day(s.ExpiresAt), Blocked: true}
 	case s.Paused:
-		return &KeyProblem{Text: "is paused", Blocked: true, Paused: true}
+		return &KeyProblem{Key: s.Name, Text: "is paused", Blocked: true, Paused: true}
 	case soon(s.EndsAt):
-		return &KeyProblem{Text: "was replaced by a new one and works until " + day(s.EndsAt), Replaced: true}
+		return &KeyProblem{Key: s.Name, Text: "was replaced by a new one and works until " + day(s.EndsAt), Replaced: true}
 	case soon(s.ExpiresAt):
-		return &KeyProblem{Text: "expires on " + day(s.ExpiresAt)}
+		return &KeyProblem{Key: s.Name, Text: "expires on " + day(s.ExpiresAt)}
 	}
 	return nil
 }
@@ -153,9 +153,6 @@ func (s *KeyState) Short(now time.Time) string {
 	date(s.ExpiresAt, "expired", "expires")
 	return strings.Join(say, ", ")
 }
-
-// AdminPage is where a gateway's admin changes the rules of a key.
-func AdminPage(gatewayURL string) string { return strings.TrimRight(gatewayURL, "/") + "/admin" }
 
 // ManagedKeys reads access.managed-keys, none on a gateway without it. raw
 // holds the entries as they are, with what ay does not know.
@@ -183,32 +180,4 @@ func (m *Mgmt) ClientKeys() (Keys, error) {
 	var err error
 	_, k.Managed, err = m.ManagedKeys()
 	return k, err
-}
-
-// ErrLastKey means the gateway keeps its only client key.
-var ErrLastKey = errors.New("the gateway keeps its only client key")
-
-// DeleteConsumer removes a pin that has rules, its keys and the rules in one
-// write. disabled is set when account-scope went off with it. The gateway
-// protects pins it did not make itself, which is what force is for.
-func (m *Mgmt) DeleteConsumer(name string) (disabled bool, err error) {
-	p := "/v8/management/consumers/" + url.PathEscape(name)
-	resp, data, err := m.do(http.MethodDelete, p+"?force=true", nil, "")
-	if err != nil {
-		return false, err
-	}
-	var out struct {
-		Error    string `json:"error"`
-		Disabled bool   `json:"account_scope_disabled"`
-	}
-	json.Unmarshal(data, &out)
-	switch {
-	case resp.StatusCode == http.StatusOK:
-		return out.Disabled, nil
-	case resp.StatusCode == http.StatusConflict && out.Error == "config_changed":
-		return false, ErrConflict
-	case out.Error == "last_client_key":
-		return false, ErrLastKey
-	}
-	return false, statusErr(http.MethodDelete, p, resp, data)
 }

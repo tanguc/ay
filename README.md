@@ -51,7 +51,7 @@ The installer sends install statistics that are stored with your IP address; add
 | `ay default <name>` | change the default |
 | `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email. Signing in again with the same account renews it and keeps your settings |
 | `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
-| `ay key add <name> --accounts a,b` | make a client key for an app or another person that reaches only these accounts. `ay key list` shows them, `ay key remove <name>` takes one back |
+| `ay key add <name> --accounts a,b` | make a client key for an app or another person that reaches only these accounts. `ay key list` shows them, `ay key remove <name>` takes one back. `ay key pause`, `renew` and `limits` control one |
 | `ay upgrade` | update `ay`, the gateway and the other parts you have |
 | `ay uninstall` | remove everything the installer added; `--purge` deletes settings and sign-ins too |
 | `ay doctor` | check the config, Claude Code, the gateway and every account |

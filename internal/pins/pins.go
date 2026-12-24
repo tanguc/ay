@@ -483,7 +483,7 @@ func ensureOnce(m *gateway.Mgmt, s *state, name, reuse string, plan func(*state)
 	if entry >= 0 {
 		res.State = s.all().State(res.Sum, name)
 		if !found {
-			res.State = &gateway.KeyState{Paused: s.rules[entry].Paused, ExpiresAt: s.rules[entry].ExpiresAt}
+			res.State = &gateway.KeyState{Name: name, Paused: s.rules[entry].Paused, ExpiresAt: s.rules[entry].ExpiresAt}
 		}
 	}
 	if inEntry && found {

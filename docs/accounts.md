@@ -129,7 +129,7 @@ When the extra credentials sit in an ay-bulkhead scope of their own (Console key
 
 Running `ay login` again reuses the key and changes nothing when everything is in place. The unpinned first key (`access.api-keys[0]`) is never touched and keeps reaching every account, as the bare `claude` profile expects.
 
-A pin key can have rules on gateways after 0.6: a pause, an expiry date, allowed models or limits, set on the gateway's admin page. `ay login` keeps them, also when it has to make a new key. After a key was renewed on the admin page, run `ay login <account>` again: the profile then uses the new key. `ay logout` removes the rules with the key.
+A pin key can have [rules](commands.md#rules-for-a-key) on gateways after 0.6: a pause, an expiry date, allowed models or limits. `ay login` keeps them, also when it has to make a new key. `ay key renew <name>` changes the profile to the new key by itself; after a key was renewed another way, run `ay login <account>`. `ay logout` removes the rules with the key.
 
 `ay logout` never leaves the key behind without its pin, since it would then reach every account. When it is the gateway's only client key, `ay logout` changes nothing and asks you to make another one first.
 

@@ -72,6 +72,14 @@ type Server struct {
 	// Refused counts the calls with another key
 	Refused int
 
+	// NoRules is a gateway from before rules for client keys, NoConsumers one
+	// from before the consumers API
+	NoRules, NoConsumers bool
+	// Used is what each pin used today
+	Used map[string]int64
+	// Bodies holds what the consumers calls sent
+	Bodies []string
+
 	// Writes holds the body of every config write, as sent
 	Writes []string
 	t      *testing.T
@@ -269,8 +277,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.plugins(w)
 	case r.URL.Path == "/v8/management/config" || strings.HasPrefix(r.URL.Path, "/v8/management/config/"):
 		s.configRoute(w, r)
-	case strings.HasPrefix(r.URL.Path, "/v8/management/consumers/") && r.Method == http.MethodDelete:
-		s.revoke(w, strings.TrimPrefix(r.URL.Path, "/v8/management/consumers/"), r.URL.Query().Get("force") == "true")
+	case strings.HasPrefix(r.URL.Path, "/v8/management/consumers"), r.URL.Path == "/v8/management/observability/usage/consumers":
+		s.consumers(w, r)
 	case r.URL.Path == "/v8/management/credentials" && r.Method == http.MethodGet:
 		s.credentials(w)
 	case r.URL.Path == "/v8/management/credentials/download" && r.Method == http.MethodGet:

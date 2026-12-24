@@ -47,10 +47,12 @@
 | `ay: several accounts are called work, use one of: ...` (exit 2) | A Claude and a ChatGPT account, for example, share the name. Use one of the full names it lists. |
 | `no profile written, ay found no models for this account` | The gateway lists no model for it that `ay` knows, or has not asked the provider yet. Run `ay login <account>` again, or write the profile it prints. |
 | `signing in to Gemini needs your own Google OAuth client` (exit 2) | Set the variables it names (see [Gemini](accounts.md#gemini)). |
-| `the client key of profile claude-work is paused` or `expired on ...` | The gateway refuses the key because of a rule. Resume it or give it a later date on the gateway's admin page (`<gateway url>/admin`); `ay login` keeps the rule. |
+| `the client key of profile claude-work is paused` or `expired on ...` | The gateway refuses the key because of a rule. Run `ay key resume <name>`, or `ay key limits <name> --expires <date>`; `ay login` keeps the rule. |
 | `the client key of profile claude-work was replaced by a new one ...` | The key was renewed on the gateway. Run `ay login claude-work` to change the profile to the new one. |
 | `gateway main refuses its client key, which has rules` | The gateway went back to 0.6 or earlier, which does not know rules and refuses such keys. Update it, or run `ay login <account>` for a key without rules. |
 | `every client key has rules, so there is none for profile ...` | Profiles without a key of their own use the first key of `access.api-keys`, and the gateway has none left there. Add one to the gateway config. |
-| `the gateway still has the rules of an earlier key with that name` | Its pin is gone, the rules are not. Take another name for `ay key add`, or remove the rules on the gateway's admin page. |
+| `the gateway still has the rules of an earlier key with that name` | Its pin is gone, the rules are not. Take another name for `ay key add`, or run `ay key remove <name>` first. |
 | `this is the gateway's only client key` | Without a client key the gateway lets everyone in, and without its pin the key would reach every account, so nothing was changed. Make another key with `ay key add`, then run the command again. |
+| `gateway main is too old: pausing, renewing and limiting client keys needs a gateway newer than 0.6` | Update the gateway with `ay upgrade`, on the machine it runs on. |
+| `this is the gateway's first client key` | `ay` and other tools use the first entry of `access.api-keys` as the gateway's own key, so it can have no rules. Make another key with `ay key add`. |
 | `profile claude-work: no client key with key_sha256 ...` | The pin key is gone from the gateway config. Rerun `ay login claude-work`. |

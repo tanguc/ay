@@ -19,7 +19,7 @@ var (
 	ErrExists = errors.New("already exists")
 	// ErrRulesLeft means the gateway has rules for that name but no pin.
 	ErrRulesLeft = errors.New("the gateway still has the rules of an earlier key with that name, so a new one would get them; " +
-		"take another name, or remove them on the gateway's admin page")
+		"take another name, or remove them with ay key remove")
 	// ErrNoPin means the gateway has no pin of that name.
 	ErrNoPin = errors.New("no such key")
 	// ErrOnlyKey means the gateway has no other client key. It would let
@@ -218,7 +218,7 @@ func RemoveKey(m *gateway.Mgmt, name string, used func(Pin) error) (*Removed, er
 		if err == nil {
 			total.Pin, total.Disabled = r.Pin, r.Disabled
 			if !r.Pin {
-				return total, ErrNoPin
+				return total, removeRules(m, name, total)
 			}
 			return total, nil
 		}
@@ -229,9 +229,31 @@ func RemoveKey(m *gateway.Mgmt, name string, used func(Pin) error) (*Removed, er
 	return total, gateway.ErrConflict
 }
 
+// removeRules removes the keys and rules of a pin that is gone.
+func removeRules(m *gateway.Mgmt, name string, total *Removed) error {
+	s, err := read(m)
+	if err != nil {
+		return err
+	}
+	at := s.entry(name)
+	if _, pinned := s.pin(name); at < 0 || pinned {
+		return ErrNoPin
+	}
+	_, err = m.DeleteConsumer(name)
+	if errors.Is(err, gateway.ErrLastKey) {
+		return ErrOnlyKey
+	}
+	if err == nil {
+		total.Keys += len(s.rules[at].Keys)
+	}
+	return err
+}
+
 // View is a gateway's pins and what they reach.
 type View struct {
 	Pins map[string]Pin
+	// Orphans have rules and no pin, so the gateway refuses their keys
+	Orphans []string
 	// Active is false when nothing enforces the pins
 	Active bool
 	block  map[string]any
@@ -251,6 +273,11 @@ func Read(m *gateway.Mgmt) (*View, error) {
 	v := &View{Pins: map[string]Pin{}, Active: pl != nil && pl.Registered && pl.EffectiveEnabled, block: s.block(), keys: s.all()}
 	for name := range obj(v.block, "pins") {
 		v.Pins[name], _ = s.pin(name)
+	}
+	for _, r := range s.rules {
+		if _, ok := v.Pins[r.Name]; !ok {
+			v.Orphans = append(v.Orphans, r.Name)
+		}
 	}
 	return v, nil
 }

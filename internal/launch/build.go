@@ -287,7 +287,7 @@ func Build(in Input) (*Plan, error) {
 		return nil, err
 	}
 	if pr := state.Problem(in.Now); pr != nil {
-		say := fmt.Sprintf("the client key of profile %s %s; %s", name, pr.Text, KeyFix(c, name, p, gw, pr))
+		say := fmt.Sprintf("the client key of profile %s %s; %s", name, pr.Text, KeyFix(c, name, p, pr))
 		if pr.Blocked {
 			return nil, errors.New(say)
 		}
@@ -519,15 +519,14 @@ func argv(c *config.Config, p *config.Profile, effort string, user []string) []s
 }
 
 // KeyFix says what to do about the key of a profile.
-func KeyFix(c *config.Config, name string, p *config.Profile, gw *config.Gateway, pr *gateway.KeyProblem) string {
-	admin := "the gateway's admin page, " + gateway.AdminPage(gw.URL)
+func KeyFix(c *config.Config, name string, p *config.Profile, pr *gateway.KeyProblem) string {
 	switch {
 	case pr.Replaced && p.Account != "":
 		return "run ay login " + c.AccountProfile(p.Account)
 	case pr.Replaced:
 		return "put the sha256 of the new key in key_sha256 of profile " + name
 	case pr.Paused:
-		return "resume it on " + admin
+		return "run ay key resume " + pr.Key
 	}
-	return "give it a later date on " + admin
+	return "give it a later date with ay key limits " + pr.Key + " --expires <date>"
 }

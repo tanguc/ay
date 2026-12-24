@@ -70,6 +70,10 @@ type Mgmt struct {
 var ErrRefused = errors.New("management API refused the key")
 
 func (m *Mgmt) do(method, path string, body any, etag string) (*http.Response, []byte, error) {
+	return m.call(method, path, body, etag, 15*time.Second)
+}
+
+func (m *Mgmt) call(method, path string, body any, etag string, limit time.Duration) (*http.Response, []byte, error) {
 	var rd io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -82,7 +86,7 @@ func (m *Mgmt) do(method, path string, body any, etag string) (*http.Response, [
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(m.URL, "/")+path, rd)
 	if err != nil {

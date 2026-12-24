@@ -21,26 +21,42 @@ import (
 
 const keyUsage = `usage: ay key add <name> --accounts a,b [--gateway g]
        ay key list [--gateway g]
-       ay key remove <name> [--gateway g] [--yes]`
+       ay key remove <name> [--gateway g] [--yes]
+       ay key pause <name> [--gateway g] [--yes]
+       ay key resume <name> [--gateway g]
+       ay key renew <name> [--overlap 7d] [--gateway g] [--yes]
+       ay key limits <name> [--per-day 5M] [--per-month 100M] [--per-minute 60]
+                     [--models a,b] [--expires 2027-01-31] [--gateway g] [--yes]`
 
 type keyOpts struct {
-	name, accounts, gateway string
-	yes                     bool
+	cmd, name, accounts, gateway                          string
+	overlap, perDay, perMonth, perMinute, models, expires string
+	yes                                                   bool
 }
 
 func parseKeyArgs(cmd string, args []string) (keyOpts, error) {
-	var o keyOpts
+	o := keyOpts{cmd: cmd}
 	var pos []string
+	own := map[string]*string{}
+	switch cmd {
+	case "add":
+		own["--accounts"] = &o.accounts
+	case "renew":
+		own["--overlap"] = &o.overlap
+	case "limits":
+		own = map[string]*string{"--per-day": &o.perDay, "--per-month": &o.perMonth, "--per-minute": &o.perMinute,
+			"--models": &o.models, "--expires": &o.expires}
+	}
 	seen := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		flag, val, hasVal := strings.Cut(args[i], "=")
 		var dst *string
 		switch {
-		case flag == "--accounts" && cmd == "add":
-			dst = &o.accounts
+		case own[flag] != nil:
+			dst = own[flag]
 		case flag == "--gateway":
 			dst = &o.gateway
-		case args[i] == "--yes" && cmd == "remove":
+		case args[i] == "--yes" && slices.Contains([]string{"remove", "pause", "renew", "limits"}, cmd):
 			o.yes = true
 			continue
 		case strings.HasPrefix(flag, "-"):
@@ -82,7 +98,8 @@ func (a *app) key(args []string) error {
 	if len(args) == 0 {
 		return config.Usagef("%s", keyUsage)
 	}
-	run := map[string]func(*config.Config, keyOpts) error{"add": a.keyAdd, "list": a.keyList, "remove": a.keyRemove}[args[0]]
+	run := map[string]func(*config.Config, keyOpts) error{"add": a.keyAdd, "list": a.keyList, "remove": a.keyRemove,
+		"pause": a.keyPause, "resume": a.keyResume, "renew": a.keyRenew, "limits": a.keyLimits}[args[0]]
 	if run == nil {
 		return config.Usagef("%s", keyUsage)
 	}
@@ -285,12 +302,24 @@ func keyReach(c *config.Config, gwName string, ids map[string][]string, v *pins.
 // pinUser says what ay uses a pin for, "" for a client key. profile is set
 // when one of ay's profiles runs on it.
 func (a *app) pinUser(c *config.Config, gwName, name string, pin pins.Pin) (what, profile string) {
+	if on := a.keyProfiles(c, gwName, name, pin); len(on) > 0 {
+		return "profile " + strings.Join(on, ", "), on[0]
+	}
+	if n := a.accountOf(c, gwName, name); n != "" {
+		return "account " + n + " (no profile)", ""
+	}
+	return "", ""
+}
+
+// keyProfiles are the profiles that run on a pin.
+func (a *app) keyProfiles(c *config.Config, gwName, name string, pin pins.Pin) []string {
+	var out []string
 	for _, n := range c.ProfileNames() {
 		p := c.Profiles[n]
 		switch {
 		case p.KeySHA256 != "":
 			if pin.Has(p.KeySHA256) {
-				return "profile " + n, n
+				out = append(out, n)
 			}
 		case p.KeyEnv != "":
 			own := false
@@ -300,16 +329,11 @@ func (a *app) pinUser(c *config.Config, gwName, name string, pin pins.Pin) (what
 			}
 			// without the hash the variable has to say which key it is
 			if k := strings.TrimSpace(a.env[p.KeyEnv]); k != "" && pin.Has(gateway.KeySum(k)) || k == "" && own {
-				return "profile " + n, n
+				out = append(out, n)
 			}
 		}
 	}
-	for _, n := range c.AccountNames() {
-		if pn, err := pins.PinName(n); err == nil && pn == name && c.Accounts[n].Gateway == gwName {
-			return "account " + n + " (no profile)", ""
-		}
-	}
-	return "", ""
+	return out
 }
 
 type keyGateway struct {
@@ -383,6 +407,9 @@ func (a *app) keyList(c *config.Config, o keyOpts) error {
 		if !g.view.Active && len(g.view.Pins) > 0 {
 			fmt.Fprintf(a.stderr, texts.KeyInactive+"\n", g.name)
 		}
+		for _, n := range g.view.Orphans {
+			fmt.Fprintf(a.stderr, "note: gateway %s refuses key %s, which has rules but no pin; ay key remove %s removes it\n", g.name, n, n)
+		}
 		ids, err := a.signInIDs(c, g.name)
 		if err != nil {
 			return err
@@ -427,19 +454,22 @@ func (a *app) keyList(c *config.Config, o keyOpts) error {
 	return w.Flush()
 }
 
-func (a *app) keyRemove(c *config.Config, o keyOpts) error {
+// findKey finds the one gateway that has a key. With all set, the keys of ay
+// login are named in an error too; without it, keys that lost their pin are
+// found.
+func (a *app) findKey(c *config.Config, o keyOpts, all bool) (keyGateway, error) {
 	gws, err := a.keyGateways(c, o.gateway)
 	if err != nil {
-		return err
+		return keyGateway{}, err
 	}
 	var found []keyGateway
 	var have, on []string
 	for _, g := range gws {
-		if _, ok := g.view.Pins[o.name]; ok {
+		if _, ok := g.view.Pins[o.name]; ok || !all && slices.Contains(g.view.Orphans, o.name) {
 			found, on = append(found, g), append(on, g.name)
 		}
 		for name, pin := range g.view.Pins {
-			if what, _ := a.pinUser(c, g.name, name, pin); what == "" {
+			if what, _ := a.pinUser(c, g.name, name, pin); what == "" || all {
 				have = append(have, name)
 			}
 		}
@@ -451,12 +481,32 @@ func (a *app) keyRemove(c *config.Config, o keyOpts) error {
 		if list == "" {
 			list = "none"
 		}
-		return config.Usagef("no key called %s (keys: %s)", o.name, list)
+		return keyGateway{}, config.Usagef("no key called %s (keys: %s)", o.name, list)
 	case 1:
-	default:
-		return config.Usagef("key %s is on several gateways (%s), pick one with --gateway", o.name, strings.Join(on, ", "))
+		return found[0], nil
 	}
-	g := found[0]
+	return keyGateway{}, config.Usagef("key %s is on several gateways (%s), pick one with --gateway", o.name, strings.Join(on, ", "))
+}
+
+// confirm asks a yes or no question on the terminal. no is what a no means.
+func (a *app) confirm(cmd, question, no string) error {
+	if a.isTTY == nil || !a.isTTY() {
+		return config.Usagef("ay key %s asks first; without a terminal, add --yes", cmd)
+	}
+	fmt.Fprint(a.stderr, question+" [y/N]: ")
+	ans, err := readLine(bufio.NewReader(a.stdin))
+	if ans = strings.ToLower(ans); err != nil || ans != "y" && ans != "yes" {
+		fmt.Fprintln(a.stderr, no)
+		return errLeft
+	}
+	return nil
+}
+
+func (a *app) keyRemove(c *config.Config, o keyOpts) error {
+	g, err := a.findKey(c, o, false)
+	if err != nil {
+		return err
+	}
 	used := func(pin pins.Pin) error {
 		_, profile := a.pinUser(c, g.name, o.name, pin)
 		if profile == "" {
@@ -472,18 +522,12 @@ func (a *app) keyRemove(c *config.Config, o keyOpts) error {
 		return fmt.Errorf("key %s on gateway %s: %w", o.name, g.name, err)
 	}
 	if !o.yes {
-		if a.isTTY == nil || !a.isTTY() {
-			return config.Usagef("ay key remove asks first; without a terminal, add --yes")
-		}
 		ids, err := a.signInIDs(c, g.name)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(a.stderr, texts.RemoveKey, o.name, g.name, keyReach(c, g.name, ids, g.view, pin))
-		ans, err := readLine(bufio.NewReader(a.stdin))
-		if ans = strings.ToLower(ans); err != nil || ans != "y" && ans != "yes" {
-			fmt.Fprintln(a.stderr, texts.KeyStays)
-			return errLeft
+		if err := a.confirm(o.cmd, fmt.Sprintf(texts.RemoveKey, o.name, g.name, keyReach(c, g.name, ids, g.view, pin)), texts.KeyStays); err != nil {
+			return err
 		}
 	}
 	r, err := pins.RemoveKey(g.m, o.name, used)
