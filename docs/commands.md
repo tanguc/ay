@@ -22,6 +22,7 @@
 | `ay doctor` | check config, `claude`, gateways, credentials and pins |
 | `ay logs [--copy] [--all] [--sent-preview]` | print versions, checks and recent errors as text to copy and paste when you ask for help (see [Asking for help](#asking-for-help)) |
 | `ay upgrade [--check \| --dry-run \| --auto on\|off\|status]` | update `ay` and the other parts of AyStack you have; `ay update` is the same (see [Updating](#updating)) |
+| `ay uninstall [--purge] [--dry-run] [--yes]` | remove everything the installer put on this Mac. Settings and sign-ins stay unless you add `--purge`, which asks first (`--yes` skips the question); `--dry-run` only lists what would go. What you installed or changed yourself stays |
 | `ay version` | version and commit |
 | `ay help`, `ay --help`, `ay -h` | print the command list to stdout |
 

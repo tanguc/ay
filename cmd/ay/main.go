@@ -68,6 +68,8 @@ commands:
                                   when you ask for help; --sent-preview shows the next error report
   upgrade [--check] [--dry-run]   update ay and the rest of AyStack; --check only says what is new,
                                   --auto on|off|status is about the updates ay does by itself
+  uninstall [--purge]             remove everything the AyStack installer put on this Mac; --purge
+                                  deletes your settings and sign-ins too, --dry-run only lists it
   version                         print version and commit
 `
 
@@ -168,7 +170,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "models"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -210,6 +212,8 @@ func (a *app) main(args []string) int {
 		err = a.mcp(rest)
 	case "upgrade", "update":
 		err = a.upgradeCmd(rest)
+	case "uninstall":
+		err = a.uninstallCmd(rest)
 	case "models":
 		err = a.models(rest)
 	case "logs":

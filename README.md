@@ -52,6 +52,7 @@ The installer sends install statistics that are stored with your IP address; add
 | `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email. Signing in again with the same account renews it and keeps your settings |
 | `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
 | `ay upgrade` | update `ay`, the gateway and the other parts you have |
+| `ay uninstall` | remove everything the installer added; `--purge` deletes settings and sign-ins too |
 | `ay doctor` | check the config, Claude Code, the gateway and every account |
 | `ay logs` | print versions, checks and recent errors, cleaned of private data, to paste when you ask for help |
 | `ay env <name>` | show what `ay <name>` would run, without running it |
@@ -99,10 +100,10 @@ ay upgrade
 ## Uninstall
 
 ```sh
-curl -fsSL https://ay.sergentanguc.com/download | bash -s -- uninstall
+ay uninstall
 ```
 
-This removes everything the installer put on this Mac, the gateway included, and keeps your config and sign-ins. Use `uninstall --purge` to delete those too, now or later. Claude Code stays. To remove only `ay`, see [docs/install.md](docs/install.md#remove-it-by-hand).
+This removes everything the installer put on this Mac, the gateway included, and keeps your config and sign-ins. For a clean start, `ay uninstall --purge` deletes those too, and asks first. After a plain uninstall, `curl -fsSL https://ay.sergentanguc.com/download | bash -s -- uninstall --purge` does it later. Claude Code stays. To remove only `ay`, see [docs/install.md](docs/install.md#remove-it-by-hand).
 
 ## Troubleshooting
 
