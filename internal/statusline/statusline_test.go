@@ -65,18 +65,6 @@ func TestSegment(t *testing.T) {
 			t.Errorf("%s: %q, want %q", profile, got, want)
 		}
 	}
-	two, err := config.Parse([]byte(strings.NewReplacer(
-		`haiku: "{haiku}"}}
-  claude-acme`, `haiku: "{haiku}", main: "{opus}"}}
-  claude-home: {account: home, account_models: true}
-  claude-acme`,
-		"accounts:\n", "accounts:\n  home: {provider: claude, gateway: main, email: joe@acme.example}\n").Replace(cfg)), "/home/x")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := Segment(&Data{Env: map[string]string{"AY_PROFILE": "claude"}, Config: two}); got != "all Claude accounts" {
-		t.Errorf("two accounts: %q", got)
-	}
 	if got := Segment(&Data{Env: map[string]string{"AY_PROFILE": "codex-foobar"}}); got != "codex-foobar" {
 		t.Errorf("without a config: %q", got)
 	}

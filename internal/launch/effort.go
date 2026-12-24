@@ -9,12 +9,11 @@ import (
 	"github.com/tanguc/ay/internal/config"
 )
 
-// startEffort is the effort level a claude account, or all of them together,
-// starts with, "" to leave it to claude code: for other providers, and when the user chose one.
-func startEffort(c *config.Config, profile string, p *config.Profile, args []string, env map[string]string, home string) string {
+// startEffort is the effort level a claude account starts with, "" to leave
+// it to claude code: for other providers, and when the user chose one.
+func startEffort(c *config.Config, p *config.Profile, args []string, env map[string]string, home string) string {
 	a := c.Accounts[p.Account]
-	claude := a != nil && a.Provider == "claude" || c.Pooled(profile)
-	if !claude || env["CLAUDE_CODE_EFFORT_LEVEL"] != "" {
+	if a == nil || a.Provider != "claude" || env["CLAUDE_CODE_EFFORT_LEVEL"] != "" {
 		return ""
 	}
 	for _, list := range [][]string{p.ClaudeArgs, args} {

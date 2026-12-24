@@ -42,10 +42,9 @@ const usage = `usage: ay
 
 ay starts claude code on the default profile, ay-claude-work on the Claude
 account called work, ay-codex-work on the ChatGPT account called work.
-Every account has a command of its own; with several Claude accounts,
-ay-claude-all uses them all. ay-<profile> starts any other profile.
-ay <name> does the same; ay work is enough when only one account is
-called work.
+Every account has a command of its own. ay-<profile> starts any other
+profile. ay <name> does the same; ay work is enough when only one
+account is called work.
 
 commands:
   run <profile> [claude args...]  start a profile by its exact name
@@ -272,7 +271,7 @@ func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 		return nil, err
 	}
 	profile := args[0]
-	if cmd == "env" || c.Starter(profile) || c.ShownName("claude") == profile {
+	if cmd == "env" || c.Starter(profile) {
 		p, err := c.ResolveProfile(profile)
 		if err != nil {
 			return nil, a.resolveErr(c, profile, err)
@@ -437,11 +436,7 @@ func profileList(c *config.Config) string {
 	if len(c.Profiles) == 0 {
 		return "none"
 	}
-	names := c.ProfileNames()
-	for i, n := range names {
-		names[i] = c.ShownName(n)
-	}
-	return strings.Join(names, ", ")
+	return strings.Join(c.ProfileNames(), ", ")
 }
 
 // runDefault is plain ay: the default profile, else the only account
@@ -484,7 +479,8 @@ func (a *app) defaultCmd(args []string) error {
 		if c.Default == "" {
 			return errors.New("no default profile set; ay default <name> sets one")
 		}
-		fmt.Fprintln(a.stdout, c.ShownName(c.Default))
+		profile, _ := c.DefaultProfile()
+		fmt.Fprintln(a.stdout, profile)
 		return nil
 	}
 	profile, err := c.ResolveProfile(args[0])
@@ -494,7 +490,7 @@ func (a *app) defaultCmd(args []string) error {
 	if err := config.SetDefault(c.Path, a.home, profile); err != nil {
 		return fmt.Errorf("write default: %w", err)
 	}
-	fmt.Fprintf(a.stdout, "default profile: %s\n", c.ShownName(profile))
+	fmt.Fprintf(a.stdout, "default profile: %s\n", profile)
 	return nil
 }
 
@@ -531,7 +527,7 @@ func (a *app) writeList(c *config.Config) error {
 	fmt.Fprintln(w, "PROFILE\tCOMMAND\tLABEL\tMAIN MODEL\tWINDOW\tGATEWAY\tACCOUNT")
 	for _, name := range c.ProfileNames() {
 		p := c.Profiles[name]
-		shown := c.ShownName(name)
+		shown := name
 		if name == def {
 			shown += " (default)"
 		}
@@ -579,9 +575,6 @@ func (a *app) writeList(c *config.Config) error {
 		if label == "" {
 			label = "-"
 		}
-		if c.Pooled(name) {
-			label = config.AllClaudeLabel
-		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", shown, label, main, win, gw, acct)
 	}
 	return w.Flush()
@@ -606,10 +599,9 @@ func (a *app) shellInit(args []string) error {
 	// tells ay login the functions are loaded
 	fmt.Fprintln(a.stdout, "export AY_SHELL_INIT=1")
 	for _, name := range c.ProfileNames() {
-		if c.ShownName(name) == name && c.Starter(name) && len(c.Bare(name)) > 0 {
+		if c.Starter(name) && len(c.Bare(name)) > 0 {
 			continue // the accounts have theirs
 		}
-		name = c.ShownName(name)
 		fmt.Fprintf(a.stdout, "%s%s() { ay run %s \"$@\"; }\n", c.Prefix(), name, name)
 	}
 	return nil
@@ -725,13 +717,6 @@ func (a *app) doctor(args []string) error {
 			}
 		}
 		report(true, "account %s: credential updated %s%s", n, cred.ModTime.Local().Format("2006-01-02 15:04"), note)
-	}
-	if c.ShownName("claude") == config.AllClaude {
-		names := c.Pool()
-		for i, k := range names {
-			names[i] = config.AccountName(k, "claude")
-		}
-		report(true, "%s: %s uses %s", config.AllClaudeLabel, links.Command(config.AllClaude), strings.Join(names, ", "))
 	}
 	a.doctorPins(c, report)
 	a.doctorLinks(c)

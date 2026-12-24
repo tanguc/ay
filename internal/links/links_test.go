@@ -57,10 +57,10 @@ func TestCommandsAreTheProfileNames(t *testing.T) {
 	}
 }
 
-// every command names its account once there is one, but for ay-claude-all
+// every command names its account once there is one
 func TestOneCommandPerAccount(t *testing.T) {
 	head := `version: 1
-gateways: {main: {url: "http://127.0.0.1:1", config: /x/gw.yaml}, other: {url: "http://127.0.0.1:2", config: /x/gw2.yaml}}
+gateways: {main: {url: "http://127.0.0.1:1", config: /x/gw.yaml}}
 claude_models: {opus: claude-opus-5-6, sonnet: claude-sonnet-5-6, haiku: claude-haiku-5-5}
 `
 	acct := func(n string) string {
@@ -76,19 +76,11 @@ claude_models: {opus: claude-opus-5-6, sonnet: claude-sonnet-5-6, haiku: claude-
 	}{
 		{"no account", "profiles:\n" + starter, []string{"ay-claude"}, map[string][]string{}},
 		{"one", "accounts:\n" + acct("work") + "profiles:\n" + starter + prof("work"),
-			[]string{"ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-claude": {"ay-claude-work"}}},
+			[]string{"ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-claude": {"ay-claude-work"}, "ay-claude-all": {"ay-claude-work"}}},
 		{"two", "accounts:\n" + acct("work") + acct("home") + "profiles:\n" + starter + prof("work") + prof("home"),
-			[]string{"ay-claude-all", "ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-all"}}},
-		{"two on two gateways", "accounts:\n" + acct("work") + strings.Replace(acct("home"), "gateway: main", "gateway: other", 1) + "profiles:\n" + starter + prof("work") + strings.Replace(prof("home"), "{", "{gateway: other, ", 1),
-			[]string{"ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-work", "ay-claude-home"}}},
-		{"an account called all", "accounts:\n" + acct("work") + acct("all") + "profiles:\n" + starter + prof("work") + prof("all"),
-			[]string{"ay-claude-all", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-all": {"ay-claude-all"}, "ay-claude": {"ay-claude-work", "ay-claude-all"}}},
-		{"your own Claude-All profile", "accounts:\n" + acct("work") + acct("home") + "profiles:\n  Claude-All: {model: mine}\n" + starter + prof("work") + prof("home"),
-			[]string{"ay-Claude-All", "ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-work", "ay-claude-home"}}},
-		{"your own all profile", "accounts:\n" + acct("work") + acct("home") + "profiles:\n  all: {model: mine}\n" + starter + prof("work") + prof("home"),
-			[]string{"ay-all", "ay-claude-all", "ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-all"}}},
+			[]string{"ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-work", "ay-claude-home"}, "ay-claude-all": {"ay-claude-work", "ay-claude-home"}}},
 		{"two without the starter", "accounts:\n" + acct("work") + acct("home") + "profiles:\n" + prof("work") + prof("home"),
-			[]string{"ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-work", "ay-claude-home"}}},
+			[]string{"ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}, "ay-claude": {"ay-claude-work", "ay-claude-home"}, "ay-claude-all": {"ay-claude-work", "ay-claude-home"}}},
 		{"your own claude profile", "accounts:\n" + acct("work") + acct("home") + "profiles:\n  claude: {model: mine}\n" + prof("work") + prof("home"),
 			[]string{"ay-claude", "ay-claude-home", "ay-claude-work"}, map[string][]string{"ay-work": {"ay-claude-work"}, "ay-home": {"ay-claude-home"}}},
 		{"the starter with your changes", "accounts:\n" + acct("work") + "profiles:\n" + strings.Replace(starter, "gateway: main,", "gateway: main, label: Mine,", 1) + prof("work"),
@@ -109,9 +101,6 @@ claude_models: {opus: claude-opus-5-6, sonnet: claude-sonnet-5-6, haiku: claude-
 		m := Commands(c, reserved)
 		if got := m.Names(); !reflect.DeepEqual(got, tc.cmds) {
 			t.Errorf("%s: commands %v", tc.name, got)
-		}
-		if owner := c.AllClaudeOwner(); (owner != "") != (len(m.Notes) == 1 && strings.HasSuffix(m.Notes[0], "ay-claude-all belongs to your "+owner)) {
-			t.Errorf("%s: owner %q, notes %q", tc.name, owner, m.Notes)
 		}
 		if got := Renamed(c, m); !reflect.DeepEqual(got, tc.renamed) {
 			t.Errorf("%s: renamed %v", tc.name, got)

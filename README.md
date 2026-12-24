@@ -34,7 +34,7 @@ ay-codex-work -c   # on the ChatGPT account; anything after the name goes to cla
 ay                 # your default account, the first one you added
 ```
 
-Each account has one command, and every command names its account. With two or more Claude accounts there is also `ay-claude-all`, which uses all of them: when one is full, the next one takes over. `ay codex-work` does the same as `ay-codex-work`, and `ay work` is enough while only one account is called work.
+Each account has one command, and every command names its account. `ay codex-work` does the same as `ay-codex-work`, and `ay work` is enough while only one account is called work.
 
 Gemini works too, through Google Antigravity, but only with a Google OAuth client of your own: see [docs/accounts.md](docs/accounts.md#gemini).
 

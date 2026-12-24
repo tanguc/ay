@@ -67,7 +67,7 @@ After you change `claude_models`, `models:`, accounts or pools, run `ay fix-alia
 
 ## Effort
 
-`ay` starts Claude accounts, and `ay-claude-all`, on Opus with `--effort high`. It leaves the effort alone when you chose one yourself: with `/effort`, which Claude Code saves in its `settings.json`, with `effortLevel` in the project's settings, with `CLAUDE_CODE_EFFORT_LEVEL`, or with `--effort` on the command line. For another level at every start, put it on the profile:
+`ay` starts Claude accounts on Opus with `--effort high`. It leaves the effort alone when you chose one yourself: with `/effort`, which Claude Code saves in its `settings.json`, with `effortLevel` in the project's settings, with `CLAUDE_CODE_EFFORT_LEVEL`, or with `--effort` on the command line. For another level at every start, put it on the profile:
 
 ```yaml
 profiles:

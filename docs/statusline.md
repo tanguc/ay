@@ -6,7 +6,7 @@ In a session `ay` starts, the line at the bottom of Claude Code shows the accoun
 Codex work | GPT-6 Luna | 20% context
 ```
 
-The account comes from the profile `ay` started. A profile whose key can reach more than one account shows only the provider, and `ay-claude-all` shows "all Claude accounts". The context percentage is of the window that profile has, for example 250K for a Codex account.
+The account comes from the profile `ay` started. A profile whose key can reach more than one account shows only the provider. The context percentage is of the window that profile has, for example 250K for a Codex account.
 
 - [You already have a status line](#you-already-have-a-status-line)
 - [Settings](#settings)

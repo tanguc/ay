@@ -173,10 +173,7 @@ func (a *app) mcpStatus() (any, error) {
 	if p == nil {
 		return s, nil
 	}
-	s.Profile, s.Label = noEmail(c.ShownName(name)), noEmail(p.Label)
-	if c.Pooled(name) {
-		s.Provider, s.Label = "claude", config.AllClaudeLabel
-	}
+	s.Profile, s.Label = noEmail(name), noEmail(p.Label)
 	if x := c.Accounts[p.Account]; x != nil {
 		s.Provider, s.Account = x.Provider, noEmail(config.AccountName(p.Account, x.Provider))
 	}

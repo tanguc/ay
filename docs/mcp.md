@@ -4,7 +4,7 @@ Sessions `ay` starts have a small MCP server, `ay mcp`, next to your own servers
 
 | Tool | Does | Changes |
 |---|---|---|
-| `accounts_list` | your accounts with provider, models and command, `ay-claude-all` when there is one, the default, and the profile this session runs on (`unknown` when `ay` did not start it) | nothing |
+| `accounts_list` | your accounts with provider, models and command, the default, and the profile this session runs on (`unknown` when `ay` did not start it) | nothing |
 | `status` | the profile, provider and account of the session, and whether the gateway answers | nothing |
 | `doctor` | the checks of `ay doctor` and the errors of the last 24 hours, cleaned as in [`ay logs`](commands.md#asking-for-help) but with your account names | nothing |
 | `updates_check` | the versions `ay upgrade --check` shows, and whether [automatic updates](commands.md#automatic-updates) are on | nothing |

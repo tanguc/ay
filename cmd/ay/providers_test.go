@@ -385,7 +385,7 @@ const twoClaude = "profiles:\n  claude: {gateway: main, models: {opus: \"{opus}\
 
 func (p *pinHarness) has(name string) bool { _, err := os.Lstat(p.bin(name)); return err == nil }
 
-// once there is an account, every command names one or says all
+// once there is an account, every command names one
 func TestNoCommandWithoutAnAccountName(t *testing.T) {
 	p := newPinHarness(t, strings.Replace(pinCfg, "profiles:\n", twoClaude, 1))
 	old := func() { os.Remove(p.bin("ay-claude")); os.Symlink("ay", p.bin("ay-claude")) }
@@ -401,110 +401,47 @@ func TestNoCommandWithoutAnAccountName(t *testing.T) {
 		}
 	}
 
-	if p.has("ay-claude-all") {
-		t.Error("ay-claude-all with one account")
-	}
-	p.refused(t, 2, "unknown profile", "claude-all")
-
-	p.login(t, "home", "home@example.com")
-	want(t, p.out.String(), "command ay-claude-all linked in", ", it uses all Claude accounts\n")
-	// an older ay made ay-claude with the second account
-	os.Remove(p.bin("ay-claude-all"))
+	// an older ay made it again with the second account
 	old()
-	want(t, p.ok(t, false, "", "links"), "created ay-claude-all -> ay (all Claude accounts)\n", "removed ay-claude (now ay-claude-all)\n")
-	if p.has("ay-claude") || !p.has("ay-claude-all") || !p.has("ay-claude-home") || !p.has("ay-claude-work") {
+	p.login(t, "home", "home@example.com")
+	if p.has("ay-claude") || !p.has("ay-claude-home") || !p.has("ay-claude-work") {
 		t.Errorf("two accounts:\n%s", p.out.String())
 	}
+	want(t, p.out.String(), "command ay-claude is now ay-claude-work, ay-claude-home")
+	old()
+	want(t, p.ok(t, false, "", "links"), "removed ay-claude (now ay-claude-work, ay-claude-home)")
 	old()
 	p.out.Reset()
 	p.app.main([]string{"doctor"})
-	want(t, p.out.String(), "ok   all Claude accounts: ay-claude-all uses work, home\n", "note links: ay-claude is now ay-claude-all\n")
+	want(t, p.out.String(), "note links: ay-claude is now ay-claude-work, ay-claude-home")
 
-	// ay claude picks none for the user
-	const list = "there are several claude accounts, use one of: ay-claude-work, ay-claude-home, ay-claude-all (uses them all)\n"
+	// nothing is picked for the user, with the old command either
+	const list = "there are several claude accounts, use one of: ay-claude-work, ay-claude-home"
 	for _, args := range [][]string{{"claude"}, {"run", "claude"}, {"env", "claude"}, {"default", "claude"}} {
 		p.plan = nil
 		if p.refused(t, 2, list, args...); p.plan != nil {
 			t.Errorf("%v ran %s", args, p.plan.Profile)
 		}
 	}
-
-	// ay-claude did use them all, so it still does, and is renamed
 	p.errOut.Reset()
-	p.plan = nil
-	if code := p.app.dispatch(p.bin("ay-claude"), []string{"-c"}); code != 0 || p.plan.Profile != "claude" || p.has("ay-claude") {
-		t.Errorf("ay-claude: exit %d, there: %v", code, p.has("ay-claude"))
+	if code := p.app.dispatch(p.bin("ay-claude"), nil); code != 2 || p.plan != nil {
+		t.Errorf("ay-claude: exit %d", code)
 	}
-	want(t, p.errOut.String(), "ay-claude is now ay-claude-all\n")
-
-	all := func(what string) {
-		t.Helper()
-		e := p.plan.Env
-		if p.plan.Profile != "claude" || e["ANTHROPIC_AUTH_TOKEN"] != "sk-default" {
-			t.Errorf("%s ran %s with the key %s", what, p.plan.Profile, e["ANTHROPIC_AUTH_TOKEN"])
-		}
-		if e["AY_LABEL"] != "all Claude accounts" || e["ANTHROPIC_DEFAULT_OPUS_MODEL_NAME"] != "Opus 5.5 (all Claude accounts)" {
-			t.Errorf("%s: label %q, model %q", what, e["AY_LABEL"], e["ANTHROPIC_DEFAULT_OPUS_MODEL_NAME"])
-		}
-		if !strings.Contains(strings.Join(p.plan.Argv, " "), "--effort high") || p.plan.Argv[len(p.plan.Argv)-1] != "-c" {
-			t.Errorf("%s: %q", what, p.plan.Argv)
-		}
-	}
-	for _, args := range [][]string{{"claude-all", "-c"}, {"run", "claude-all", "-c"}} {
-		p.plan = nil
-		p.ok(t, false, "", args...)
-		all(strings.Join(args, " "))
-	}
-	p.plan = nil
-	if code := p.app.dispatch(p.bin("ay-claude-all"), []string{"-c"}); code != 0 {
-		t.Fatalf("ay-claude-all: exit %d %s", code, p.errOut.String())
-	}
-	all("ay-claude-all")
-
-	want(t, p.ok(t, false, "", "shell-init"), "claude-all() { ay run claude-all \"$@\"; }\n")
-	if out := p.out.String(); strings.Contains(out, "claude()") {
+	want(t, p.errOut.String(), list)
+	if out := p.ok(t, false, "", "shell-init"); strings.Contains(out, "claude()") {
 		t.Errorf("%s", out)
 	}
 
-	// plain ay has its default until the user makes it all of them
+	// plain ay has its default, and the next start takes the old command away
 	p.ok(t, false, "")
-	if p.plan.Profile != "claude-work" {
-		t.Errorf("ran %s", p.plan.Profile)
+	if p.plan.Profile != "claude-work" || p.has("ay-claude") {
+		t.Errorf("ran %s, ay-claude there: %v", p.plan.Profile, p.has("ay-claude"))
 	}
-	want(t, p.ok(t, false, "", "default", "claude-all"), "default profile: claude-all\n")
-	want(t, p.ok(t, false, "", "default"), "claude-all\n")
-	want(t, strings.Join(strings.Fields(p.ok(t, false, "", "list")), " "), "claude-all (default) ay-claude-all all Claude accounts ")
-	if p.ok(t, false, ""); p.plan.Profile != "claude" {
-		t.Errorf("ran %s", p.plan.Profile)
-	}
-
-	want(t, p.ok(t, false, "", "logout", "home"), "command ay-claude-all removed")
-	if p.has("ay-claude") || p.has("ay-claude-all") {
+	want(t, p.errOut.String(), "ay-claude is now ay-claude-work, ay-claude-home")
+	p.ok(t, false, "", "logout", "home")
+	if p.has("ay-claude") {
 		t.Errorf("back to one account:\n%s", p.out.String())
 	}
-}
-
-// an account called all has the name, and all accounts together none
-func TestAccountCalledAllKeepsItsCommand(t *testing.T) {
-	p := newPinHarness(t, strings.Replace(pinCfg, "profiles:\n", "  all: {provider: claude, gateway: main, email: all@example.com}\n"+twoClaude, 1))
-	p.login(t, "work", "me@example.com")
-	p.login(t, "home", "home@example.com")
-	p.login(t, "all", "all@example.com")
-	const note = "all Claude accounts have no common command: ay-claude-all belongs to your profile claude-all"
-	want(t, p.out.String(), "all: "+note)
-	want(t, p.ok(t, false, "", "links"), "note "+note)
-	p.ok(t, false, "", "claude-all")
-	if p.plan.Profile != "claude-all" || !p.has("ay-claude-all") {
-		t.Errorf("ran %s", p.plan.Profile)
-	}
-	p.refused(t, 2, "use one of: ay-claude-work, ay-claude-home, ay-claude-all\n", "claude")
-	p.out.Reset()
-	p.app.main([]string{"doctor"})
-	want(t, p.out.String(), "note links: "+note)
-	// signed out, the account is still in the config
-	p.ok(t, false, "", "logout", "all")
-	want(t, p.ok(t, false, "", "links"), "belongs to your account all")
-	p.refused(t, 2, "account all has no profile; run ay login claude-all", "claude-all")
 }
 
 func TestOwnClaudeProfileKeepsItsCommand(t *testing.T) {

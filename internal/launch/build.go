@@ -291,8 +291,6 @@ func Build(in Input) (*Plan, error) {
 	}
 	if p.Label != "" {
 		child["AY_LABEL"] = p.Label
-	} else if c.Pooled(name) {
-		child["AY_LABEL"] = config.AllClaudeLabel
 	}
 	for _, t := range append(config.Tiers, "main") {
 		id := models.Get(t)
@@ -321,7 +319,7 @@ func Build(in Input) (*Plan, error) {
 		child["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(window)
 		child["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = strconv.Itoa(pct)
 	}
-	setNames(c, name, p, models, child)
+	setNames(c, p, models, child)
 
 	loginOK := false
 	if p.Account != "" {
@@ -350,7 +348,7 @@ func Build(in Input) (*Plan, error) {
 
 	plan.Env = child
 	args := c.ExpandArgs(in.Args)
-	plan.Argv = argv(c, p, startEffort(c, name, p, args, child, in.Home), args)
+	plan.Argv = argv(c, p, startEffort(c, p, args, child, in.Home), args)
 	plan.Pre = append(append([]config.Command{}, c.Pre...), p.Pre...)
 	plan.GatewayURL = url
 	if p.Banner != "" {
@@ -412,9 +410,8 @@ func loginToken(a *config.Account, gw *config.Gateway, now time.Time) (string, t
 
 // setNames fills the /model picker labels. A profile with an account gets
 // "Opus 5.5 (<label>)" per slot, from the model id and its label (else the
-// account or pool name), and so does the one for all Claude accounts; others
-// get the label as is. names: wins.
-func setNames(c *config.Config, profile string, p *config.Profile, models config.Models, env map[string]string) {
+// account or pool name); others get the label as is. names: wins.
+func setNames(c *config.Config, p *config.Profile, models config.Models, env map[string]string) {
 	for _, t := range config.Tiers {
 		id := models.Get(t)
 		if id == "" {
@@ -434,8 +431,6 @@ func setNames(c *config.Config, profile string, p *config.Profile, models config
 				id = c.ClaudeModels.ID(t)
 			}
 			name = fmt.Sprintf("%s (%s)", config.PrettyName(strings.TrimSuffix(id, "[1m]")), label)
-		} else if c.Pooled(profile) {
-			name = fmt.Sprintf("%s (%s)", config.PrettyName(strings.TrimSuffix(id, "[1m]")), config.AllClaudeLabel)
 		}
 		if n, ok := p.Names[t]; ok {
 			if n.Name != "" {

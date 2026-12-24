@@ -219,9 +219,6 @@ func Segment(d *Data) string {
 		}
 		return s
 	}
-	if d.Config.Pooled(name) {
-		return config.AllClaudeLabel
-	}
 	// claude_models are Claude's, by the way the profile is written
 	if p.Models != nil && strings.HasPrefix(p.Models.Opus, "{") || strings.HasPrefix(p.Model, "{") {
 		return "Claude"

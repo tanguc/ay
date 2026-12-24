@@ -324,8 +324,14 @@ func (c *Config) SkipPerms() bool {
 }
 
 // DefaultProfile is the profile plain ay runs: default, else the only
-// claude-<account> profile.
+// claude-<account> profile. Where the installer's starter is the default, it
+// is the first Claude account, so that a session always runs on one account.
 func (c *Config) DefaultProfile() (string, bool) {
+	if c.Starter(c.Default) {
+		if own := c.Bare(c.Default); len(own) > 0 {
+			return own[0], true
+		}
+	}
 	if c.Default != "" {
 		return c.Default, true
 	}

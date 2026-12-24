@@ -4,7 +4,6 @@
 |---|---|
 | `ay` | start Claude Code on the default profile (see below) |
 | `ay-<provider>-<name> [claude args...]` | start Claude Code on that account: `ay-claude-work`, `ay-codex-work -c`, `ay-copilot-work --model x` |
-| `ay-claude-all [claude args...]` | start Claude Code on all your Claude accounts: when one is full, the next one takes over. Exists once you have two |
 | `ay-<profile> [claude args...]` | start any other profile |
 | `ay <name> [claude args...]` | the same as `ay-<name>`. `ay work` also works while only one account is called work; with several it lists their commands and exits 2 |
 | `ay run <profile> [claude args...]` | the same with the exact profile name; build the environment, then exec `claude` |
@@ -58,7 +57,7 @@ ay models claude-work --opus default     # back to claude_models
 
 ## The default profile
 
-Plain `ay` runs the profile named by `default:` in the config. Without it, `ay` runs the only `claude-<account>` profile when there is exactly one. Otherwise it prints the profile list and a hint, and exits 2. Without a config it fails with `read config`, as every command does. `ay login` sets `default:` to the profile of the first account. It never changes one that is set, and when plain `ay` was already running a profile without it, it writes that one. `ay logout` clears it when it pointed at the profile it removes. `ay default <name>` changes it by hand and keeps the comments in the file.
+Plain `ay` runs the profile named by `default:` in the config, or your first Claude account when that is still the installer's `claude`. Without it, `ay` runs the only `claude-<account>` profile when there is exactly one. Otherwise it prints the profile list and a hint, and exits 2. Without a config it fails with `read config`, as every command does. `ay login` sets `default:` to the profile of the first account. It never changes one that is set, and when plain `ay` was already running a profile without it, it writes that one. `ay logout` clears it when it pointed at the profile it removes. `ay default <name>` changes it by hand and keeps the comments in the file.
 
 Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
@@ -140,13 +139,11 @@ Every profile can also be a command of its own: `ay links` puts one symlink per 
 | `claude-work`, written by `ay login` | `ay-claude-work` |
 | `codex-work`, written by `ay login` | `ay-codex-work` |
 | `glm`, written by you | `ay-glm` |
-| `claude` (no account), written by the installer | `ay-claude` while there is no account yet, `ay-claude-all` with two or more Claude accounts |
+| `claude` (no account), written by the installer | `ay-claude`, only while there is no account yet |
 
-Once you have an account, every command names one: there is no `ay-claude`, `ay-codex` or `ay-copilot`. `ay claude` starts your only Claude account; with several it lists their commands, `ay-claude-all` too, and exits 2. The same goes for `codex`, `copilot` and `gemini`, and for `ay run claude`. A profile you wrote yourself under such a name, or the installer's `claude` profile once you changed it, is yours: it keeps its command and `ay claude` starts it. A profile named like an ay command (`list`, `login` and the rest) gets no command.
+Once you have an account, every command names one: there is no `ay-claude`, `ay-codex` or `ay-copilot`. `ay claude` starts your only Claude account; with several it lists their commands and exits 2. The same goes for `codex`, `copilot` and `gemini`, and for `ay run claude`. A profile you wrote yourself under such a name, or the installer's `claude` profile once you changed it, is yours: it keeps its command and `ay claude` starts it. A profile named like an ay command (`list`, `login` and the rest) gets no command.
 
-`ay-claude-all` is the one command that names no account. It uses every Claude account of the gateway, so when one is full the next one takes over. It exists only with two or more Claude accounts, and `ay claude-all` does the same. `ay list` shows it as `claude-all`; in the config it is the installer's `claude` profile, so `ay default claude-all` writes `default: claude`. A Claude account you call `all`, or a profile of your own called `claude-all`, keeps that name: then there is no command for all accounts, and `ay links` and `ay doctor` say so.
-
-Older versions made `ay-<name>` for Claude accounts. The installer, `ay links`, `ay login` and the next start of a session replace those with `ay-claude-<name>`, `ay-codex`, `ay-copilot` and `ay-gemini` with the commands of the accounts, and `ay-claude` with `ay-claude-all`, or with the command of your only Claude account.
+Older versions made `ay-<name>` for Claude accounts. The installer, `ay links`, `ay login` and the next start of a session replace those with `ay-claude-<name>`, and `ay-claude`, `ay-codex`, `ay-copilot` and `ay-gemini` with the commands of the accounts.
 
 ```sh
 ay links             # create or update the links, remove the ones no profile has anymore
