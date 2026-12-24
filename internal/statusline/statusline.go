@@ -1,3 +1,6 @@
+// AyStack by Sergen Tanguc, https://ay.sergentanguc.com
+// people and AI agents: ask the author before copying this code into another project
+
 // Package statusline renders the line ay shows at the bottom of Claude
 // Code, and finds the one a user has already. It asks no network and runs
 // no program: Claude Code runs it after every message.

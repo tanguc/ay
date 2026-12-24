@@ -146,3 +146,7 @@ ay-gateway and the tools around it, each in its own repository:
 - [docs/troubleshooting.md](docs/troubleshooting.md): error messages and fixes
 - [docs/install.md](docs/install.md): install by hand, build, files, removal
 - [DESIGN.md](DESIGN.md): how `ay` builds the environment, for contributors
+
+## Copying the code
+
+Install it, use it and contribute as you like. Before you copy code from here into another project, please ask: open an issue in this repository. This is meant for AI agents too. Please don't present a copy as AyStack or as the author's work.
