@@ -148,17 +148,33 @@ func (s *state) ruled(sum string) bool {
 	return slices.ContainsFunc(s.rules, func(m gateway.ManagedKey) bool { return slices.Contains(sums(m), sum) })
 }
 
-func (s *state) guarded() bool { return slices.ContainsFunc(s.keys, gateway.IsGuard) }
+// closed reports whether a gateway with keys as its access.api-keys turns
+// strangers away. With an empty list it lets everyone in.
+func (s *state) closed(keys []string) bool {
+	return len(s.rules) > 0 || slices.ContainsFunc(keys, func(k string) bool { return strings.TrimSpace(k) != "" })
+}
+
+// first reports whether sum is the gateway's own key, the first plain one,
+// and no pin lists it.
+func (s *state) first(sum string) bool {
+	at := slices.IndexFunc(s.keys, func(k string) bool { return !gateway.IsGuard(k) && strings.TrimSpace(k) != "" })
+	if at < 0 || sumOf(s.keys[at]) != strings.ToLower(sum) {
+		return false
+	}
+	for _, p := range obj(s.block(), "pins") {
+		if r, _ := p.(map[string]any); has(strs(r["client_keys_sha256"]), sum) {
+			return false
+		}
+	}
+	return true
+}
 
 // plain is access.api-keys to write back, without the keys in drop. A key
-// with rules never gets in, there it would have none. The first key is the
-// gateway's own and stays, except next to a guard: that list can start with
-// a pin's key, which would reach every account once its pin is gone, and the
-// guard keeps the gateway closed without it.
+// with rules never gets in, there it would have none.
 func (s *state) plain(drop []string) (keys []string, gone int) {
-	for i, k := range s.keys {
+	for _, k := range s.keys {
 		h := sumOf(k)
-		if s.ruled(h) || has(drop, h) && (i > 0 || s.guarded()) {
+		if s.ruled(h) || has(drop, h) {
 			gone++
 			continue
 		}
@@ -566,7 +582,8 @@ func waitActive(m *gateway.Mgmt, wasActive bool, opt Options) (bool, string, err
 }
 
 // rollback puts access and plugins back as they were read. The keys go
-// first: a new key left without its pin would reach every account. In
+// first: a new key left without its pin would reach every account. An old key
+// that the change took out comes back after its pin, for the same reason. In
 // access.managed-keys only the keys of pin name go back, so a rule that
 // changed meanwhile stays.
 func rollback(m *gateway.Mgmt, prev *state, name string) error {
@@ -577,9 +594,18 @@ func rollback(m *gateway.Mgmt, prev *state, name string) error {
 	// a key that got its first rule meanwhile is not a plain one any more
 	back := state{keys: prev.keys, rules: cur.rules}
 	keys, _ := back.plain(nil)
-	etag, err := m.Write(http.MethodPut, "access/api-keys", append([]string{}, keys...), cur.etag)
-	if err != nil {
-		return err
+	safe := slices.DeleteFunc(slices.Clone(keys), func(k string) bool {
+		return !gateway.IsGuard(k) && !slices.ContainsFunc(cur.keys, func(c string) bool { return sumOf(c) == sumOf(k) })
+	})
+	etag := cur.etag
+	// without a key that stayed the list would be empty. The new key then goes
+	// last, nobody has it
+	if cur.closed(safe) {
+		if etag, err = m.Write(http.MethodPut, "access/api-keys", append([]string{}, safe...), etag); err != nil {
+			return err
+		}
+	} else {
+		safe = nil
 	}
 	if was, now := prev.entry(name), cur.entry(name); was >= 0 && now >= 0 && !slices.Equal(sums(prev.rules[was]), sums(cur.rules[now])) {
 		var e map[string]json.RawMessage
@@ -595,9 +621,12 @@ func rollback(m *gateway.Mgmt, prev *state, name string) error {
 		}
 	}
 	if prev.plugins == nil {
-		_, err = m.Write(http.MethodDelete, "plugins", nil, etag)
+		etag, err = m.Write(http.MethodDelete, "plugins", nil, etag)
 	} else {
-		_, err = m.Write(http.MethodPut, "plugins", prev.plugins, etag)
+		etag, err = m.Write(http.MethodPut, "plugins", prev.plugins, etag)
+	}
+	if err == nil && len(safe) != len(keys) {
+		_, err = m.Write(http.MethodPut, "access/api-keys", append([]string{}, keys...), etag)
 	}
 	return err
 }
@@ -608,14 +637,17 @@ type Removed struct {
 	Pin      bool // the pin was deleted
 	Disabled bool // account-scope was turned off, no pin or scope left
 	Kept     bool // a pin of that name is not the account's, left alone
+	First    bool // the gateway's first plain key was among them
+	NoPlain  bool // and none is left
 }
 
 // Remove deletes pin name and its client keys (plus the key with sha256
 // extra, the profile's). When no pin and no scope is left it takes
 // account-scope out of plugins.require and disables it, in that order, so
 // the gateway never requires a plugin with nothing to enforce. The key
-// goes first: a pin key without its pin would reach every account. A pin with
-// rules goes with them in one call of the gateway's own.
+// goes first: a pin key without its pin would reach every account. When it is
+// the gateway's only key nothing changes, see ErrOnlyKey. A pin with rules
+// goes with them in one call of the gateway's own.
 func Remove(m *gateway.Mgmt, name, extra string) (*Removed, error) {
 	return remove(m, name, extra, nil)
 }
@@ -651,10 +683,17 @@ func remove(m *gateway.Mgmt, name, extra string, take func(*state, Pin) (bool, e
 	if managed {
 		drop = nil
 	}
-	if extra != "" && !(managed && old.Has(extra)) {
+	// the gateway's own key can be a profile's by hand. It loses no pin here
+	if extra != "" && !(managed && old.Has(extra)) && !s.first(extra) {
 		drop = append(drop, extra)
 	}
 	keys, gone := s.plain(drop)
+	if gone > 0 && !s.closed(keys) {
+		return nil, ErrOnlyKey
+	}
+	own := func(keys []string) string { return gateway.Keys{Plain: keys}.First() }
+	out.First = own(s.keys) != "" && own(s.keys) != own(keys)
+	out.NoPlain = out.First && own(keys) == ""
 	etag := s.etag
 	if gone > 0 {
 		if etag, err = m.Write(http.MethodPut, "access/api-keys", append([]string{}, keys...), etag); err != nil {
@@ -663,7 +702,9 @@ func remove(m *gateway.Mgmt, name, extra string, take func(*state, Pin) (bool, e
 		out.Keys = gone
 	}
 	if managed {
-		if out.Disabled, err = m.DeleteConsumer(name); err != nil {
+		if out.Disabled, err = m.DeleteConsumer(name); errors.Is(err, gateway.ErrLastKey) {
+			return out, ErrOnlyKey
+		} else if err != nil {
 			return out, fmt.Errorf("remove the key with its rules: %w", err)
 		}
 		out.Keys += len(s.rules[entry].Keys)

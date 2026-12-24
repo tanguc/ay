@@ -22,10 +22,10 @@ var (
 		"take another name, or remove them on the gateway's admin page")
 	// ErrNoPin means the gateway has no pin of that name.
 	ErrNoPin = errors.New("no such key")
-	// ErrFirstKey means the pin lists the gateway's own first key, which
-	// Remove never takes out: without the pin it would reach every account.
-	ErrFirstKey = errors.New("it lists the gateway's first client key, which would reach every account without it; " +
-		"change it in the gateway config")
+	// ErrOnlyKey means the gateway has no other client key. It would let
+	// everyone in without one, and a key without its pin reaches every account.
+	ErrOnlyKey = errors.New("this is the gateway's only client key, and a gateway without one lets everyone in; " +
+		"make another one with ay key add, then run this again")
 )
 
 // KeyName says why name cannot be the name of a pin, nil when it can.
@@ -207,14 +207,13 @@ func RemoveKey(m *gateway.Mgmt, name string, used func(Pin) error) (*Removed, er
 	total := &Removed{}
 	for range 3 {
 		r, err := remove(m, name, "", func(s *state, old Pin) (bool, error) {
-			// next to a guard and nothing else it is the key of this pin
-			if len(s.keys) > 0 && old.Has(sumOf(s.keys[0])) && !(s.guarded() && len(s.keys) == 2) {
-				return false, ErrFirstKey
-			}
 			return true, used(old)
 		})
 		if r != nil {
 			total.Keys += r.Keys
+			if r.Keys > 0 && r.First {
+				total.First, total.NoPlain = true, r.NoPlain
+			}
 		}
 		if err == nil {
 			total.Pin, total.Disabled = r.Pin, r.Disabled

@@ -154,7 +154,7 @@ func TestOnlyKeysWithRules(t *testing.T) {
 		if got := at(t, s.Config(), "access/api-keys"); !reflect.DeepEqual(got, []any{res.Key, testmgmt.Guard}) {
 			t.Fatalf("%s: wrong keys", name)
 		}
-		if r, err := remove(client(s), res.Sum); err != nil || !r.Pin || r.Keys != 1 {
+		if r, err := remove(client(s), res.Sum); err != nil || !r.Pin || r.Keys != 1 || !r.NoPlain {
 			t.Errorf("%s: %+v err %v", name, r, err)
 		}
 		if got := at(t, s.Config(), "access/api-keys"); !reflect.DeepEqual(got, []any{testmgmt.Guard}) {

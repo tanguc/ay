@@ -312,11 +312,6 @@ func TestRemoveKeyRefuses(t *testing.T) {
 	if _, err := RemoveKey(client(s), "nope", free); !errors.Is(err, ErrNoPin) {
 		t.Errorf("unknown: %v", err)
 	}
-	// Remove keeps the first key, which would then reach everything
-	s.Set(pinPath+"/team/client_keys_sha256", []any{gateway.KeySum("team-key"), gateway.KeySum("default-key")})
-	if _, err := RemoveKey(client(s), "team", free); !errors.Is(err, ErrFirstKey) {
-		t.Errorf("first key: %v", err)
-	}
 	if w := writes(s); len(w) != 0 {
 		t.Errorf("wrote %v", w)
 	}

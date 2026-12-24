@@ -52,4 +52,5 @@
 | `gateway main refuses its client key, which has rules` | The gateway went back to 0.6 or earlier, which does not know rules and refuses such keys. Update it, or run `ay login <account>` for a key without rules. |
 | `every client key has rules, so there is none for profile ...` | Profiles without a key of their own use the first key of `access.api-keys`, and the gateway has none left there. Add one to the gateway config. |
 | `the gateway still has the rules of an earlier key with that name` | Its pin is gone, the rules are not. Take another name for `ay key add`, or remove the rules on the gateway's admin page. |
+| `this is the gateway's only client key` | Without a client key the gateway lets everyone in, and without its pin the key would reach every account, so nothing was changed. Make another key with `ay key add`, then run the command again. |
 | `profile claude-work: no client key with key_sha256 ...` | The pin key is gone from the gateway config. Rerun `ay login claude-work`. |

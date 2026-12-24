@@ -280,6 +280,12 @@ func (a *app) logout(args []string) error {
 		}
 		if r.Keys > 0 {
 			fmt.Fprintf(a.stdout, "%s: %d client key(s) removed from gateway %s\n", name, r.Keys, acct.Gateway)
+			for _, n := range c.ProfileNames() {
+				if n != pname && sum != "" && c.Profiles[n].KeySHA256 == sum {
+					fmt.Fprintf(a.stdout, "note: profile %s used that key too and does not start without it\n", n)
+				}
+			}
+			a.noteFirstKey(c, acct.Gateway, r)
 		}
 		if r.Pin {
 			fmt.Fprintf(a.stdout, "%s: pin %s removed\n", name, pin)

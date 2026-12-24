@@ -494,6 +494,7 @@ func (a *app) keyRemove(c *config.Config, o keyOpts) error {
 		return fmt.Errorf("key %s on gateway %s: %w", o.name, g.name, err)
 	}
 	fmt.Fprintf(a.stdout, "key %s removed from gateway %s\n", o.name, g.name)
+	a.noteFirstKey(c, g.name, r)
 	if r.Disabled {
 		fmt.Fprintln(a.stdout, "no pin left, account-scope disabled and no longer required")
 	}

@@ -88,7 +88,7 @@ bot     work      7dd259c8... (paused)                                          
 my-app  home      a53c4b46..., 1f0e2d3c... (old key, works until 2027-01-31 18:00)  main
 ```
 
-`ay key remove my-app` asks first. Whoever uses the key is refused from then on. It does not remove a key that one of your profiles runs on: use `ay logout` for those.
+`ay key remove my-app` asks first. Whoever uses the key is refused from then on. It does not remove a key that one of your profiles runs on: use `ay logout` for those. Neither command takes the gateway's only client key, because a gateway without one lets everyone in: make another key first.
 
 These commands need the gateway's [management key](configuration.md#management-key-file) and ay-bulkhead.
 

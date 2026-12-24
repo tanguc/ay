@@ -6,6 +6,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -232,5 +233,30 @@ func TestRemoteKeyWithRules(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.dir, "ran")); err == nil {
 		t.Error("ran")
+	}
+}
+
+func TestLogoutOfTheOnlyKey(t *testing.T) {
+	p := newPinHarness(t, pinCfg)
+	p.login(t, "work", "me@example.com")
+	p.gw.Set("access/api-keys", clientKeys(p)[1:])
+	before, conf := p.gw.Config(), p.configText(t)
+	if code := p.run(t, false, "", "logout", "work"); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	want(t, p.errOut.String(), "this is the gateway's only client key, and a gateway without one lets everyone in; make another one with ay key add, then run this again")
+	if !reflect.DeepEqual(p.gw.Config(), before) || p.configText(t) != conf {
+		t.Error("something changed")
+	}
+	// another key is there: the key goes with its pin
+	os.WriteFile(filepath.Join(p.dir, "config.yaml"), []byte(conf+"  mine: {model: m, key_sha256: "+p.config(t).Profiles["claude-work"].KeySHA256+"}\n"), 0o600)
+	p.gw.Set("access/api-keys", append(clientKeys(p), "sk-other"))
+	if code := p.run(t, false, "", "logout", "work"); code != 0 {
+		t.Errorf("exit %d: %s", code, p.errOut.String())
+	}
+	want(t, p.out.String(), "work: 1 client key(s) removed", "note: profile mine used that key too and does not start without it",
+		"note: it was the first client key of gateway main; profile glm uses the next one in access.api-keys from now on")
+	if got := clientKeys(p); len(got) != 1 || got[0] != "sk-other" {
+		t.Errorf("%d keys left", len(got))
 	}
 }

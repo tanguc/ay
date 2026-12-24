@@ -56,6 +56,16 @@ type KeyState struct {
 	EndsAt    *time.Time // this key has a successor
 }
 
+// First is the gateway's own key, the first plain one, "" when there is none.
+func (k Keys) First() string {
+	for _, key := range k.Plain {
+		if key = strings.TrimSpace(key); key != "" && !IsGuard(key) {
+			return key
+		}
+	}
+	return ""
+}
+
 // Find returns the client key whose sha256 is sum, "" when there is none.
 // The state is nil for a key without rules.
 func (k Keys) Find(sum string) (string, *KeyState) {
@@ -175,6 +185,9 @@ func (m *Mgmt) ClientKeys() (Keys, error) {
 	return k, err
 }
 
+// ErrLastKey means the gateway keeps its only client key.
+var ErrLastKey = errors.New("the gateway keeps its only client key")
+
 // DeleteConsumer removes a pin that has rules, its keys and the rules in one
 // write. disabled is set when account-scope went off with it. The gateway
 // protects pins it did not make itself, which is what force is for.
@@ -194,6 +207,8 @@ func (m *Mgmt) DeleteConsumer(name string) (disabled bool, err error) {
 		return out.Disabled, nil
 	case resp.StatusCode == http.StatusConflict && out.Error == "config_changed":
 		return false, ErrConflict
+	case out.Error == "last_client_key":
+		return false, ErrLastKey
 	}
 	return false, statusErr(http.MethodDelete, p, resp, data)
 }

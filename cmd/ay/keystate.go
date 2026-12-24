@@ -56,17 +56,35 @@ func (a *app) ruledKey(gw *config.Gateway, r *gateway.Remote) string {
 	return ""
 }
 
-// doctorNoFirstKey names the profiles that need the gateway's first plain key
-// when it has none.
-func (a *app) doctorNoFirstKey(c *config.Config, gwName string, report func(bool, string, ...any)) {
-	var need []string
+// firstKeyProfiles have no key of their own and use the gateway's first one.
+func firstKeyProfiles(c *config.Config, gwName string) []string {
+	var out []string
 	for _, n := range c.ProfileNames() {
 		p := c.Profiles[n]
 		if p.AliasOf == "" && p.Pick == nil && p.KeySHA256 == "" && p.KeyEnv == "" && c.GatewayFor(p) == gwName {
-			need = append(need, n)
+			out = append(out, n)
 		}
 	}
-	if len(need) > 0 {
+	return out
+}
+
+// noteFirstKey says which profiles go on with another key after a removal.
+func (a *app) noteFirstKey(c *config.Config, gwName string, r *pins.Removed) {
+	on := firstKeyProfiles(c, gwName)
+	if !r.First || c.Gateways[gwName].KeyEnv != "" || len(on) == 0 {
+		return
+	}
+	then := "uses the next one in access.api-keys from now on"
+	if r.NoPlain {
+		then = "has none any more; add one to access.api-keys in the gateway config"
+	}
+	fmt.Fprintf(a.stdout, "note: it was the first client key of gateway %s; profile %s %s\n", gwName, strings.Join(on, ", "), then)
+}
+
+// doctorNoFirstKey names the profiles that need the gateway's first plain key
+// when it has none.
+func (a *app) doctorNoFirstKey(c *config.Config, gwName string, report func(bool, string, ...any)) {
+	if need := firstKeyProfiles(c, gwName); len(need) > 0 {
 		report(false, "gateway %s: every client key has rules, so there is none for profile %s; add one to access.api-keys in the gateway config",
 			gwName, strings.Join(need, ", "))
 	}
