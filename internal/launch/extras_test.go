@@ -155,7 +155,7 @@ func TestAccountPickerNames(t *testing.T) {
 func TestArgMacros(t *testing.T) {
 	f := setupExtras(t)
 	p := f.build(t, "claude-acme", nil, "--no-mem", "-p", "say --no-mem", "--fast", "--no-memory", "--", "--no-mem")
-	want := []string{"claude",
+	want := []string{"claude", "--effort", "high",
 		"--settings", `{"enabledPlugins":{"mem@example":false}}`, "-p", "say --no-mem", "--model", "haiku", "--no-memory", "--", "--no-mem"}
 	if !reflect.DeepEqual(p.Argv, want) {
 		t.Errorf("argv\n%q\nwant\n%q", p.Argv, want)
@@ -236,7 +236,7 @@ func TestFormatShowsEverythingRunSets(t *testing.T) {
 	out := Format(p, map[string]string{"KEPT": "k"})
 	for _, want := range []string{
 		"AY_PROFILE=claude-acme\n", "AY_LABEL=Acme\n", "OVERRIDDEN=profile\n", "ONLY_HERE=1\n",
-		"argv: claude --model haiku\n",
+		"argv: claude --effort high --model haiku\n",
 		"pre: echo top\n", "pre: touch " + filepath.Join(f.dir, "marker") + "\n",
 	} {
 		if !strings.Contains(out, want) {

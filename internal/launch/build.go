@@ -347,7 +347,8 @@ func Build(in Input) (*Plan, error) {
 	}
 
 	plan.Env = child
-	plan.Argv = argv(c, p, c.ExpandArgs(in.Args))
+	args := c.ExpandArgs(in.Args)
+	plan.Argv = argv(c, p, startEffort(c, p, args, child, in.Home), args)
 	plan.Pre = append(append([]config.Command{}, c.Pre...), p.Pre...)
 	plan.GatewayURL = url
 	if p.Banner != "" {
@@ -448,7 +449,7 @@ func setNames(c *config.Config, p *config.Profile, models config.Models, env map
 	}
 }
 
-func argv(c *config.Config, p *config.Profile, user []string) []string {
+func argv(c *config.Config, p *config.Profile, effort string, user []string) []string {
 	out := []string{"claude"}
 	skip := c.SkipPerms()
 	if p.SkipPermissions != nil {
@@ -456,6 +457,9 @@ func argv(c *config.Config, p *config.Profile, user []string) []string {
 	}
 	if skip {
 		out = append(out, "--dangerously-skip-permissions")
+	}
+	if effort != "" {
+		out = append(out, "--effort", effort)
 	}
 	for _, d := range p.PluginDirs {
 		out = append(out, "--plugin-dir", d)

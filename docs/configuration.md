@@ -5,6 +5,7 @@ The config is `~/.config/ay/config.yaml`, or the file `$AY_CONFIG` names. The on
 Accounts and their `<provider>-<name>` profiles need no hand editing: `ay login` adds them and `ay logout` removes the profile.
 
 - [Example](#example)
+- [Effort](#effort)
 - [Permission prompts](#permission-prompts)
 - [Client keys](#client-keys)
 - [Management key file](#management-key-file)
@@ -63,6 +64,16 @@ profiles:
 The `models:` of an account's profile is what `ay login` and `ay models` write: `opus`, `sonnet`, `haiku`, an optional `fable`, and `main`, the model Claude Code starts on. In a Claude account's profile `"{opus}"` means the entry in `claude_models`, and a plain ID such as `claude-opus-5-5` keeps that version for this account. `ay models` changes only the slots you change, and `window` when it no longer fits; comments and other keys stay.
 
 After you change `claude_models`, `models:`, accounts or pools, run `ay fix-aliases` so the credentials match.
+
+## Effort
+
+`ay` starts Claude accounts on Opus with `--effort high`. It leaves the effort alone when you chose one yourself: with `/effort`, which Claude Code saves in its `settings.json`, with `effortLevel` in the project's settings, with `CLAUDE_CODE_EFFORT_LEVEL`, or with `--effort` on the command line. For another level at every start, put it on the profile:
+
+```yaml
+profiles:
+  claude-work:
+    claude_args: [--effort, medium]
+```
 
 ## Permission prompts
 

@@ -113,12 +113,12 @@ func TestNamedProfile(t *testing.T) {
 		argv    string
 	}{
 		{[]string{"glm"}, "glm", "claude"},
-		{[]string{"acme"}, "claude-acme", "claude"},
-		{[]string{"claude-acme"}, "claude-acme", "claude"},
-		{[]string{"acme", "-c"}, "claude-acme", "claude -c"},
-		{[]string{"acme", "--model", "x", "-p", "hi there"}, "claude-acme", "claude --model x -p hi there"},
+		{[]string{"acme"}, "claude-acme", "claude --effort high"},
+		{[]string{"claude-acme"}, "claude-acme", "claude --effort high"},
+		{[]string{"acme", "-c"}, "claude-acme", "claude --effort high -c"},
+		{[]string{"acme", "--model", "x", "-p", "hi there"}, "claude-acme", "claude --effort high --model x -p hi there"},
 		// the same args through ay run
-		{[]string{"run", "claude-acme", "--model", "x"}, "claude-acme", "claude --model x"},
+		{[]string{"run", "claude-acme", "--model", "x"}, "claude-acme", "claude --effort high --model x"},
 		// a profile named claude wins over claude-<name>, and claude is a profile here
 		{[]string{"claude", "-c"}, "claude", "claude -c"},
 	}

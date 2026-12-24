@@ -488,7 +488,7 @@ func TestFormatRedacts(t *testing.T) {
 			t.Errorf("%s leaked:\n%s", secret, out)
 		}
 	}
-	for _, want := range []string{"CLAUDE_CODE_OAUTH_TOKEN='<redacted>'", "'X-Api-Key: <redacted>'", "unset ANTHROPIC_API_KEY", `argv: claude --dangerously-skip-permissions 'it'\''s'`} {
+	for _, want := range []string{"CLAUDE_CODE_OAUTH_TOKEN='<redacted>'", "'X-Api-Key: <redacted>'", "unset ANTHROPIC_API_KEY", `argv: claude --dangerously-skip-permissions --effort high 'it'\''s'`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
