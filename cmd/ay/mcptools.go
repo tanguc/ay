@@ -45,7 +45,7 @@ func accountTools() []mcpTool {
 		}
 	}
 	return []mcpTool{
-		{Name: "accounts_list", Description: "The user's accounts: provider, models, start command; the default and what this session runs on.",
+		{Name: "accounts_list", Description: "The user's accounts: provider, models, start command; what uses all Claude accounts, the default and what this session runs on.",
 			InputSchema: schema(map[string]any{}), Annotations: reads, clean: true, run: none((*app).mcpAccounts)},
 		{Name: "doctor", Description: "Check ay, Claude Code, gateway and accounts. Returns the checks and recent errors.",
 			InputSchema: schema(map[string]any{}), Annotations: reads, clean: true, slow: true, noConfig: true, run: none((*app).mcpDoctor)},
@@ -95,17 +95,25 @@ func (a *app) mcpAccounts() (any, error) {
 		Command  string       `json:"command,omitempty"`
 		Models   *mcpModelSet `json:"models,omitempty"`
 	}
+	type together struct {
+		Profile  string       `json:"profile"`
+		Command  string       `json:"command"`
+		Accounts []string     `json:"uses"`
+		Models   *mcpModelSet `json:"models,omitempty"`
+	}
 	out := struct {
 		Session  string    `json:"session_profile"`
 		Default  string    `json:"default_profile"`
 		Accounts []account `json:"accounts"`
-	}{Session: a.env["AY_PROFILE"], Accounts: []account{}}
+		All      *together `json:"all_claude_accounts,omitempty"`
+	}{Session: c.ShownName(a.env["AY_PROFILE"]), Accounts: []account{}}
 	if out.Session == "" {
 		out.Session = "unknown"
 	}
 	if out.Default, _ = c.DefaultProfile(); out.Default == "" {
 		out.Default = "none"
 	}
+	out.Default = c.ShownName(out.Default)
 	cmds := links.Commands(c, reserved).Cmd
 	for _, key := range c.AccountNames() {
 		provider := c.Accounts[key].Provider
@@ -118,6 +126,9 @@ func (a *app) mcpAccounts() (any, error) {
 			}
 		}
 		out.Accounts = append(out.Accounts, x)
+	}
+	if c.ShownName("claude") == config.AllClaude {
+		out.All = &together{config.AllClaude, cmds["claude"], c.Pool(), modelSet(c, "claude")}
 	}
 	return out, nil
 }
@@ -174,6 +185,7 @@ func (a *app) namingCleaner(c *config.Config) report.Cleaner {
 				add(n, n)
 			}
 		}
+		add(links.Command(config.AllClaude), links.Command(config.AllClaude))
 		for _, key := range c.AccountNames() {
 			add(config.AccountName(key, c.Accounts[key].Provider), key)
 			add(c.Accounts[key].User, key)
@@ -335,7 +347,7 @@ func (a *app) mcpDefault(raw json.RawMessage) (any, error) {
 			return "", err
 		}
 		if d, ok := c.DefaultProfile(); ok {
-			return d, nil
+			return c.ShownName(d), nil
 		}
 		return "none", nil
 	}

@@ -252,7 +252,10 @@ func (a *app) knownCommand(c *config.Config) string {
 	if name == "" {
 		return ""
 	}
-	return links.Prefix + name
+	if cmd := links.Commands(c, reserved).Cmd[name]; cmd != "" {
+		return cmd
+	}
+	return "ay"
 }
 
 func tilde(path, home string) string {

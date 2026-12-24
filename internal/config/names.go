@@ -82,6 +82,62 @@ func (c *Config) Starter(name string) bool {
 		Models: &Models{Opus: "{opus}", Sonnet: "{sonnet}", Haiku: "{haiku}", Main: "{opus}"}})
 }
 
+// AllClaude is what the starter goes by on the command line while it runs on
+// several Claude accounts. The config still calls it claude.
+const AllClaude = "claude-all"
+
+// AllClaudeLabel says in words what AllClaude is.
+const AllClaudeLabel = "all Claude accounts"
+
+// Pool lists the accounts the starter runs on when they are several, in
+// config file order, else nothing.
+func (c *Config) Pool() []string {
+	if !c.Starter("claude") {
+		return nil
+	}
+	gw := c.GatewayFor(c.Profiles["claude"])
+	var out []string
+	for _, k := range c.AccountsOf("claude") {
+		if p := c.Profiles[c.AccountProfile(k)]; p != nil && p.Account == k && c.Accounts[k].Gateway == gw {
+			out = append(out, k)
+		}
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
+}
+
+// Pooled reports the profile that runs on several Claude accounts.
+func (c *Config) Pooled(profile string) bool {
+	return profile == "claude" && len(c.Pool()) > 0
+}
+
+// AllClaudeOwner is the user's own profile or account that is called
+// AllClaude, "" for none. It keeps the name.
+func (c *Config) AllClaudeOwner() string {
+	for _, n := range c.ProfileNames() {
+		if strings.EqualFold(n, AllClaude) {
+			return "profile " + n
+		}
+	}
+	for _, k := range c.AccountsOf("claude") {
+		if strings.EqualFold(c.AccountProfile(k), AllClaude) {
+			return "account " + k
+		}
+	}
+	return ""
+}
+
+// ShownName is the name a profile has on the command line: its own, but
+// AllClaude for the starter while it goes by that.
+func (c *Config) ShownName(profile string) string {
+	if c.Pooled(profile) && c.AllClaudeOwner() == "" {
+		return AllClaude
+	}
+	return profile
+}
+
 // Bare lists the profiles of the accounts a provider's name alone (claude,
 // codex, copilot, gemini) could mean, in config file order. It is empty when
 // a profile of the user's own has that name.
@@ -107,15 +163,22 @@ func (c *Config) Bare(name string) []string {
 func BareNames() []string { return slices.Clone(providerNames) }
 
 // ResolveProfile maps what a user typed to a profile: the profile of that
-// name, else a provider's only account (codex), else the one account called
+// name, else the starter for AllClaude, else a provider's only account (codex), else the one account called
 // that (foo for codex-foo). The error is a UsageError; when several accounts
 // could be meant it lists their commands.
 func (c *Config) ResolveProfile(name string) (string, error) {
+	all := c.ShownName("claude") == AllClaude
 	switch bare := c.Bare(name); {
+	case name == AllClaude && all:
+		return "claude", nil
 	case len(bare) == 1:
 		return bare[0], nil
 	case len(bare) > 1:
-		return "", Usagef("there are several %s accounts, use one of: ay-%s", name, strings.Join(bare, ", ay-"))
+		more := ""
+		if name == "claude" && all {
+			more = ", ay-" + AllClaude + " (uses them all)"
+		}
+		return "", Usagef("there are several %s accounts, use one of: ay-%s%s", name, strings.Join(bare, ", ay-"), more)
 	case c.Profiles[name] != nil:
 		return name, nil
 	}

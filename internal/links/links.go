@@ -44,14 +44,20 @@ func (m Map) Names() []string { return sortedKeys(m.Profiles()) }
 // Commands names the command of every profile, ay-<profile>. When two
 // profiles differ only in case (one file on macOS) the first one gets the
 // command. A name that is an ay subcommand is never used. The installer's claude
-// profile has a command only before the first account: from then on every
-// command names its account.
+// profile is ay-claude only before the first account: from then on every
+// command names its account, but for ay-claude-all, which that profile gets
+// with several Claude accounts.
 func Commands(c *config.Config, reserved []string) Map {
 	m := Map{Cmd: map[string]string{}}
 	owner := map[string]string{}
 	for _, n := range c.ProfileNames() {
 		name, k := Command(n), strings.ToLower(n)
 		switch {
+		case c.ShownName(n) != n:
+			m.Cmd[n] = Command(c.ShownName(n))
+		case c.Pooled(n):
+			m.Notes = append(m.Notes, fmt.Sprintf("%s have no common command: %s belongs to your %s",
+				config.AllClaudeLabel, Command(config.AllClaude), c.AllClaudeOwner()))
 		case c.Starter(n) && (len(c.Bare(n)) > 0 || len(c.Accounts) > 0 && len(c.AccountsOf("claude")) == 0):
 		case slices.Contains(reserved, k):
 			m.Notes = append(m.Notes, fmt.Sprintf("profile %s has no command: %s is an ay command", n, name))
@@ -68,7 +74,8 @@ func Commands(c *config.Config, reserved []string) Map {
 // them: ay-<x> to ay-claude-<x>, for claude-<x> profiles with an account, and
 // ay-claude, ay-codex, ay-copilot and ay-gemini to the commands of that
 // provider's accounts, which are several when nobody can say which one was
-// meant. A name a profile uses now is not in it.
+// meant. ay-claude used every account, so it is ay-claude-all where that
+// exists. A name a profile uses now is not in it.
 func Renamed(c *config.Config, m Map) map[string][]string {
 	out := map[string][]string{}
 	names := m.Names()
@@ -87,6 +94,9 @@ func Renamed(c *config.Config, m Map) map[string][]string {
 			if m.Cmd[n] != "" {
 				now = append(now, m.Cmd[n])
 			}
+		}
+		if all := m.Cmd["claude"]; bare == "claude" && all != "" {
+			now = []string{all}
 		}
 		if len(now) > 0 {
 			out[Command(bare)] = now

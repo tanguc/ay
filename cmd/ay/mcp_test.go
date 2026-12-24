@@ -278,3 +278,32 @@ func TestMCPInstall(t *testing.T) {
 	h = newLogsHarness(t, "mcp: false\n"+cfg)
 	run(2, "install", "mcp: false in ")
 }
+
+func TestMCPAllClaudeAccounts(t *testing.T) {
+	p := newToolBox(t)
+	f := filepath.Join(p.dir, "config.yaml")
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := p.config(t).Accounts["acme"].Gateway
+	src := strings.Replace(string(b), "accounts:\n", "accounts:\n  home: {provider: claude, gateway: "+gw+", email: home@acme.example}\n", 1)
+	if p.config(t).Profiles["claude"] == nil {
+		src = strings.Replace(src, "profiles:\n", twoClaude, 1)
+	}
+	src = strings.Replace(src, "profiles:\n", "profiles:\n  claude-home: {account: home, account_models: true}\n", 1)
+	os.WriteFile(f, []byte(src), 0o600)
+	c := p.server(t, "AY_PROFILE=claude", "AY_LABEL=all Claude accounts")
+	for _, x := range []struct{ tool, args, want string }{
+		{"accounts_list", `{}`, `"session_profile":"claude-all"`},
+		{"accounts_list", `{}`, `"all_claude_accounts":{"profile":"claude-all","command":"ay-claude-all","uses":[`},
+		{"status", `{}`, `"profile":"claude-all","provider":"claude","account":"","label":"all Claude accounts"`},
+		{"default_set", `{"name":"claude-all"}`, `{"after":"claude-all","before":"claude-acme"}`},
+		{"accounts_list", `{}`, `"default_profile":"claude-all"`},
+		{"doctor", `{}`, "accounts: ay-claude-all uses "},
+	} {
+		if got, bad := c.call(x.tool, x.args); bad || !strings.Contains(got, x.want) {
+			t.Errorf("%s: no %s in\n%s", x.tool, x.want, got)
+		}
+	}
+}
