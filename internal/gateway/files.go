@@ -65,3 +65,67 @@ func (m *Mgmt) Download(name string) ([]byte, error) {
 	}
 	return data, nil
 }
+
+// SetFields changes fields of a credential file, null taking one away. The
+// gateway does it between two token refreshes, so none is lost.
+func (m *Mgmt) SetFields(name string, fields map[string]any) error {
+	const p = "/v8/management/credentials/fields"
+	body := map[string]any{"name": name}
+	for k, v := range fields {
+		body[k] = v
+	}
+	resp, data, err := m.do(http.MethodPatch, p, body, "")
+	switch {
+	case err != nil:
+		return err
+	case resp.StatusCode == http.StatusNotFound:
+		return ErrNoFile
+	case resp.StatusCode != http.StatusOK:
+		return statusErr(http.MethodPatch, p, resp, data)
+	}
+	return nil
+}
+
+// DeleteFile removes a credential file.
+func (m *Mgmt) DeleteFile(name string) error {
+	const p = "/v8/management/credentials"
+	resp, data, err := m.do(http.MethodDelete, p+"?name="+url.QueryEscape(name), nil, "")
+	switch {
+	case err != nil:
+		return err
+	case resp.StatusCode == http.StatusNotFound:
+		return ErrNoFile
+	case resp.StatusCode != http.StatusOK:
+		return statusErr(http.MethodDelete, p, resp, data)
+	}
+	return nil
+}
+
+// ErrNoLog means the gateway hands out no log.
+var ErrNoLog = errors.New("the gateway does not log to a file")
+
+// Log reads the end of the gateway's log. latest is the time of its last
+// line: the lines are in the gateway's own time zone and do not say which.
+func (m *Mgmt) Log(limit int) (lines []string, latest time.Time, err error) {
+	const p = "/v8/management/observability/logs"
+	resp, data, err := m.do(http.MethodGet, fmt.Sprintf("%s?limit=%d", p, limit), nil, "")
+	switch {
+	case err != nil:
+		return nil, latest, err
+	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusNotFound:
+		return nil, latest, ErrNoLog
+	case resp.StatusCode != http.StatusOK:
+		return nil, latest, statusErr(http.MethodGet, p, resp, data)
+	}
+	var log struct {
+		Lines  []string `json:"lines"`
+		Latest int64    `json:"latest-timestamp"`
+	}
+	if err := json.Unmarshal(data, &log); err != nil {
+		return nil, latest, fmt.Errorf("GET %s: %w", p, err)
+	}
+	if log.Latest > 0 {
+		latest = time.Unix(log.Latest, 0)
+	}
+	return log.Lines, latest, nil
+}

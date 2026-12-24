@@ -48,8 +48,9 @@ var remoteSecrets = []string{remotePin, remoteFirst, "mgmt-secret", "tok-new", "
 
 type remoteHarness struct {
 	*harness
-	gw   *testmgmt.Server
-	auth string // the auth folder on the gateway's machine
+	gw    *testmgmt.Server
+	auth  string   // the auth folder on the gateway's machine
+	asked []string // what the last run asked the management API
 }
 
 func newRemoteHarness(t *testing.T, src string) *remoteHarness {
@@ -67,7 +68,7 @@ func newRemoteHarness(t *testing.T, src string) *remoteHarness {
 	os.MkdirAll(filepath.Join(h.dir, "old"), 0o700)
 	writeCred(t, filepath.Join(h.dir, "old"), "claude-me@acme.example.json", "me@acme.example", "tok-local", time.Hour)
 	os.WriteFile(filepath.Join(h.dir, "fake-gateway"), []byte("#!/bin/sh\ntouch \""+h.dir+"/ran\"\n"), 0o755)
-	r := &remoteHarness{h, gw, t.TempDir()}
+	r := &remoteHarness{harness: h, gw: gw, auth: t.TempDir()}
 	gw.AuthDir = r.auth
 	t.Cleanup(func() {
 		if _, err := os.Stat(filepath.Join(h.dir, "ran")); err == nil {
@@ -96,14 +97,16 @@ func (r *remoteHarness) run(t *testing.T, args ...string) int {
 	t.Helper()
 	r.out.Reset()
 	r.errOut.Reset()
-	r.plan, r.gw.Requests = nil, nil
+	r.plan = nil
+	r.gw.Asked()
 	code := r.app.main(args)
+	r.asked = r.gw.Asked()
 	for _, s := range remoteSecrets {
 		if strings.Contains(r.out.String()+r.errOut.String(), s) {
 			t.Errorf("%v printed %s:\n%s%s", args, s, r.out.String(), r.errOut.String())
 		}
 	}
-	for _, q := range r.gw.Requests {
+	for _, q := range r.asked {
 		if strings.Contains(q, "sk-") || strings.Contains(q, "tok-") || strings.Contains(q, "refresh") {
 			t.Errorf("request %s", q)
 		}
@@ -141,7 +144,7 @@ func TestRemoteLaunchUsesTheAccountLogin(t *testing.T) {
 	if env["AY_LOGIN_UNTIL"] == "" || !strings.Contains(r.errOut.String(), "work account login, claude.ai features until") {
 		t.Errorf("stderr %s", r.errOut.String())
 	}
-	for _, q := range r.gw.Requests {
+	for _, q := range r.asked {
 		if strings.Contains(q, "refresh") || !strings.HasPrefix(q, "GET ") || strings.Contains(q, "you%40") || strings.Contains(q, "claude-old") {
 			t.Errorf("request %s", q)
 		}
@@ -155,8 +158,8 @@ func TestRemoteLaunchUsesTheAccountLogin(t *testing.T) {
 		t.Error("the copy holds keys no start asked for")
 	}
 	// the key comes from the copy now
-	if r.run(t, "claude-work"); slices.ContainsFunc(r.gw.Requests, func(q string) bool { return strings.Contains(q, "api-keys") }) {
-		t.Errorf("asked again: %v", r.gw.Requests)
+	if r.run(t, "claude-work"); slices.ContainsFunc(r.asked, func(q string) bool { return strings.Contains(q, "api-keys") }) {
+		t.Errorf("asked again: %v", r.asked)
 	}
 	if r.run(t, "env", "claude-work"); !strings.Contains(r.out.String(), "CLAUDE_CODE_OAUTH_TOKEN='<redacted>'") {
 		t.Errorf("ay env: %s", r.out.String())
@@ -280,7 +283,7 @@ func TestLocalLaunchMakesNoManagementCall(t *testing.T) {
 	r := newRemoteHarness(t, strings.Replace(remoteCfg, "    remote: true\n", "", 1))
 	os.WriteFile(filepath.Join(r.dir, "gw.yaml"), []byte("api-keys: [sk-first, sk-pin-of-work]\n"), 0o600)
 	r.app.exec = func(p *launch.Plan) error { r.plan = p; return nil }
-	r.gw.Requests = nil
+	r.gw.Asked()
 	if code := r.app.main([]string{"claude-work"}); code != 0 || r.plan.Env["CLAUDE_CODE_OAUTH_TOKEN"] != "tok-local" {
 		t.Errorf("exit %d: %s", code, r.errOut.String())
 	}
@@ -292,8 +295,8 @@ func TestLocalLaunchMakesNoManagementCall(t *testing.T) {
 	if code := r.app.main([]string{"claude-work"}); code != 1 || !strings.Contains(r.errOut.String(), "read gateway config") {
 		t.Errorf("exit %d: %s", code, r.errOut.String())
 	}
-	if len(r.gw.Requests) > 0 {
-		t.Errorf("asked %v", r.gw.Requests)
+	if asked := r.gw.Asked(); len(asked) > 0 {
+		t.Errorf("asked %v", asked)
 	}
 	if _, err := os.Stat(r.keyCopy()); err == nil {
 		t.Error("a key copy for a local gateway")

@@ -60,7 +60,14 @@ type Mgmt struct {
 	HTTP *http.Client
 	// Ctx ends every call, nil for the limit of 15 seconds per call alone
 	Ctx context.Context
+
+	// Version is the gateway's own, once it has answered
+	Version string
 }
+
+// ErrRefused means the gateway does not take the management key. It bans an
+// address after a few of those, so nothing should try again.
+var ErrRefused = errors.New("management API refused the key")
 
 func (m *Mgmt) do(method, path string, body any, etag string) (*http.Response, []byte, error) {
 	var rd io.Reader
@@ -101,6 +108,9 @@ func (m *Mgmt) do(method, path string, body any, etag string) (*http.Response, [
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
+	if v := resp.Header.Get("X-CPA-VERSION"); v != "" {
+		m.Version = v
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return nil, nil, err
@@ -117,7 +127,7 @@ func statusErr(method, path string, resp *http.Response, data []byte) error {
 	msg := strings.TrimSpace(strings.Join([]string{e.Error, e.Message}, " "))
 	switch resp.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("management API refused the key (%s): %s", resp.Status, msg)
+		return fmt.Errorf("%w (%s): %s", ErrRefused, resp.Status, msg)
 	case http.StatusNotFound:
 		if msg == "" {
 			return fmt.Errorf("%s %s: %s, the gateway has no management API (management key not set, or a gateway older than 0.2)", method, path, resp.Status)

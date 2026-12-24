@@ -26,6 +26,9 @@
 | `FAIL gateway main ...: connection refused` in `ay doctor` | The gateway is not running at that `url`. Start it; `ay` does not. |
 | `warning: work account login unavailable (no credential), using the gateway key` | No credential for that account yet. Run `ay login claude-work`. The run continues on the gateway key without claude.ai features. |
 | `work: no credential found` from `ay fix-aliases`, or `FAIL account work` | No `claude-*.json` with that `email` in the gateway's `auth_dirs`. Check `email:` and `auth_dirs:`, then `ay login claude-work`. |
+| `warning: work account login unavailable (no answer in time), using the gateway key` | A remote gateway took more than 3 seconds. The session works without the claude.ai features; start it again to get them. |
+| `gateway main is remote and did not give its client keys: ...` (exit 1) | The first start of this profile here needs the gateway's management API. Check the tunnel and `management_key_file:`, then run `ay doctor`. |
+| `field remote not found in type config.Gateway` | This `ay` is older than the setting. Run `ay upgrade`. |
 | `ay: gateway login: fork/exec ...: no such file or directory` | The gateway's `binary:` path is wrong. |
 | `ay: ay login asks for the provider on a terminal; without one, pass --provider ...` (exit 2) | `ay login` ran from a script or a pipe. Add `--provider claude` (or `codex`, `copilot`). |
 | `This is already ay-claude-acme; its sign-in was renewed.` | You asked for a new account, but that sign-in is one you already have. Nothing else changed. To add another, sign out in the browser or pick the other organization there, and run `ay login` again. |

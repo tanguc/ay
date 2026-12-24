@@ -70,6 +70,7 @@ To update, repeat the same steps. The binary is replaced in place; the config an
 | `~/.config/ay/no-telemetry` | an empty file that turns error reports off | you, or the installer with `--no-telemetry` |
 | `~/.local/bin/ay-*` (next to the binary, or `links_dir`) | one symlink to `ay` per profile | `ay links` and `ay login`; `ay logout` and `ay links --remove` remove them |
 | `~/.zshrc` / `~/.bashrc` | the `PATH` line, and the optional `eval "$(ay shell-init ...)"` line | you, at install; `ay` never edits rc files |
+| `~/.config/ay/<gateway>.client-keys` | only for a gateway with `remote: true`: the client keys used here, mode 0600 | a start, `ay login` |
 | each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |
 | `.ay-*.tmp` next to a credential | temporary copy, renamed over the credential or deleted within the same run | `ay fix-aliases`; only a crash can leave one |
 

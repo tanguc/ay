@@ -23,6 +23,18 @@ type Sources struct {
 	Home     string
 	Failures string // ay's own failures, see Record
 	Clean    Cleaner
+
+	// NoGateway leaves out the gateway logs of this machine, which are those
+	// of a gateway that has moved away. Logs are of gateways elsewhere
+	NoGateway bool
+	Logs      []Log
+}
+
+// Log is the end of the log of a gateway on another machine. Latest is when
+// its last line was written: the lines are in that machine's time zone.
+type Log struct {
+	Lines  []string
+	Latest time.Time
 }
 
 // Events reads every source. A log that is missing or unreadable is skipped.
@@ -35,7 +47,13 @@ func (s Sources) Events(since time.Time) []Event {
 		filepath.Join(gw, "gateway.err.log"),
 		filepath.Join(gw, "logs", "main.log"), // logging-to-file
 	} {
-		out = append(out, s.gatewayLog(f)...)
+		if !s.NoGateway {
+			lines, mod := tail(f)
+			out = append(out, s.gatewayLog(lines, mod, 0)...)
+		}
+	}
+	for _, l := range s.Logs {
+		out = append(out, s.gatewayLog(l.Lines, l.Latest, l.shift())...)
 	}
 	out = append(out, s.installerLog(filepath.Join(logs, "ay-shipyard", "install.log"))...)
 	out = append(out, readFailures(s.Failures)...)
@@ -86,8 +104,23 @@ type logLine struct {
 	component, crash string
 }
 
-func (s Sources) gatewayLog(path string) []Event {
-	lines, mod := tail(path)
+// shift is what to add to the times of the lines to get ours.
+func (l Log) shift() time.Duration {
+	var last time.Time
+	for _, x := range l.Lines {
+		if m := gatewayRe.FindStringSubmatch(x); m != nil {
+			if at, err := time.ParseInLocation(time.DateTime, m[1], time.Local); err == nil && at.After(last) {
+				last = at
+			}
+		}
+	}
+	if last.IsZero() || l.Latest.IsZero() {
+		return 0
+	}
+	return l.Latest.Sub(last).Round(15 * time.Minute) // what zones differ by
+}
+
+func (s Sources) gatewayLog(lines []string, mod time.Time, shift time.Duration) []Event {
 	var entries []logLine
 	last := time.Time{}
 	open := false // the last entry is an error whose JSON goes on
@@ -111,6 +144,7 @@ func (s Sources) gatewayLog(path string) []Event {
 		if err != nil {
 			continue
 		}
+		at = at.Add(shift)
 		last, open = at, false
 		if m[3] != "warn" && m[3] != "error" && m[3] != "fatal" && m[3] != "panic" {
 			continue

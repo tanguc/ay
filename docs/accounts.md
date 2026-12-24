@@ -43,6 +43,12 @@ Companies with GitHub Enterprise Cloud and data residency have their own address
 
 `ay` tells two Copilot accounts apart by host and user, so github.com and a company account stay separate, each with its key. The host is saved as `host:` on the account, and `ay login copilot-acme` uses it without asking.
 
+## Signing in on a remote gateway
+
+With `remote: true` on the gateway (see [A gateway on another machine](configuration.md#a-gateway-on-another-machine)), `ay login` asks and shows the same. The provider sends the browser to a port of this machine: 54545 for Claude, 1455 for ChatGPT, 51121 for Gemini. `ay` listens there during the sign-in, so do not forward these ports to the gateway's machine. When one is taken, or the browser is elsewhere, paste the address the browser ended on.
+
+Copilot on github.com works the same with its code. For a [company GitHub](#github-copilot-on-a-company-github) the management API has no sign-in: run `ay-gateway -config <its config> -copilot-login -copilot-host acme.ghe.com` on the gateway's machine, then `ay login --provider copilot --host acme.ghe.com` here, which takes the sign-in it finds there. Gemini needs its Google OAuth client in the environment of the gateway, not of `ay`.
+
 ## Signing in again
 
 Signing in with an account you already have renews it: `ay` says `This is already ay-claude-work; its sign-in was renewed.`, whatever `--name` you gave, and keeps the key, the profile and your edits to it. An interrupted `ay login` can be repeated the same way.

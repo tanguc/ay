@@ -225,7 +225,7 @@ func ownModels(m *config.Models) bool {
 }
 
 func (a *app) promptLimits(gw *config.Gateway) map[string]int {
-	key, err := gateway.ReadKey(gw.Config, gw.KeyEnv, a.env)
+	key, err := a.gatewayKey(gw, a.remote(gw, nil))
 	if err != nil {
 		return nil
 	}
@@ -280,7 +280,7 @@ func (a *app) aliasModels(key string) error {
 	if err != nil || c.Accounts[key].Provider != "claude" {
 		return err
 	}
-	if _, err := accounts.FixAliases(c, key); err != nil && !errors.Is(err, accounts.ErrNotFound) {
+	if _, err := a.files(c.Gateways[c.Accounts[key].Gateway]).FixAliases(c, key); err != nil && !errors.Is(err, accounts.ErrNotFound) {
 		return fmt.Errorf("apply aliases: %w", err)
 	}
 	return nil
@@ -392,7 +392,7 @@ func (a *app) models(args []string) error {
 			defer tty.Close()
 		}
 	}
-	cred, err := accounts.Find(acct, c.Gateways[acct.Gateway].AuthDirs)
+	cred, err := a.files(c.Gateways[acct.Gateway]).Find(acct)
 	if err != nil {
 		return fmt.Errorf("account %s: %w; run ay login %s", key, err, pname)
 	}
@@ -581,7 +581,7 @@ func (a *app) showModels(c *config.Config, key string, list []gateway.Model) {
 	if len(list) > 0 {
 		skip := map[string]string{}
 		if acct.Provider == "claude" {
-			if cred, err := accounts.Find(acct, c.Gateways[acct.Gateway].AuthDirs); err == nil {
+			if cred, err := a.files(c.Gateways[acct.Gateway]).Find(acct); err == nil {
 				skip = accounts.AliasesOf(cred)
 			}
 		}

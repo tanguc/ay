@@ -54,6 +54,22 @@ type Server struct {
 	Slow time.Duration
 	// NoCredentials is a gateway without the credential routes
 	NoCredentials bool
+	// SignIns is who signs in per provider, ReturnTo the address the browser
+	// is sent back to
+	SignIns  map[string]SignIn
+	ReturnTo string
+	// Log is the gateway's log, nil when it writes none; LogLatest the unix
+	// time of its last line
+	Log       []string
+	LogLatest int64
+
+	session *session
+	// Finished holds the addresses handed in, Cancelled counts the sign-ins
+	// given up
+	Finished  []string
+	Cancelled int
+	// Refused counts the calls with another key
+	Refused int
 }
 
 // New starts a fake gateway with config (JSON text) and management key.
@@ -66,6 +82,15 @@ func New(t *testing.T, key, config string) *Server {
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// Asked returns the logged calls and forgets them.
+func (s *Server) Asked() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.Requests
+	s.Requests = nil
+	return out
 }
 
 // Config returns a deep copy of the current config.
@@ -145,6 +170,7 @@ func merge(dst map[string]any, src map[string]any) {
 
 func reply(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-CPA-VERSION", "9.8.7")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
 }
@@ -217,6 +243,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Authorization") != "Bearer "+s.Key {
+		s.mu.Lock()
+		s.Refused++
+		s.mu.Unlock()
 		reply(w, http.StatusUnauthorized, map[string]string{"error": "invalid management key"})
 		return
 	}
@@ -239,6 +268,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.credentials(w)
 	case r.URL.Path == "/v8/management/credentials/download" && r.Method == http.MethodGet:
 		s.download(w, r.URL.Query().Get("name"))
+	case r.URL.Path == "/v8/management/credentials" && r.Method == http.MethodDelete:
+		s.remove(w, r.URL.Query().Get("name"))
+	case r.URL.Path == "/v8/management/credentials/fields" && r.Method == http.MethodPatch:
+		s.fields(w, r)
+	case strings.HasPrefix(r.URL.Path, "/v8/management/oauth/"):
+		s.oauth(w, r)
+	case r.URL.Path == "/v8/management/observability/logs":
+		if s.Log == nil {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "logging to file disabled"})
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"lines": s.Log, "line-count": len(s.Log), "latest-timestamp": s.LogLatest})
 	case r.URL.Path == "/v8/management/credentials/models":
 		if s.BeforeModels != nil {
 			s.BeforeModels(s)

@@ -36,7 +36,7 @@ func (a *app) accountModels(m *gateway.Mgmt, gw *config.Gateway, provider, credI
 		if provider == "copilot" {
 			return nil, fmt.Errorf("the gateway tells what a copilot account has only with a management key")
 		}
-		key, err := gateway.ReadKey(gw.Config, gw.KeyEnv, a.env)
+		key, err := a.gatewayKey(gw, a.remote(gw, nil))
 		if err != nil {
 			return nil, err
 		}

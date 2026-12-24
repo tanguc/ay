@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/gateway"
 )
 
 // ErrNoAliasRules means the provider has no alias rewrite.
@@ -49,6 +50,8 @@ type LoginIO struct {
 	NoBrowser bool
 	// Ctx ends the login, nil never does
 	Ctx context.Context
+	// Remote reaches the gateway when it runs on another machine
+	Remote *gateway.Remote
 }
 
 // LoginArgs is the gateway command line for an account's login flow.
@@ -73,6 +76,13 @@ func LoginArgs(gw *config.Gateway, a *config.Account, noBrowser bool) []string {
 // runLogin runs the gateway login for a's provider and returns the
 // credentials of that provider written meanwhile.
 func runLogin(gwName string, gw *config.Gateway, a *config.Account, now func() time.Time, lio LoginIO) ([]*Credential, error) {
+	if lio.Remote != nil {
+		cred, err := remoteLogin(gwName, a, now, lio)
+		if err != nil {
+			return nil, err
+		}
+		return []*Credential{cred}, nil
+	}
 	if gw.Binary == "" {
 		return nil, config.Usagef("gateway %s has no binary for login", gwName)
 	}
@@ -178,21 +188,7 @@ func Identity(provider string, cred *Credential) string {
 
 // Finish applies an account's aliases after a login.
 func Finish(c *config.Config, name string, stdout io.Writer) error {
-	a := c.Accounts[name]
-	if _, ok := Aliases(c, name, a); ok {
-		changed, err := FixAliases(c, name)
-		if err != nil {
-			return fmt.Errorf("apply aliases: %w", err)
-		}
-		if changed {
-			fmt.Fprintf(stdout, "%s: aliases applied\n", name)
-		}
-	}
-	fmt.Fprintf(stdout, "%s: logged in\n", name)
-	if c.Gateways[a.Gateway].Isolated {
-		fmt.Fprintf(stdout, "hint: restart the %s gateway if it does not pick up the rewritten credential\n", a.Gateway)
-	}
-	return nil
+	return Store{}.Finish(c, name, stdout)
 }
 
 // mismatch names only the other credential's email domain, never the
@@ -214,6 +210,10 @@ func mismatch(c *config.Config, want string, other *Credential) error {
 			whose += fmt.Sprintf(" (account %s)", n)
 			break
 		}
+	}
+	if c.Gateways[c.Accounts[want].Gateway].Remote {
+		return fmt.Errorf("the new %s credential belongs to %s, not %s, which stays as it was. To use this one too, run ay login --provider %s and give it a name of its own",
+			provider, whose, want, provider)
 	}
 	return fmt.Errorf("the new %s credential belongs to %s, not %s; move that %s-*.json out of %s and retry",
 		provider, whose, want, provider, filepath.Dir(other.Path))

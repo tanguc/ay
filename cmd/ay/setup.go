@@ -183,8 +183,8 @@ func (a *app) setupLogin(o setupOpts) error {
 	if !ok {
 		return config.Usagef("unknown provider %q (%s)", o.provider, providerList)
 	}
-	if err := accounts.Available(c, id, a.env); err != nil {
-		return config.Usagef("%v", err)
+	if err := a.checkNew(c, loginOpts{provider: id}); err != nil {
+		return err
 	}
 	gw, err := pickGateway(c, "")
 	if err != nil {

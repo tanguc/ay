@@ -354,13 +354,15 @@ func signedOut(url, key string, authDirs []string) bool {
 // nobodySignedIn is signedOut for every gateway of the config. known is
 // false when no credential was found but a gateway could not confirm it.
 func (a *app) nobodySignedIn(c *config.Config) (out, known bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), a.startWait())
+	defer cancel()
 	known = true
 	for _, n := range c.GatewayNames() {
 		g := c.Gateways[n]
-		if len(g.AuthDirs) == 0 || accounts.AnyIn(g.AuthDirs) {
+		if !g.Remote && (len(g.AuthDirs) == 0 || accounts.AnyIn(g.AuthDirs)) {
 			return false, true
 		}
-		key, err := gateway.ReadKey(g.Config, g.KeyEnv, a.env)
+		key, err := a.gatewayKey(g, a.remote(g, ctx))
 		if err != nil || !gateway.NoModels(g.URL, key) {
 			known = false
 		}
@@ -651,8 +653,13 @@ func (a *app) fixAliases(args []string) error {
 		names = append(names, key)
 	}
 	failed := 0
+	files := map[string]accounts.Store{}
 	for _, n := range names {
-		changed, err := accounts.FixAliases(c, n)
+		gw := c.Accounts[n].Gateway
+		if _, ok := files[gw]; !ok {
+			files[gw] = a.files(c.Gateways[gw])
+		}
+		changed, err := files[gw].FixAliases(c, n)
 		switch {
 		case errors.Is(err, accounts.ErrNoAliasRules):
 			fmt.Fprintf(a.stdout, "%s: skipped, no alias rules for %s\n", n, c.Accounts[n].Provider)
@@ -705,8 +712,14 @@ func (a *app) doctor(args []string) error {
 	default:
 		report(true, "claude %s %s (needs %s or later)", cl.Path, cl.Version, c.MinClaude())
 	}
+	files := map[string]accounts.Store{}
 	for _, n := range c.GatewayNames() {
 		g := c.Gateways[n]
+		files[n] = a.files(g)
+		if g.Remote {
+			a.doctorRemote(g, files[n].Remote, report)
+			continue
+		}
 		key, err := gateway.ReadKey(g.Config, g.KeyEnv, a.env)
 		switch {
 		case err != nil:
@@ -723,7 +736,10 @@ func (a *app) doctor(args []string) error {
 	}
 	for _, n := range c.AccountNames() {
 		acct := c.Accounts[n]
-		cred, err := accounts.Find(acct, c.Gateways[acct.Gateway].AuthDirs)
+		if r := files[acct.Gateway].Remote; r != nil && r.Err != nil {
+			continue // said once for the gateway
+		}
+		cred, err := files[acct.Gateway].Find(acct)
 		if err != nil {
 			report(false, "account %s: %v", n, err)
 			continue
@@ -736,7 +752,7 @@ func (a *app) doctor(args []string) error {
 		}
 		report(true, "account %s: credential updated %s%s", n, cred.ModTime.Local().Format("2006-01-02 15:04"), note)
 	}
-	a.doctorPins(c, report)
+	a.doctorPins(c, files, report)
 	a.doctorLinks(c)
 	if !a.quiet {
 		if n := a.news(); n != "" {

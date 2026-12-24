@@ -292,7 +292,7 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at fun
 		}
 	}()
 	// -no-browser makes it print the address, which the user opens
-	lio := accounts.LoginIO{Ctx: ctx, Stdin: in, Stdout: out, Stderr: out, NoBrowser: true}
+	lio := accounts.LoginIO{Remote: b.a.remote(c.Gateways[b.gw], nil), Ctx: ctx, Stdin: in, Stdout: out, Stderr: out, NoBrowser: true}
 	key := b.key
 	if err := b.a.rememberOrgs(c, b.gw, provider); err != nil {
 		return no, err

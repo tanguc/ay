@@ -148,7 +148,9 @@ func (a *app) mcpDoctor() (any, error) {
 		for _, l := range failed {
 			out.Failed = append(out.Failed, clean.Text(l))
 		}
-		recent := a.sources(clean).Events(a.now().Add(-24 * time.Hour))
+		src := a.sources(clean)
+		src.Logs, _ = a.remoteLogs(c)
+		recent := src.Events(a.now().Add(-24 * time.Hour))
 		a.nameFailures(c, recent)
 		events := report.Group(recent, func(string) time.Time { return time.Time{} })
 		for _, e := range events[:min(len(events), logsRecent)] {

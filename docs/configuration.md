@@ -106,6 +106,16 @@ At a start `ay` gets two things from the management API, in 3 seconds at most fo
 - **The account's access token**, for profiles whose account has `login_token: true`. It stays in memory and goes to Claude Code like the one of a local gateway; only the gateway renews it. When it cannot be had, `ay` says why and Claude Code runs on the gateway key, without the claude.ai features.
 - **The client key.** `ay` keeps the ones it has used in `~/.config/ay/<gateway>.client-keys` (mode `0600`, only for the same `url`). A profile with `key_sha256` takes its key from there without asking. Other profiles use the gateway's first key, which can change: `ay` asks each time and uses the kept one, with a warning, when there is no answer.
 
+What the commands do for a remote gateway:
+
+| Command | |
+|---|---|
+| `ay login`, `ay logout` | sign in and out as for a local gateway. The browser comes back to this machine, where `ay` hands the answer to the gateway; the gateway gets the tokens and keeps them (see [Signing in on a remote gateway](accounts.md#signing-in-on-a-remote-gateway)) |
+| `ay models`, `ay fix-aliases`, `ay key` | the same; the gateway changes the credential itself, so no token refresh is lost |
+| `ay doctor` | also checks the management API. When that does not answer it says so once and leaves out the checks that need it |
+| `ay logs` | shows the gateway's errors when it logs to a file (`observability.logs.logging-to-file`), else says that the log is on its machine |
+| `ay upgrade` | updates what is on this machine, and says that the gateway is updated on its own |
+
 ## Management key file
 
 `ay login`, `ay logout` and `ay doctor` talk to the gateway's management API (`/v8/management/config` and `/v0/management/plugins`) with its management key. The gateway stores only a bcrypt hash of that key, so `ay` reads the plain key from a file:

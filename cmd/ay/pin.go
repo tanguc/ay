@@ -54,7 +54,7 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 	for k, x := range c.Accounts {
 		alone = alone && (k == name || x.Provider != acct.Provider || x.Gateway != acct.Gateway)
 	}
-	cred, err := accounts.Find(acct, gw.AuthDirs)
+	cred, err := a.files(gw).Find(acct)
 	if err != nil {
 		return err
 	}
@@ -126,11 +126,15 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 		fmt.Fprintf(a.stdout, "%s: pin %s already in place\n", name, pin)
 	}
 	keyEnv := ""
-	if gw.Config == "" {
+	if gw.Config == "" && !gw.Remote {
 		keyEnv = keyEnvName(name)
 		if existing != nil && existing.KeyEnv != "" {
 			keyEnv = existing.KeyEnv
 		}
+	}
+	if r := a.remote(gw, nil); r != nil {
+		// keeps the key for the first start; when it cannot, that start asks
+		_, _ = r.ClientKey(res.Sum)
 	}
 	switch {
 	case existing == nil:
@@ -261,12 +265,15 @@ func (a *app) logout(args []string) error {
 	default:
 		m.HTTP = a.http
 		own := acct.ExtraCredentials
-		if cred, err := accounts.Find(acct, gw.AuthDirs); err == nil {
+		if cred, err := a.files(gw).Find(acct); err == nil {
 			own = append(slices.Clone(own), pins.Glob(cred.Path, gw.AuthDirs))
 		}
 		r, err := pins.RemoveAccount(m, pin, sum, own)
 		if err != nil {
 			return fmt.Errorf("pin %s on gateway %s: %w", pin, acct.Gateway, err)
+		}
+		if x := a.remote(gw, nil); x != nil && sum != "" {
+			x.Forget(sum)
 		}
 		if r.Keys > 0 {
 			fmt.Fprintf(a.stdout, "%s: %d client key(s) removed from gateway %s\n", name, r.Keys, acct.Gateway)
@@ -296,13 +303,18 @@ func (a *app) logout(args []string) error {
 			fmt.Fprintf(a.stdout, "%s: profile %s has keys of your own, kept it without its pin key\n", name, pname)
 		}
 	}
-	changed, err := accounts.ClearAliases(c, name)
+	changed, err := a.files(gw).ClearAliases(c, name)
 	switch {
 	case errors.Is(err, accounts.ErrNotFound):
 	case err != nil:
 		return fmt.Errorf("clear aliases: %w", err)
 	case changed:
 		fmt.Fprintf(a.stdout, "%s: aliases removed from the credential\n", name)
+	}
+	if gw.Remote {
+		fmt.Fprintf(a.stdout, "%s: the credential and accounts.%s stay; delete its %s-*.json on the machine of gateway %s to sign the account out\n",
+			name, name, acct.Provider, acct.Gateway)
+		return nil
 	}
 	fmt.Fprintf(a.stdout, "%s: the credential and accounts.%s stay; delete the %s-*.json in %s to sign the account out of the gateway\n",
 		name, name, acct.Provider, strings.Join(gw.AuthDirs, ", "))
@@ -311,15 +323,18 @@ func (a *app) logout(args []string) error {
 
 // doctorPins checks every profile with its own key, and on each gateway
 // with a management key, that pins and profiles agree.
-func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
+func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, report func(bool, string, ...any)) {
 	for _, n := range c.ProfileNames() {
 		p := c.Profiles[n]
 		if p.KeySHA256 == "" && p.KeyEnv == "" {
 			continue
 		}
 		gwName := c.GatewayFor(p)
-		gw := c.Gateways[gwName]
-		if _, err := launch.ClientKey(n, p, gwName, gw, gw.Config, a.env, a.remote(gw, nil)); err != nil {
+		gw, r := c.Gateways[gwName], files[gwName].Remote
+		if r != nil && r.Err != nil {
+			continue
+		}
+		if _, err := launch.ClientKey(n, p, gwName, gw, gw.Config, a.env, r); err != nil {
 			report(false, "profile %s key: %v", n, err)
 		} else {
 			report(true, "profile %s key found", n)
@@ -327,6 +342,9 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 	}
 	for _, gwName := range c.GatewayNames() {
 		gw := c.Gateways[gwName]
+		if r := files[gwName].Remote; r != nil && r.Err != nil {
+			continue
+		}
 		var pinned []string
 		for _, n := range c.ProfileNames() {
 			p := c.Profiles[n]
@@ -377,7 +395,7 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 			}
 			claimed[pinName] = true
 			acct := c.Accounts[p.Account]
-			cred, err := accounts.Find(acct, gw.AuthDirs)
+			cred, err := files[gwName].Find(acct)
 			if err != nil {
 				report(false, "profile %s: pin %s, account %s: %v", n, pinName, p.Account, err)
 				continue

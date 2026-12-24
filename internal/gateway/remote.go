@@ -16,8 +16,10 @@ import (
 // Remote is a gateway on another machine, reached through its management
 // API.
 type Remote struct {
-	M   *Mgmt
-	Err error // why there is no M
+	M *Mgmt
+	// Err is why there is no M, or why its last list could not be read:
+	// nothing asks again after that
+	Err error
 
 	// URL and Copy are for the client keys this machine has used: a file,
 	// 0600, so that a start does not depend on the management API. Empty
@@ -98,7 +100,8 @@ func (r *Remote) keys() ([]string, error) {
 	}
 	var keys []string
 	if _, _, err := r.M.Get("access/api-keys", &keys); err != nil {
-		return nil, Problem(err)
+		r.Err = Problem(err)
+		return nil, r.Err
 	}
 	for i := range keys {
 		keys[i] = strings.TrimSpace(keys[i])

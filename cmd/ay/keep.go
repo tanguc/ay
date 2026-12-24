@@ -78,7 +78,7 @@ func (a *app) keep(key, gw, provider, host, name string, cred *accounts.Credenti
 	if c, err = a.load(); err != nil {
 		return k, err
 	}
-	if err := accounts.Finish(c, k.key, a.stdout); err != nil {
+	if err := a.files(c.Gateways[gw]).Finish(c, k.key, a.stdout); err != nil {
 		return k, err
 	}
 	if err := a.setupAccount(c, k.key, models); err != nil {
@@ -120,7 +120,10 @@ func (a *app) rememberOrgs(c *config.Config, gwName, provider string) error {
 				st, stErr = pins.Inspect(m)
 			}
 		}
-		files := accounts.Matching(x, gw.AuthDirs)
+		files, err := a.files(gw).Matching(x)
+		if err != nil {
+			return fmt.Errorf("gateway %s: %w", gwName, err)
+		}
 		org, orgs := "", map[string]bool{}
 		for _, f := range files {
 			orgs[accounts.Org(provider, f)] = true
@@ -172,7 +175,12 @@ func (a *app) dropSuperseded(c *config.Config, key string, cred *accounts.Creden
 		return
 	}
 	gw := c.Gateways[acct.Gateway]
-	old := accounts.Superseded(cred, gw.AuthDirs)
+	files := a.files(gw)
+	old, err := files.Superseded(cred)
+	if err != nil {
+		fmt.Fprintf(a.stdout, "%s: note: could not look for older sign-ins of this account: %v\n", key, err)
+		return
+	}
 	if len(old) == 0 {
 		return
 	}
@@ -219,7 +227,7 @@ func (a *app) dropSuperseded(c *config.Config, key string, cred *accounts.Creden
 			fmt.Fprintf(a.stdout, "%s: note: an older sign-in of this account stays in %s, %s uses it\n", key, f.Path, used)
 			continue
 		}
-		if err := os.Remove(f.Path); err != nil {
+		if err := files.Remove(f); err != nil {
 			fmt.Fprintf(a.stdout, "%s: note: could not remove the older sign-in: %v\n", key, err)
 			continue
 		}

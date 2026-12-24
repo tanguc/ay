@@ -103,9 +103,12 @@ func (a *app) key(args []string) error {
 // signIn is the credential an account uses. Unlike accounts.Find it refuses
 // to guess: an entry without an email or user matches every sign-in of its
 // provider.
-func signIn(c *config.Config, name string) (*accounts.Credential, error) {
+func signIn(c *config.Config, store accounts.Store, name string) (*accounts.Credential, error) {
 	acct := c.Accounts[name]
-	files := accounts.Matching(acct, c.Gateways[acct.Gateway].AuthDirs)
+	files, err := store.Matching(acct)
+	if err != nil {
+		return nil, fmt.Errorf("gateway %s: %w", acct.Gateway, err)
+	}
 	cred := accounts.Newest(files)
 	if cred == nil {
 		return nil, fmt.Errorf("account %s is not signed in on gateway %s; run ay login %s", name, acct.Gateway, c.AccountProfile(name))
@@ -169,10 +172,11 @@ func (a *app) keyAdd(c *config.Config, o keyOpts) error {
 	}
 	gw := c.Gateways[gwName]
 
+	files := a.files(gw)
 	var want, others []pins.Cred
 	ids := map[string]string{}
 	for _, n := range names {
-		cred, err := signIn(c, n)
+		cred, err := signIn(c, files, n)
 		if err != nil {
 			return err
 		}
@@ -188,7 +192,11 @@ func (a *app) keyAdd(c *config.Config, o keyOpts) error {
 			continue
 		}
 		// every file, not the newest only: an older sign-in still works
-		for _, f := range accounts.Matching(c.Accounts[n], gw.AuthDirs) {
+		all, err := files.Matching(c.Accounts[n])
+		if err != nil {
+			return fmt.Errorf("gateway %s: %w", gwName, err)
+		}
+		for _, f := range all {
 			id := credentialID(f, gw)
 			if same := ids[id]; same != "" {
 				if exact(c.Accounts[same]) > exact(c.Accounts[n]) {
@@ -231,9 +239,8 @@ func (a *app) keyAdd(c *config.Config, o keyOpts) error {
 }
 
 // keyReach names what a pin reaches on a gateway: ay accounts, then the globs
-// that are not one account of ay.
-func keyReach(c *config.Config, gwName string, v *pins.View, pin pins.Pin) string {
-	gw := c.Gateways[gwName]
+// that are not one account of ay. ids are the sign-ins of each account.
+func keyReach(c *config.Config, gwName string, ids map[string][]string, v *pins.View, pin pins.Pin) string {
 	var names, rest []string
 	login := map[string]string{} // id to account
 	known := map[string]bool{}
@@ -243,8 +250,7 @@ func keyReach(c *config.Config, gwName string, v *pins.View, pin pins.Pin) strin
 			continue
 		}
 		reached := false
-		for _, f := range accounts.Matching(x, gw.AuthDirs) {
-			id := credentialID(f, gw)
+		for _, id := range ids[n] {
 			login[id] = n
 			reached = reached || v.Reaches(pin, id)
 		}
@@ -312,6 +318,25 @@ type keyGateway struct {
 	view *pins.View
 }
 
+// signInIDs lists the sign-ins of each account on a gateway.
+func (a *app) signInIDs(c *config.Config, gwName string) (map[string][]string, error) {
+	gw, out := c.Gateways[gwName], map[string][]string{}
+	files := a.files(gw)
+	for _, n := range c.AccountNames() {
+		if c.Accounts[n].Gateway != gwName {
+			continue
+		}
+		all, err := files.Matching(c.Accounts[n])
+		if err != nil {
+			return nil, fmt.Errorf("gateway %s: %w", gwName, err)
+		}
+		for _, f := range all {
+			out[n] = append(out[n], credentialID(f, gw))
+		}
+	}
+	return out, nil
+}
+
 // keyGateways reads the pins of one gateway, or of all that have a
 // management key.
 func (a *app) keyGateways(c *config.Config, only string) ([]keyGateway, error) {
@@ -358,6 +383,10 @@ func (a *app) keyList(c *config.Config, o keyOpts) error {
 		if !g.view.Active && len(g.view.Pins) > 0 {
 			fmt.Fprintf(a.stderr, texts.KeyInactive+"\n", g.name)
 		}
+		ids, err := a.signInIDs(c, g.name)
+		if err != nil {
+			return err
+		}
 		for _, name := range slices.Sorted(maps.Keys(g.view.Pins)) {
 			pin := g.view.Pins[name]
 			var sums []string
@@ -368,7 +397,7 @@ func (a *app) keyList(c *config.Config, o keyOpts) error {
 				}
 				sums = append(sums, short)
 			}
-			row := []string{name, keyReach(c, g.name, g.view, pin), strings.Join(sums, ", "), g.name}
+			row := []string{name, keyReach(c, g.name, ids, g.view, pin), strings.Join(sums, ", "), g.name}
 			if what, _ := a.pinUser(c, g.name, name, pin); what != "" {
 				used = append(used, append(row, what))
 			} else {
@@ -444,7 +473,11 @@ func (a *app) keyRemove(c *config.Config, o keyOpts) error {
 		if a.isTTY == nil || !a.isTTY() {
 			return config.Usagef("ay key remove asks first; without a terminal, add --yes")
 		}
-		fmt.Fprintf(a.stderr, texts.RemoveKey, o.name, g.name, keyReach(c, g.name, g.view, pin))
+		ids, err := a.signInIDs(c, g.name)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(a.stderr, texts.RemoveKey, o.name, g.name, keyReach(c, g.name, ids, g.view, pin))
 		ans, err := readLine(bufio.NewReader(a.stdin))
 		if ans = strings.ToLower(ans); err != nil || ans != "y" && ans != "yes" {
 			fmt.Fprintln(a.stderr, texts.KeyStays)

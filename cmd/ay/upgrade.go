@@ -70,6 +70,7 @@ func (a *app) upgradeCmd(args []string) error {
 	if _, err := os.Lstat(filepath.Join(report.Dir(a.home), "no-telemetry")); err == nil {
 		opts = append(opts, "--no-telemetry")
 	}
+	a.upgradeNote()
 	fmt.Fprintln(a.stdout, "Downloading the installer...")
 	script, v, err := a.releases().Installer(context.Background(), report.Off(a.env, a.home) != "")
 	if err != nil {
@@ -170,6 +171,7 @@ func (a *app) checkNewest(in *upgrade.Installed) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\n", p.Name, p.Installed, p.Newest)
 	}
 	w.Flush()
+	a.upgradeNote()
 	if !newer {
 		fmt.Fprintln(a.stdout, "\nNothing new.")
 		return nil

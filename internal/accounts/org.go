@@ -68,12 +68,16 @@ func Newest(cs []*Credential) *Credential {
 // Only the same email in the same workspace counts, members of one
 // workspace share its id.
 func Superseded(cred *Credential, dirs []string) []*Credential {
+	return superseded(cred, candidates(dirs, "codex"))
+}
+
+func superseded(cred *Credential, codex []*Credential) []*Credential {
 	id, email := cred.str("account_id"), cred.str("email")
 	if id == "" || email == "" {
 		return nil
 	}
 	var out []*Credential
-	for _, c := range candidates(dirs, "codex") {
+	for _, c := range codex {
 		if c.Path != cred.Path && c.str("account_id") == id && strings.EqualFold(c.str("email"), email) && !c.ModTime.After(cred.ModTime) {
 			out = append(out, c)
 		}

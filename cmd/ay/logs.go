@@ -77,6 +77,10 @@ func (a *app) reportText(all bool) string {
 	now := a.now()
 	fmt.Fprintf(&b, "ay logs, %s\n", now.Format("2006-01-02 15:04 -0700"))
 	v := a.versions(true)
+	c, _ := a.load()
+	if allRemote(c) { // the installer may remember the one that was here
+		v["gateway"], v["bulkhead"] = "on another machine", "on another machine"
+	}
 	for _, n := range []string{"ay", "gateway", "bulkhead", "ay-bar", "claude"} {
 		label := n
 		if n == "claude" {
@@ -93,7 +97,6 @@ func (a *app) reportText(all bool) string {
 	}
 	fmt.Fprintf(&b, "%-12s %s, %s, %s\n", "macOS", mac, runtime.GOARCH, a.shellName())
 
-	c, _ := a.load()
 	clean := a.cleaner(c)
 	ok, problems := a.check()
 	fmt.Fprintf(&b, "\nay doctor: %d ok, %d failed\n", ok, len(problems))
@@ -112,7 +115,13 @@ func (a *app) reportText(all bool) string {
 	if all {
 		since, title, limit = time.Time{}, "all errors in the logs", logsAll
 	}
-	events := report.Group(a.sources(clean).Events(since), func(string) time.Time { return time.Time{} })
+	src := a.sources(clean)
+	var notes []string
+	src.Logs, notes = a.remoteLogs(c)
+	for _, n := range notes {
+		fmt.Fprintf(&b, "  note %s\n", clean.Text(n))
+	}
+	events := report.Group(src.Events(since), func(string) time.Time { return time.Time{} })
 	if len(events) == 0 {
 		fmt.Fprintf(&b, "\n%s: none\n", title)
 		return b.String()
@@ -155,7 +164,8 @@ func (a *app) checks() (ok, problems []string) {
 }
 
 func (a *app) sources(clean report.Cleaner) report.Sources {
-	return report.Sources{Home: a.home, Failures: a.failureFile(), Clean: clean}
+	c, _ := a.load()
+	return report.Sources{Home: a.home, Failures: a.failureFile(), Clean: clean, NoGateway: allRemote(c)}
 }
 
 // failureFile holds the failures of ay itself, cleaned.

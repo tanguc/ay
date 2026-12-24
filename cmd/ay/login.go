@@ -95,8 +95,8 @@ func parseLoginArgs(args []string) (loginOpts, error) {
 	return o, nil
 }
 
-func (a *app) loginIO() accounts.LoginIO {
-	lio := accounts.LoginIO{Stdout: a.stdout, Stderr: a.stderr, NoBrowser: true}
+func (a *app) loginIO(gw *config.Gateway) accounts.LoginIO {
+	lio := accounts.LoginIO{Remote: a.remote(gw, nil), Stdout: a.stdout, Stderr: a.stderr, NoBrowser: true}
 	// the gateway may ask for a pasted callback URL; only a real stdin
 	// goes to it, never the test input the prompts read
 	if f, ok := a.stdin.(*os.File); ok {
@@ -149,7 +149,7 @@ func (a *app) login(args []string) error {
 	if err := a.rememberOrgs(c, acct.Gateway, acct.Provider); err != nil {
 		return err
 	}
-	cred, err := accounts.LoginAgain(c, key, a.now, a.loginIO())
+	cred, err := accounts.LoginAgain(c, key, a.now, a.loginIO(c.Gateways[acct.Gateway]))
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 	if err := a.rememberOrgs(c, gw, o.provider); err != nil {
 		return err
 	}
-	cred, err := accounts.LoginNew(c, gw, o.provider, o.host, a.now, a.loginIO())
+	cred, err := accounts.LoginNew(c, gw, o.provider, o.host, a.now, a.loginIO(c.Gateways[gw]))
 	if err != nil {
 		return err
 	}
@@ -263,8 +263,11 @@ func notFinished(c *config.Config, key string, err error) error {
 
 // checkNew says why o cannot sign in a new account, before any login.
 func (a *app) checkNew(c *config.Config, o loginOpts) error {
-	if err := accounts.Available(c, o.provider, a.env); err != nil {
-		return config.Usagef("%v", err)
+	// what a remote gateway has in its environment shows when it starts
+	if gw, err := pickGateway(c, o.gateway); err != nil || !c.Gateways[gw].Remote {
+		if err := accounts.Available(c, o.provider, a.env); err != nil {
+			return config.Usagef("%v", err)
+		}
 	}
 	if o.name != "" {
 		if err := accounts.NameTaken(c, o.provider, o.name); err != nil {
