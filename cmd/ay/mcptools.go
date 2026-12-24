@@ -17,6 +17,7 @@ import (
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/links"
 	"github.com/tanguc/ay/internal/report"
+	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/upgrade"
 )
 
@@ -36,6 +37,9 @@ func accountTools() []mcpTool {
 		return s
 	}
 	text := map[string]any{"type": "string"}
+	slot := func(t string) map[string]any {
+		return map[string]any{"type": "string", "description": texts.SlotLabel[t] + ": " + texts.SlotUse[t]}
+	}
 	reads := map[string]any{"readOnlyHint": true}
 	// both replace a setting, so they do more than add
 	sets := map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true}
@@ -56,8 +60,8 @@ func accountTools() []mcpTool {
 			InputSchema: schema(map[string]any{}), Annotations: reads, clean: true, slow: true, noConfig: true, run: none((*app).mcpUpdates)},
 		{Name: "models_set", Description: "Change an account's models, from its next start. An unknown model is refused with the list to choose from.",
 			InputSchema: schema(map[string]any{
-				"account": text, "opus": text, "sonnet": text, "haiku": text,
-				"fable": map[string]any{"type": "string", "description": "none: no model"},
+				"account": text, "opus": slot("opus"), "sonnet": slot("sonnet"), "haiku": slot("haiku"),
+				"fable": map[string]any{"type": "string", "description": texts.SlotLabel["fable"] + ": " + texts.SlotUse["fable"] + "; none: no model"},
 				"main":  map[string]any{"enum": config.Tiers, "description": "slot it starts on"},
 			}, "account"), Annotations: sets, clean: true, slow: true, run: (*app).mcpModels},
 		{Name: "default_set", Description: "Set the account or profile that plain ay starts.",

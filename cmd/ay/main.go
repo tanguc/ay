@@ -60,7 +60,8 @@ commands:
                                   own, a <provider>-<name> profile and its command
                                   flags: --provider p, --name n, --gateway g, --yes, --no-browser
   models [account] [flags]        show which models an account uses, or change them
-                                  flags: --opus m, --sonnet m, --haiku m, --fable m, --main slot
+                                  Hardest (fable), Strong (opus), Everyday (sonnet), Fast (haiku)
+                                  flags: --fable m, --opus m, --sonnet m, --haiku m, --main slot
   logout <account>                remove the account's pin, key, profile, command and aliases
   key add <name> --accounts a,b   make a client key for an app or a person that reaches only
                                   these accounts, and print it once

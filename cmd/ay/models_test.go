@@ -6,10 +6,13 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/gateway"
 )
 
 func (p *pinHarness) refused(t *testing.T, code int, sub string, args ...string) {
@@ -38,7 +41,7 @@ func TestModelsCommand(t *testing.T) {
 		t.Fatalf("models %+v", m)
 	}
 	out := p.ok(t, false, "", "models")
-	want(t, out, "ay-copilot-amy\n", "Strongest (opus)    Opus 5.6 (copilot/claude-opus-5.6)", "Starts on           Sonnet 5.5", "Window              190000 tokens", "copilot/gpt-6-luna", "ay models copilot-amy")
+	want(t, out, "ay-copilot-amy\n", "Strong (opus)       Opus 5.6 (copilot/claude-opus-5.6)", "Starts on           Sonnet 5.5", "Window              190000 tokens", "copilot/gpt-6-luna", "ay models copilot-amy")
 	if strings.Contains(out, "embedding") {
 		t.Errorf("offers an embedding model:\n%s", out)
 	}
@@ -46,7 +49,7 @@ func TestModelsCommand(t *testing.T) {
 	// comments and other fields stay
 	p.edit(t, "    window: 190000", "    window: 190000 # mine\n    label: Acme")
 	out = p.ok(t, false, "", "models", "amy", "--opus", "gpt-6-luna", "--fable=copilot/claude-opus-5.6")
-	want(t, out, "GPT-6 Luna", "Extra (fable)       Opus 5.6", "Models saved.")
+	want(t, out, "GPT-6 Luna", "\n  Hardest (fable)     Opus 5.6 (copilot/claude-opus-5.6)\n  Strong (opus)       GPT-6 Luna", "Models saved.")
 	want(t, p.configText(t), "window: 190000 # mine", "label: Acme", "fable: copilot/claude-opus-5.6")
 	want(t, p.ok(t, false, "", "models", "amy", "--opus", "gpt-6-luna"), "stay as they were")
 
@@ -143,11 +146,12 @@ func TestModelsScreen(t *testing.T) {
 	s.keys(kEnter)
 	s.see("Which models should ay-copilot-foobar use?")
 	s.see("background work, shorter conversations")
-	s.keys(kDown, kEnter)
+	s.see("Hardest (fable)    none")
+	s.keys(kDown, kDown, kEnter)
 	s.see("> Opus 5.5")
 	s.keys(kDown, kEnter)
-	s.see("> Strongest (opus)   Sonnet 5.5")
-	s.keys("\x1b[A", kEnter)
+	s.see("> Strong (opus)      Sonnet 5.5")
+	s.keys("\x1b[A", "\x1b[A", kEnter)
 	s.see("Add another account?")
 	s.see("Models        Sonnet 5.5, Haiku 5.5")
 	s.keys("n")
@@ -175,7 +179,7 @@ func TestModelsScreen(t *testing.T) {
 	s.see("No longer in this account: Sonnet 5.5.")
 	s.see("was Sonnet 5.5")
 	s.see("two models")
-	if strings.Contains(s.screen(), "Extra (fable)") {
+	if strings.Contains(s.screen(), "(fable)") {
 		t.Errorf("a fourth slot with nothing to put there:\n%s", s.screen())
 	}
 	s.keys(kEnter)
@@ -204,5 +208,61 @@ func TestModelsScreen(t *testing.T) {
 	wantLines(t, s.end(0), "Starts on           Opus 5.5", "Models saved.")
 	if prof := p.config(t).Profiles["copilot-foobar"]; prof.Window != 190000 {
 		t.Errorf("window %d", prof.Window)
+	}
+}
+
+func TestTheFableRow(t *testing.T) {
+	three := []string{"claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"}
+	defaults := config.ClaudeModels{Opus: three[0], Sonnet: three[1], Haiku: three[2]}
+	withFable := defaults
+	withFable.Fable = "claude-fable-5-2"
+	mine := func(opus, fable, main string) *config.Models {
+		return &config.Models{Opus: opus, Sonnet: "{sonnet}", Haiku: "{haiku}", Fable: fable, Main: main}
+	}
+	for _, tc := range []struct {
+		what   string
+		list   []string
+		models config.ClaudeModels
+		cur    *config.Models
+		all    bool
+		fable  string // empty without a row
+		start  string
+		names  string
+	}{
+		{"all three in use", three, defaults, nil, false, "", "opus", "Opus 5.6, Sonnet 5.6, Haiku 5.5"},
+		{"the same with a dated ID", append([]string{"claude-haiku-5-5-20260101"}, three...), defaults, nil, false, "", "opus", "Opus 5.6, Sonnet 5.6, Haiku 5.5"},
+		{"a flag may repeat one", three, defaults, nil, true, "none", "opus", "Opus 5.6, Sonnet 5.6, Haiku 5.5"},
+		{"one is left", append([]string{"claude-opus-5-5"}, three...), defaults, nil, false, "none", "opus", "Opus 5.6, Sonnet 5.6, Haiku 5.5"},
+		{"two slots share one", three, defaults, mine("{sonnet}", "", "{sonnet}"), false, "none", "opus", "Sonnet 5.6, Haiku 5.5"},
+		{"a default", append([]string{"claude-fable-5-2"}, three...), withFable, nil, false, "Default (Fable 5.2)", "opus", "Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5"},
+		{"a repeated one stays", three, defaults, mine("{opus}", "claude-sonnet-5-6", "{opus}"), false, "Sonnet 5.6", "opus", "Sonnet 5.6, Opus 5.6, Haiku 5.5"},
+		{"started on one that is gone", three, defaults, mine("{opus}", "claude-fable-5-2", "claude-fable-5-2"), false, "", "opus", "Opus 5.6, Sonnet 5.6, Haiku 5.5"},
+	} {
+		c := &config.Config{ClaudeModels: tc.models}
+		var list []gateway.Model
+		for _, id := range tc.list {
+			list = append(list, gateway.Model{ID: id})
+		}
+		m, _ := modelMenu(c, menuOf{provider: "claude", list: list, cred: &accounts.Credential{}, cur: tc.cur, all: tc.all})
+		fable, order := "", []string{}
+		for _, s := range m.Slots {
+			order = append(order, s.Key)
+			if s.Key == "fable" {
+				fable = s.Chosen().Name
+			}
+		}
+		wantOrder := []string{"fable", "opus", "sonnet", "haiku"}
+		if tc.fable == "" {
+			wantOrder = wantOrder[1:]
+		}
+		if fable != tc.fable || !slices.Equal(order, wantOrder) {
+			t.Errorf("%s: fable %q in %v", tc.what, fable, order)
+		}
+		if m.Slots[m.Main].Key != tc.start {
+			t.Errorf("%s: starts on %s", tc.what, m.Slots[m.Main].Key)
+		}
+		if got := modelNames(c, &config.Profile{Models: chosenModels(m)}); got != tc.names {
+			t.Errorf("%s: %s", tc.what, got)
+		}
 	}
 }

@@ -123,9 +123,9 @@ const (
 // SlotLabel, SlotUse and SlotWord name a slot of Claude Code: its row, what
 // it is for, and one word for it.
 var (
-	SlotLabel = map[string]string{"opus": "Strongest (opus)", "sonnet": "Everyday (sonnet)", "haiku": "Fast (haiku)", "fable": "Extra (fable)"}
-	SlotUse   = map[string]string{"opus": "hard problems", "sonnet": "most work", "haiku": "small tasks, background work", "fable": "optional fourth"}
-	SlotWord  = map[string]string{"opus": "strongest", "sonnet": "everyday", "haiku": "fast", "fable": "extra"}
+	SlotLabel = map[string]string{"fable": "Hardest (fable)", "opus": "Strong (opus)", "sonnet": "Everyday (sonnet)", "haiku": "Fast (haiku)"}
+	SlotUse   = map[string]string{"fable": "optional", "opus": "hard problems", "sonnet": "most work", "haiku": "small tasks, background work"}
+	SlotWord  = map[string]string{"fable": "hardest", "opus": "strong", "sonnet": "everyday", "haiku": "fast"}
 )
 
 // the end. The commands to type stand on lines of their own below these

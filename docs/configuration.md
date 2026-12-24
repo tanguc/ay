@@ -61,7 +61,7 @@ profiles:
 
 [DESIGN.md](../DESIGN.md) has an example with every key, what each one does, and the rules `ay` follows when it builds the environment for `claude`.
 
-The `models:` of an account's profile is what `ay login` and `ay models` write: `opus`, `sonnet`, `haiku`, an optional `fable`, and `main`, the model Claude Code starts on. In a Claude account's profile `"{opus}"` means the entry in `claude_models`, and a plain ID such as `claude-opus-5-5` keeps that version for this account. `ay models` changes only the slots you change, and `window` when it no longer fits; comments and other keys stay.
+The `models:` of an account's profile is what `ay login` and `ay models` write: `opus` (Strong), `sonnet` (Everyday), `haiku` (Fast), an optional `fable` (Hardest), and `main`, the model Claude Code starts on. In a Claude account's profile `"{opus}"` means the entry in `claude_models`, and a plain ID such as `claude-opus-5-5` keeps that version for this account. `ay models` changes only the slots you change, and `window` when it no longer fits; comments and other keys stay.
 
 After you change `claude_models`, `models:`, accounts or pools, run `ay fix-aliases` so the credentials match.
 
@@ -177,7 +177,7 @@ The command may ask questions or probe something, ay does not care how it decide
 
 ## Fable
 
-`claude_models.fable` adds a fourth slot, `ANTHROPIC_DEFAULT_FABLE_MODEL` (with `_NAME` and `_DESCRIPTION`). It is optional: without it the slot stays unset and claude accounts get no fable aliases. One account can have it on its own with `ay models <account> --fable <model>`. With it, `{fable}` works in model ids, `account_models` profiles and `ay login` profiles get the slot, `ay fix-aliases` writes `<fable id>-<account>`, and `extra_aliases` and `names` take `fable` as a tier. `model:` fills every slot, fable included.
+`claude_models.fable` adds the slot `ay` shows as Hardest (fable), `ANTHROPIC_DEFAULT_FABLE_MODEL` (with `_NAME` and `_DESCRIPTION`). It is optional: without it the slot stays unset and claude accounts get no fable aliases. One account can have it on its own with `ay models <account> --fable <model>`. With it, `{fable}` works in model ids, `account_models` profiles and `ay login` profiles get the slot, `ay fix-aliases` writes `<fable id>-<account>`, and `extra_aliases` and `names` take `fable` as a tier. `model:` fills every slot, fable included.
 
 ## Picker names
 

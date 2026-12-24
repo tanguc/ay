@@ -6,6 +6,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -136,13 +137,18 @@ func (m *Models) key(k string) modelsResult {
 	return modelsStay
 }
 
+// At is the slot of a tier, -1 when it has no row.
+func (m *Models) At(tier string) int {
+	return slices.IndexFunc(m.Slots, func(s Slot) bool { return s.Key == tier })
+}
+
 // Pick puts model n of a slot's list in the slot. Starting on a slot that
-// becomes empty moves to the first.
+// becomes empty moves to opus.
 func (m *Models) Pick(slot, n int) {
 	s := &m.Slots[slot]
 	s.Sel, s.Was = n, ""
 	if m.Main == slot && s.Chosen().ID == "" {
-		m.Main = 0
+		m.Main = m.At("opus")
 	}
 }
 
@@ -192,12 +198,14 @@ func (m *Models) view(width, height int, keys string) []string {
 	}
 	wide += 2
 	keyLines := wrap(texts.ModelsKeys+keys, width)
-	// the notes are the first to go in a low window
+	// in a low window the notes go first, then the empty lines
 	var notes []string
 	for _, n := range m.Notes {
 		notes = append(notes, wrap(n, width)...)
 	}
-	if len(out)+len(notes)+len(m.Slots)+2+len(keyLines) <= height {
+	room := height - len(out) - len(m.Slots) - 2 - len(keyLines)
+	gap := room >= 2
+	if gap && len(notes)+2 <= room {
 		for _, n := range notes {
 			out = append(out, Paint(Faint, n))
 		}
@@ -216,8 +224,15 @@ func (m *Models) view(width, height int, keys string) []string {
 	if m.Main >= 0 {
 		word = texts.SlotWord[m.Slots[m.Main].Key]
 	}
-	out = append(out, modelLine(m.row == len(m.Slots), texts.StartsOn, wide, m.Start().Name, valueWide, word, width),
-		modelLine(m.row == len(m.Slots)+1, "", 0, texts.UseThese, 0, "", width))
+	for _, line := range []string{
+		modelLine(m.row == len(m.Slots), texts.StartsOn, wide, m.Start().Name, valueWide, word, width),
+		modelLine(m.row == len(m.Slots)+1, "", 0, texts.UseThese, 0, "", width),
+	} {
+		if gap {
+			out = append(out, "")
+		}
+		out = append(out, line)
+	}
 	for _, l := range keyLines {
 		out = append(out, Paint(Faint, l))
 	}

@@ -13,7 +13,7 @@
 | `ay shell-init [zsh\|bash]` | optional: one shell function per profile, for `eval "$(ay shell-init zsh)"` |
 | `ay env <name> [claude args...]` | the environment and argv `ay <name>` would use, secrets redacted |
 | `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | sign in, name the account from its email and write it to the config, then a pin key, a `<provider>-<name>` profile and its command (see [Signing in](#signing-in)) |
-| `ay models [account] [--opus m] [--sonnet m] [--haiku m] [--fable m] [--main slot]` | show which models an account uses, or change them (see [Changing models](#changing-models)) |
+| `ay models [account] [--fable m] [--opus m] [--sonnet m] [--haiku m] [--main slot]` | show which models an account uses, or change them (see [Changing models](#changing-models)) |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays) |
 | `ay key add <name> --accounts a,b [--gateway g]` | make a client key that reaches only these accounts, and print it once (see [Client keys](#client-keys)) |
 | `ay key list [--gateway g]` | the client keys, the accounts each one reaches and the start of its SHA-256 |
@@ -53,11 +53,11 @@ With flags it asks nothing:
 
 ```sh
 ay models copilot-acme --opus copilot/claude-opus-5.6 --main opus
-ay models copilot-acme --fable none      # no fourth slot
+ay models copilot-acme --fable none      # no Hardest model
 ay models claude-work --opus default     # back to claude_models
 ```
 
-`--main` names the slot Claude Code starts on. A model the account does not have is refused with the list of those it has, and nothing is changed. Running sessions keep the models they started with.
+The flags are `--fable` for Hardest, `--opus` for Strong, `--sonnet` for Everyday and `--haiku` for Fast. `--main` names the slot Claude Code starts on, by the same words as the flags. A model the account does not have is refused with the list of those it has, and nothing is changed. Running sessions keep the models they started with.
 
 ## Client keys
 

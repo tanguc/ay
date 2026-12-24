@@ -373,7 +373,7 @@ func (b *gatewayLogin) Save(provider, host, name, ident string, models *ui.Model
 	return acct, nil
 }
 
-// modelNames are the models a profile runs on, by the names people know.
+// modelNames are the models a profile runs on, strongest slot first.
 func modelNames(c *config.Config, p *config.Profile) string {
 	if p == nil {
 		return ""
@@ -383,7 +383,8 @@ func modelNames(c *config.Config, p *config.Profile) string {
 		return ""
 	}
 	var ids []string
-	for _, id := range []string{r.Opus, r.Sonnet, r.Haiku, r.Fable} {
+	for _, t := range strongestFirst {
+		id := r.Get(t)
 		if name := readable(plainID(id), ""); id != "" && !slices.Contains(ids, name) {
 			ids = append(ids, name)
 		}

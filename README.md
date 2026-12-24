@@ -75,7 +75,7 @@ Run `ay links` once, and `ay-glm` starts it. The settings people change most:
 | Setting | What it does |
 |---|---|
 | `default` | the profile plain `ay` runs |
-| `claude_models` | the Claude model behind each of `opus`, `sonnet`, `haiku`, and optionally `fable` |
+| `claude_models` | the Claude model behind each of `opus` (Strong), `sonnet` (Everyday), `haiku` (Fast), and optionally `fable` (Hardest) |
 | `profiles.<name>.model` | one model for every slot of that profile |
 | `profiles.<name>.label` | the name shown in Claude Code's `/model` menu |
 | `skip_permissions` | `true` starts Claude Code with `--dangerously-skip-permissions`, so it runs commands and edits files without asking. The installer writes `true` into a new config; without the key, Claude Code uses its own permission mode |

@@ -59,15 +59,17 @@ When your ChatGPT plan changes, the new sign-in gets a new file. `ay login` move
 
 ## Choosing models
 
-Claude Code has fixed model slots, which you switch between with `/model`: opus, sonnet, haiku and an optional fable. It starts on one of them, and also uses haiku for small background jobs. After the account name, `ay login` shows which of the account's models would fill them. Enter accepts everything; Up, Down and Enter on a row open the list of models this account has.
+Claude Code has fixed model slots, which you switch between with `/model`. `ay` calls them Hardest (fable), Strong (opus), Everyday (sonnet) and Fast (haiku); config files and flags use the name in brackets. Hardest is optional. Claude Code starts on one of them, and also uses Fast for small background jobs. After the account name, `ay login` shows which of the account's models would fill them. Enter accepts everything; Up, Down and Enter on a row open the list of models this account has. The Hardest row is there only when it has a model, or when the account has one that no other row uses.
 
 ```
 Which models should ay-copilot-acme use?
-  Strongest (opus)   Opus 5.6    hard problems
+  Hardest (fable)    none        optional
+  Strong (opus)      Opus 5.6    hard problems
   Everyday (sonnet)  Sonnet 5.6  most work
   Fast (haiku)       Haiku 5.5   background work, shorter conversations
-  Extra (fable)      none        optional fourth
+
   Starts on          Sonnet 5.6  everyday
+
 > Use these
 ```
 
@@ -91,7 +93,7 @@ profiles:
 
 A later `ay login` keeps your choice. When the account no longer has one of the models, it says which and shows the screen again; without a terminal it only says so.
 
-`window` is the longest conversation before Claude Code compacts it. `ay` makes it fit the models in opus, sonnet and fable and the one it starts on: 250000 on ChatGPT, 190000 on Copilot, 950000 on Gemini, or less when the gateway reports a lower limit. Haiku on Copilot takes 95000 only. That counts when Claude Code starts on it, not when it only does the background jobs, so before you switch to it with `/model` in a long session, run `/compact`. `ay models` keeps a smaller window you set yourself.
+`window` is the longest conversation before Claude Code compacts it. `ay` makes it fit the models in Hardest, Strong and Everyday and the one it starts on: 250000 on ChatGPT, 190000 on Copilot, 950000 on Gemini, or less when the gateway reports a lower limit. Haiku on Copilot takes 95000 only. That counts when Claude Code starts on it, not when it only does the background jobs, so before you switch to it with `/model` in a long session, run `/compact`. `ay models` keeps a smaller window you set yourself.
 
 ### Claude accounts
 

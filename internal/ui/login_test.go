@@ -456,7 +456,7 @@ func modelsFor() *Models {
 	slot := func(key string, sel int, first ...Model) Slot {
 		return Slot{Key: key, Models: append(append([]Model{}, first...), list...), Sel: sel}
 	}
-	return &Models{Command: "ay-codex-foobar", Main: 1, Slots: []Slot{slot("opus", 0), slot("sonnet", 1), slot("haiku", 2), slot("fable", 0, Model{Name: "none"})}}
+	return &Models{Command: "ay-codex-foobar", Main: 2, Slots: []Slot{slot("fable", 0, Model{Name: "none"}), slot("opus", 0), slot("sonnet", 1), slot("haiku", 2)}}
 }
 
 func atModels(t *testing.T) (*Login, *fakeBackend) {
@@ -472,7 +472,7 @@ func atModels(t *testing.T) (*Login, *fakeBackend) {
 
 func TestModelsEnterAccepts(t *testing.T) {
 	l, b := atModels(t)
-	shows(t, l, "Name          foobar", "Which models should ay-codex-foobar use?", "  Strongest (opus)   Alpha 5  hard problems", "  Extra (fable)      none", "  Starts on          Beta 5   everyday", "> Use these", "Left to go back")
+	shows(t, l, "Name          foobar", "Which models should ay-codex-foobar use?", "  Hardest (fable)    none     optional\n  Strong (opus)      Alpha 5  hard problems\n  Everyday (sonnet)  Beta 5   most work\n  Fast (haiku)       Gamma 5  small tasks, background work\n\n  Starts on          Beta 5   everyday\n\n> Use these\n", "Left to go back")
 	if run(l, press(l, "enter")); l.page != donePage || len(b.saved) != 1 || b.chosen[0] != b.models {
 		t.Errorf("page %v saved %q", l.page, b.saved)
 	}
@@ -481,29 +481,29 @@ func TestModelsEnterAccepts(t *testing.T) {
 func TestChangingModels(t *testing.T) {
 	l, _ := atModels(t)
 	m := l.models
-	press(l, "down", "enter") // round to the first row
-	shows(t, l, "Strongest (opus): hard problems", "> Alpha 5  a-5, now", "  Delta 5  d-5")
+	press(l, "down", "down", "enter") // round to the second row
+	shows(t, l, "Strong (opus): hard problems", "> Alpha 5  a-5, now", "  Delta 5  d-5")
 	press(l, "down", "left")
-	shows(t, l, "> Strongest (opus)   Alpha 5")
+	shows(t, l, "> Strong (opus)      Alpha 5")
 	press(l, "enter", "up", "enter")
-	shows(t, l, "> Strongest (opus)   Delta 5")
+	shows(t, l, "> Strong (opus)      Delta 5")
 	// the start follows the model of its slot, and can be another slot
 	press(l, "down", "enter", "down", "enter")
 	shows(t, l, "Starts on          Gamma 5  everyday")
-	press(l, "down", "down", "enter", "2", "down", "enter") // a fourth
-	press(l, "down", "enter")
-	shows(t, l, "Which one does it start on?", "  Delta 5  strongest", "Gamma 5  everyday, now")
+	press(l, "up", "up", "enter", "2", "down", "enter") // a fourth
+	press(l, "up", "up", "enter")
+	shows(t, l, "Which one does it start on?", "  Alpha 5  hardest", "  Delta 5  strong", "Gamma 5  everyday, now")
 	press(l, "up", "enter")
-	if m.Start().Name != "Delta 5" || m.Slots[3].Chosen().Name != "Alpha 5" {
+	if m.Start().Name != "Delta 5" || m.Slots[0].Chosen().Name != "Alpha 5" {
 		t.Errorf("start %q\n%s", m.Start().Name, screen(l))
 	}
 }
 
 func TestEmptyingTheStartSlot(t *testing.T) {
 	m := modelsFor()
-	m.Pick(3, 4)
-	m.Main = 3
-	if m.Pick(3, 0); m.Main != 0 {
+	m.Pick(0, 4)
+	m.Main = 0
+	if m.Pick(0, 0); m.Main != m.At("opus") {
 		t.Errorf("starts on slot %d", m.Main)
 	}
 }
@@ -529,7 +529,7 @@ func TestLeavingTheModels(t *testing.T) {
 	}
 	// an account that is there keeps its name
 	b = &fakeBackend{who: SignedIn{Identity: "a@b.c", Known: true, Name: "one"}, models: modelsFor()}
-	b.models.Gone, b.models.Slots[0].Was = "Omega 4", "Omega 4"
+	b.models.Gone, b.models.Slots[1].Was = "Omega 4", "Omega 4"
 	l = newLogin(b)
 	run(l, run(l, press(l, "enter")))
 	shows(t, l, "! No longer in this account: Omega 4.", "Alpha 5  was Omega 4", "Ctrl-C to leave")
@@ -542,7 +542,7 @@ func TestModelsInASmallWindow(t *testing.T) {
 	l, b := atModels(t)
 	b.models.Notes = []string{"A note that has no room."}
 	for i := range 20 {
-		b.models.Slots[0].Models = append(b.models.Slots[0].Models, Model{ID: fmt.Sprint(i), Name: fmt.Sprintf("Model %d with quite a long name to cut off", i)})
+		b.models.Slots[1].Models = append(b.models.Slots[1].Models, Model{ID: fmt.Sprint(i), Name: fmt.Sprintf("Model %d with quite a long name to cut off", i)})
 	}
 	l.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
 	fits := func() {
@@ -559,7 +559,10 @@ func TestModelsInASmallWindow(t *testing.T) {
 	}
 	fits()
 	shows(t, l, "> Use these", "Starts on          Beta 5")
-	press(l, "down", "enter")
+	l.Update(tea.WindowSizeMsg{Width: 40, Height: 10}) // no room for the note and the empty lines
+	shows(t, l, "Which models should ay-codex-foobar use?\n  Hardest", "Gamma 5\n  Starts on          Beta 5   everyday\n> Use these\n")
+	l.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+	press(l, "down", "down", "enter")
 	shows(t, l, "> Alpha 5", "more below")
 	for range 12 {
 		press(l, "down")

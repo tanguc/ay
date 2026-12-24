@@ -21,6 +21,9 @@ import (
 // slots is Claude Code's model slots with the one it starts on.
 var slots = append(slices.Clone(config.Tiers), "main")
 
+// strongestFirst is the order people see the slots in.
+var strongestFirst = []string{"fable", "opus", "sonnet", "haiku"}
+
 func plainID(id string) string { return strings.TrimSuffix(id, "[1m]") }
 
 func modelIDs(list []gateway.Model) []string {
@@ -51,7 +54,7 @@ type menuOf struct {
 	list     []gateway.Model
 	cred     *accounts.Credential
 	cur      *config.Models // the profile's, nil for a new account
-	all      bool           // also a fourth slot that has nothing to offer
+	all      bool           // also a fable slot that has nothing to offer
 }
 
 // modelMenu fills the selection screen. gone are the names of the models in
@@ -109,13 +112,11 @@ func modelMenu(c *config.Config, o menuOf) (menu *ui.Models, gone []string) {
 	}
 
 	menu = &ui.Models{}
-	for _, t := range config.Tiers {
+	used := map[string]bool{}
+	for _, t := range config.Tiers { // fable last, it depends on the others
 		s := ui.Slot{Key: t}
 		text := cur.Get(t)
 		if t == "fable" {
-			if text == "" && len(usable) <= 3 && !o.all {
-				continue
-			}
 			s.Models = append(s.Models, ui.Model{Name: texts.NoModel})
 		}
 		if id := c.ClaudeModels.ID(t); o.provider == "claude" && id != "" && slices.Contains(listed, id) {
@@ -156,33 +157,41 @@ func modelMenu(c *config.Config, o menuOf) (menu *ui.Models, gone []string) {
 				}
 			}
 		}
+		if t == "fable" && s.Chosen().ID == "" && !o.all && !slices.ContainsFunc(usable, func(id string) bool { return !used[name(id)] }) {
+			continue // every model is in a slot already
+		}
+		used[name(resolve(s.Chosen().ID))] = true
 		menu.Slots = append(menu.Slots, s)
 	}
+	slices.SortFunc(menu.Slots, func(a, b ui.Slot) int {
+		return slices.Index(strongestFirst, a.Key) - slices.Index(strongestFirst, b.Key)
+	})
 
 	start := cur.Main
 	if start == "" {
 		start = cur.Opus
 	}
-	menu.Main = -1
+	tier := ""
 	for _, same := range []func(string) bool{
 		func(text string) bool { return text == start },
 		func(text string) bool { return resolve(text) == resolve(start) },
 	} {
 		for _, t := range append([]string{accounts.MainTier(o.provider)}, config.Tiers...) {
-			if menu.Main < 0 && cur.Get(t) != "" && same(cur.Get(t)) {
-				menu.Main = slices.Index(config.Tiers, t)
+			if tier == "" && cur.Get(t) != "" && same(cur.Get(t)) {
+				tier = t
 			}
 		}
 	}
-	if menu.Main >= len(menu.Slots) || menu.Main >= 0 && menu.Slots[menu.Main].Chosen().ID == "" {
-		menu.Main = 0
+	menu.Main = menu.At(tier)
+	if tier != "" && (menu.Main < 0 || menu.Slots[menu.Main].Chosen().ID == "") {
+		menu.Main = menu.At("opus")
 	}
 	if menu.Main < 0 {
 		if id := resolve(start); slices.Contains(listed, id) {
 			menu.Other = ui.Model{ID: start, Name: name(id)}
 		} else {
 			lost(id)
-			menu.Main = slices.Index(config.Tiers, accounts.MainTier(o.provider))
+			menu.Main = menu.At(accounts.MainTier(o.provider))
 		}
 	}
 
@@ -526,11 +535,13 @@ func setModels(menu *ui.Models, provider, pname string, set map[string]string) e
 	}
 	if v, ok := set["main"]; ok {
 		at, have := -1, []string{}
-		for i, s := range menu.Slots {
-			id := s.Chosen().ID
-			if id == "" {
+		for _, t := range config.Tiers {
+			i := menu.At(t)
+			if i < 0 || menu.Slots[i].Chosen().ID == "" {
 				continue
 			}
+			s := menu.Slots[i]
+			id := s.Chosen().ID
 			have = append(have, s.Key)
 			if s.Key == v || at < 0 && (plainID(id) == v || plainID(id) == "copilot/"+v) {
 				at = i
@@ -557,7 +568,7 @@ func (a *app) showModels(c *config.Config, key string, list []gateway.Model) {
 		names[m.ID] = m.DisplayName
 	}
 	fmt.Fprintf(w, "%s\n", newCommand(acct.Provider, config.AccountName(key, acct.Provider)))
-	for _, t := range slots {
+	for _, t := range append(slices.Clone(strongestFirst), "main") {
 		text, id := prof.Models.Get(t), plainID(r.Get(t))
 		if id == "" {
 			continue
