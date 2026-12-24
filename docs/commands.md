@@ -80,6 +80,14 @@ Accounts have the names of `ay login`: `work`, or `codex-work` when several are 
 
 `ay key list` shows the accounts each key reaches now. The pins `ay login` made are in a table of their own, with the profile that uses them. A pattern after the accounts comes from a pin you wrote yourself, or belongs to a sign-in that is gone. `ay` warns when ay-bulkhead is not active, because then nothing limits the keys.
 
+On gateways after 0.6 a key can have rules: a pause, an expiry date, allowed models, limits, or a new key that takes over while the old one works a little longer. You set them on the gateway's admin page. `ay key list` shows what they mean for the key, after its hash:
+
+```
+KEY     ACCOUNTS  SHA256                                                          GATEWAY
+bot     work      7dd259c8... (paused)                                            main
+my-app  home      a53c4b46..., 1f0e2d3c... (old key, works until 2027-01-31 18:00)  main
+```
+
 `ay key remove my-app` asks first. Whoever uses the key is refused from then on. It does not remove a key that one of your profiles runs on: use `ay logout` for those.
 
 These commands need the gateway's [management key](configuration.md#management-key-file) and ay-bulkhead.
@@ -92,7 +100,7 @@ Exit codes: 0 ok, 1 runtime failure, 2 bad usage or invalid config.
 
 `AY_ACCOUNT_LOGIN=0` turns off the account login token for one run.
 
-`ay doctor` prints one `ok` or `FAIL` line each for the config, `claude`, every gateway, every account credential and every pinned profile (its key is in the gateway, a pin lists it, the pin matches the account's credential, no pin is left without a profile), and exits 1 if any failed.
+`ay doctor` prints one `ok` or `FAIL` line each for the config, `claude`, every gateway, every account credential and every pinned profile (its key is in the gateway and is not paused, expired or within 7 days of its end, a pin lists it, the pin matches the account's credential, no pin is left without a profile), and exits 1 if any failed.
 
 ## Updating
 

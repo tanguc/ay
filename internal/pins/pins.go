@@ -7,8 +7,10 @@
 package pins
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -97,8 +99,10 @@ type Pin struct {
 // state is what Ensure and Remove read before changing anything.
 type state struct {
 	etag    string
-	keys    []string
-	plugins map[string]any // nil when the config has no plugins block
+	keys    []string // access.api-keys as it is, with the guard
+	rules   []gateway.ManagedKey
+	raw     []json.RawMessage // the entries of rules with what ay does not know
+	plugins map[string]any    // nil when the config has no plugins block
 }
 
 func read(m *gateway.Mgmt) (*state, error) {
@@ -109,14 +113,115 @@ func read(m *gateway.Mgmt) (*state, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !found || len(s.keys) == 0 {
+	s.etag = etag
+	if s.raw, s.rules, err = m.ManagedKeys(); err != nil {
+		return nil, err
+	}
+	if len(s.rules) == 0 && (!found || !slices.ContainsFunc(s.keys, func(k string) bool { return !gateway.IsGuard(k) })) {
 		return nil, errors.New("the gateway has no client key in access.api-keys")
 	}
-	s.etag = etag
 	if _, _, err := m.Get("plugins", &s.plugins); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+func sumOf(key string) string { return gateway.KeySum(strings.TrimSpace(key)) }
+
+func (s *state) all() gateway.Keys { return gateway.Keys{Plain: s.keys, Managed: s.rules} }
+
+// entry is the index of the rules of pin name, -1 when it has none.
+func (s *state) entry(name string) int {
+	return slices.IndexFunc(s.rules, func(m gateway.ManagedKey) bool { return m.Name == name })
+}
+
+func sums(m gateway.ManagedKey) []string {
+	var out []string
+	for _, k := range m.Keys {
+		out = append(out, sumOf(k.Key))
+	}
+	return out
+}
+
+// ruled reports whether a key has rules.
+func (s *state) ruled(sum string) bool {
+	return slices.ContainsFunc(s.rules, func(m gateway.ManagedKey) bool { return slices.Contains(sums(m), sum) })
+}
+
+func (s *state) guarded() bool { return slices.ContainsFunc(s.keys, gateway.IsGuard) }
+
+// plain is access.api-keys to write back, without the keys in drop. A key
+// with rules never gets in, there it would have none. The first key is the
+// gateway's own and stays, except next to a guard: that list can start with
+// a pin's key, which would reach every account once its pin is gone, and the
+// guard keeps the gateway closed without it.
+func (s *state) plain(drop []string) (keys []string, gone int) {
+	for i, k := range s.keys {
+		h := sumOf(k)
+		if s.ruled(h) || has(drop, h) && (i > 0 || s.guarded()) {
+			gone++
+			continue
+		}
+		keys = append(keys, k)
+	}
+	return keys, gone
+}
+
+// withKeys is access.managed-keys with other keys in one entry and every
+// rule as it was.
+func (s *state) withKeys(entry int, keys any) ([]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(s.raw[entry]))
+	dec.UseNumber() // a float would round a large limit
+	var e map[string]any
+	if err := dec.Decode(&e); err != nil {
+		return nil, errors.New("access.managed-keys cannot be read")
+	}
+	e["keys"] = keys
+	data, err := json.Marshal(e)
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Clone(s.raw)
+	out[entry] = data
+	return out, nil
+}
+
+// reusable is the hash of the key pin name goes on with when its profile has
+// the key with hash sum: that one, its successor when it was renewed, or ""
+// when a new key is needed.
+func (s *state) reusable(name, sum string) string {
+	for _, m := range s.rules {
+		for _, k := range m.Keys {
+			if sum == "" || sumOf(k.Key) != strings.ToLower(sum) {
+				continue
+			}
+			if m.Name != name {
+				// the gateway refuses it under another pin. check says so when
+				// that pin still lists it
+				for _, p := range obj(s.block(), "pins") {
+					if r, _ := p.(map[string]any); has(strs(r["client_keys_sha256"]), sum) {
+						return sum
+					}
+				}
+				return ""
+			}
+			if k.EndsAt == nil {
+				return sum
+			}
+			for _, next := range m.Keys {
+				if next.EndsAt == nil {
+					return sumOf(next.Key)
+				}
+			}
+			return ""
+		}
+	}
+	for _, k := range s.keys {
+		if sum != "" && sumOf(k) == sum {
+			return sum
+		}
+	}
+	return ""
 }
 
 func obj(m map[string]any, key string) map[string]any {
@@ -252,6 +357,8 @@ type Result struct {
 	Sum     string
 	Changed bool
 	Version string // the plugin's reported version
+	// State is what the rules of the pin say, nil when it has none
+	State *gateway.KeyState
 }
 
 // Ensure makes sure pin name exists, lets exactly one client key reach the
@@ -260,9 +367,11 @@ type Result struct {
 // account-scope is enabled and required. A pin with shared globs goes in
 // the scope its globs belong to: ay-bulkhead takes shared only on a pin
 // outside the default scope. reuse is the sha256 of a key to keep when the
-// gateway still has it (the profile's key_sha256). Keys of an earlier
-// version of the pin are removed. All changes go in one PATCH, guarded by
-// the config's ETag.
+// gateway still has it (the profile's key_sha256); one that was renewed gives
+// way to its successor. Keys of an earlier version of the pin are removed. A
+// pin with rules keeps them: a new key goes in the place of the old ones, in
+// access.managed-keys. All changes go in one PATCH, guarded by the config's
+// ETag.
 func Ensure(m *gateway.Mgmt, name string, globs, shared []string, reuse string, opt Options) (*Result, error) {
 	if len(globs) == 0 {
 		return nil, errors.New("a pin needs at least one credential glob")
@@ -321,7 +430,7 @@ func ensure(m *gateway.Mgmt, name, reuse string, opt Options, plan func(*state) 
 			return nil, err
 		}
 		if !active {
-			if rerr := rollback(m, prev); rerr != nil {
+			if rerr := rollback(m, prev, name); rerr != nil {
 				return nil, fmt.Errorf("%w; the rollback failed too: %v", ErrPluginRefused, rerr)
 			}
 			return nil, ErrPluginRefused
@@ -344,42 +453,58 @@ func ensureOnce(m *gateway.Mgmt, s *state, name, reuse string, plan func(*state)
 	enabled, _ := block["enabled"].(bool)
 	pluginsOn, _ := s.plugins["enabled"].(bool)
 
-	byHash := map[string]string{}
-	for _, k := range s.keys {
-		byHash[gateway.KeySum(strings.TrimSpace(k))] = k
-	}
-	res := &Result{}
-	if reuse != "" && byHash[reuse] != "" {
-		res.Sum = reuse
-	} else {
+	entry := s.entry(name)
+	res := &Result{Sum: s.reusable(name, reuse)}
+	found := res.Sum != ""
+	if !found {
 		res.Key = NewKey()
 		res.Sum = gateway.KeySum(res.Key)
 	}
-	if exists && pluginsOn && enabled && has(require, PluginID) && byHash[res.Sum] != "" &&
-		len(old.ClientKeysSHA256) == 1 && has(old.ClientKeysSHA256, res.Sum) &&
+	// with rules the pin lists every key of its entry: during a renewal two
+	// of them work, and the hash of an ended one stays until the next change
+	list := []string{res.Sum}
+	inEntry := entry >= 0 && (!found || slices.Contains(sums(s.rules[entry]), res.Sum))
+	if entry >= 0 {
+		res.State = s.all().State(res.Sum, name)
+		if !found {
+			res.State = &gateway.KeyState{Paused: s.rules[entry].Paused, ExpiresAt: s.rules[entry].ExpiresAt}
+		}
+	}
+	if inEntry && found {
+		list = sums(s.rules[entry])
+	}
+	keys, gone := s.plain(slices.DeleteFunc(slices.Clone(old.ClientKeysSHA256), func(h string) bool { return strings.EqualFold(strings.TrimSpace(h), res.Sum) }))
+	if exists && pluginsOn && enabled && has(require, PluginID) && found &&
+		(len(old.ClientKeysSHA256) == 1 || inEntry && gone == 0) && has(old.ClientKeysSHA256, res.Sum) &&
 		slices.Equal(old.Credentials, globs) && old.Scope == scope && slices.Equal(old.Shared, shared) {
 		return res, s, nil
 	}
-	if err := s.check(name, globs, res.Sum); err != nil {
-		return nil, nil, err
+	for _, sum := range list {
+		if err := s.check(name, globs, sum); err != nil {
+			return nil, nil, err
+		}
 	}
 
-	// keys of an older version of this pin go, the default key never does
-	var keys []string
-	for i, k := range s.keys {
-		h := gateway.KeySum(strings.TrimSpace(k))
-		if i > 0 && h != res.Sum && has(old.ClientKeysSHA256, h) {
-			continue
+	access := map[string]any{}
+	switch {
+	case inEntry && !found:
+		if access["managed-keys"], err = s.withKeys(entry, []map[string]string{{"key": res.Key}}); err != nil {
+			return nil, nil, err
 		}
-		keys = append(keys, k)
+	case !found:
+		at := len(keys)
+		if at > 0 && gateway.IsGuard(keys[at-1]) {
+			at-- // the guard stays last
+		}
+		keys = slices.Insert(keys, at, res.Key)
 	}
-	if res.Key != "" {
-		keys = append(keys, res.Key)
+	if !inEntry || gone > 0 {
+		access["api-keys"] = append([]string{}, keys...)
 	}
 	if !has(require, PluginID) {
 		require = append(require, PluginID)
 	}
-	pin := map[string]any{"credentials": globs, "client_keys_sha256": []string{res.Sum}}
+	pin := map[string]any{"credentials": globs, "client_keys_sha256": list}
 	// the gateway merges maps key by key: clear what an older version set
 	if scope != "" || old.Scope != "" {
 		pin["scope"] = scope
@@ -398,12 +523,14 @@ func ensureOnce(m *gateway.Mgmt, s *state, name, reuse string, plan func(*state)
 		scopeBlock["default_scope"] = DefaultScope
 	}
 	patch := map[string]any{
-		"access": map[string]any{"api-keys": keys},
 		"plugins": map[string]any{
 			"enabled": true,
 			"require": require,
 			"configs": map[string]any{PluginID: scopeBlock},
 		},
+	}
+	if len(access) > 0 {
+		patch["access"] = access
 	}
 	if _, err := m.Write(http.MethodPatch, "", patch, s.etag); err != nil {
 		return nil, nil, err
@@ -438,16 +565,34 @@ func waitActive(m *gateway.Mgmt, wasActive bool, opt Options) (bool, string, err
 	}
 }
 
-// rollback puts access.api-keys and plugins back as they were read. The keys
-// go first: a new key left without its pin would reach every account.
-func rollback(m *gateway.Mgmt, prev *state) error {
+// rollback puts access and plugins back as they were read. The keys go
+// first: a new key left without its pin would reach every account. In
+// access.managed-keys only the keys of pin name go back, so a rule that
+// changed meanwhile stays.
+func rollback(m *gateway.Mgmt, prev *state, name string) error {
 	cur, err := read(m)
 	if err != nil {
 		return err
 	}
-	etag, err := m.Write(http.MethodPut, "access/api-keys", prev.keys, cur.etag)
+	// a key that got its first rule meanwhile is not a plain one any more
+	back := state{keys: prev.keys, rules: cur.rules}
+	keys, _ := back.plain(nil)
+	etag, err := m.Write(http.MethodPut, "access/api-keys", append([]string{}, keys...), cur.etag)
 	if err != nil {
 		return err
+	}
+	if was, now := prev.entry(name), cur.entry(name); was >= 0 && now >= 0 && !slices.Equal(sums(prev.rules[was]), sums(cur.rules[now])) {
+		var e map[string]json.RawMessage
+		if err := json.Unmarshal(prev.raw[was], &e); err != nil {
+			return errors.New("access.managed-keys cannot be read")
+		}
+		list, err := cur.withKeys(now, e["keys"])
+		if err != nil {
+			return err
+		}
+		if etag, err = m.Write(http.MethodPut, "access/managed-keys", list, etag); err != nil {
+			return err
+		}
 	}
 	if prev.plugins == nil {
 		_, err = m.Write(http.MethodDelete, "plugins", nil, etag)
@@ -459,7 +604,7 @@ func rollback(m *gateway.Mgmt, prev *state) error {
 
 // Removed says what Remove did.
 type Removed struct {
-	Keys     int  // client keys taken out of access.api-keys
+	Keys     int  // client keys the gateway no longer has
 	Pin      bool // the pin was deleted
 	Disabled bool // account-scope was turned off, no pin or scope left
 	Kept     bool // a pin of that name is not the account's, left alone
@@ -469,7 +614,8 @@ type Removed struct {
 // extra, the profile's). When no pin and no scope is left it takes
 // account-scope out of plugins.require and disables it, in that order, so
 // the gateway never requires a plugin with nothing to enforce. The key
-// goes first: a pin key without its pin would reach every account.
+// goes first: a pin key without its pin would reach every account. A pin with
+// rules goes with them in one call of the gateway's own.
 func Remove(m *gateway.Mgmt, name, extra string) (*Removed, error) {
 	return remove(m, name, extra, nil)
 }
@@ -498,25 +644,31 @@ func remove(m *gateway.Mgmt, name, extra string, take func(*state, Pin) (bool, e
 			old, exists, out.Kept = Pin{}, false, true
 		}
 	}
-	drop := old.ClientKeysSHA256
-	if extra != "" {
+	drop := slices.Clone(old.ClientKeysSHA256)
+	entry := s.entry(name)
+	// without its pin the entry is known by the profile's key alone
+	managed := entry >= 0 && !out.Kept && (exists || extra != "" && slices.Contains(sums(s.rules[entry]), extra))
+	if managed {
+		drop = nil
+	}
+	if extra != "" && !(managed && old.Has(extra)) {
 		drop = append(drop, extra)
 	}
-	gone := 0
-	var keys []string
-	for i, k := range s.keys {
-		if i > 0 && has(drop, gateway.KeySum(strings.TrimSpace(k))) {
-			gone++
-			continue
-		}
-		keys = append(keys, k)
-	}
+	keys, gone := s.plain(drop)
 	etag := s.etag
 	if gone > 0 {
-		if etag, err = m.Write(http.MethodPut, "access/api-keys", keys, etag); err != nil {
+		if etag, err = m.Write(http.MethodPut, "access/api-keys", append([]string{}, keys...), etag); err != nil {
 			return out, fmt.Errorf("remove the key: %w", err)
 		}
 		out.Keys = gone
+	}
+	if managed {
+		if out.Disabled, err = m.DeleteConsumer(name); err != nil {
+			return out, fmt.Errorf("remove the key with its rules: %w", err)
+		}
+		out.Keys += len(s.rules[entry].Keys)
+		out.Pin = exists
+		return out, nil
 	}
 	if !exists {
 		return out, nil

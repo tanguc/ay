@@ -394,6 +394,8 @@ func (a *app) keyList(c *config.Config, o keyOpts) error {
 				short := s[:min(8, len(s))] + "..."
 				if !g.view.HasKey(s) {
 					short += " (gone from the gateway)"
+				} else if say := g.view.State(name, s).Short(a.now()); say != "" {
+					short += " (" + say + ")"
 				}
 				sums = append(sums, short)
 			}

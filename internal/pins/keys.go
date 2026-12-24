@@ -17,6 +17,9 @@ import (
 var (
 	// ErrExists means the gateway already has a pin of that name.
 	ErrExists = errors.New("already exists")
+	// ErrRulesLeft means the gateway has rules for that name but no pin.
+	ErrRulesLeft = errors.New("the gateway still has the rules of an earlier key with that name, so a new one would get them; " +
+		"take another name, or remove them on the gateway's admin page")
 	// ErrNoPin means the gateway has no pin of that name.
 	ErrNoPin = errors.New("no such key")
 	// ErrFirstKey means the pin lists the gateway's own first key, which
@@ -183,6 +186,9 @@ func Add(m *gateway.Mgmt, name string, want, others []Cred, opt Options) (*Resul
 		if _, ok := s.pin(name); ok {
 			return pin, ErrExists
 		}
+		if s.entry(name) >= 0 {
+			return pin, ErrRulesLeft
+		}
 		var err error
 		pin, err = place(s.block(), want, others)
 		return pin, err
@@ -201,7 +207,8 @@ func RemoveKey(m *gateway.Mgmt, name string, used func(Pin) error) (*Removed, er
 	total := &Removed{}
 	for range 3 {
 		r, err := remove(m, name, "", func(s *state, old Pin) (bool, error) {
-			if old.Has(gateway.KeySum(strings.TrimSpace(s.keys[0]))) {
+			// next to a guard and nothing else it is the key of this pin
+			if len(s.keys) > 0 && old.Has(sumOf(s.keys[0])) && !(s.guarded() && len(s.keys) == 2) {
 				return false, ErrFirstKey
 			}
 			return true, used(old)
@@ -229,7 +236,7 @@ type View struct {
 	// Active is false when nothing enforces the pins
 	Active bool
 	block  map[string]any
-	sums   map[string]bool
+	keys   gateway.Keys
 }
 
 // Read reads the pins, their scopes and which keys the gateway has.
@@ -242,12 +249,9 @@ func Read(m *gateway.Mgmt) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &View{Pins: map[string]Pin{}, Active: pl != nil && pl.Registered && pl.EffectiveEnabled, block: s.block(), sums: map[string]bool{}}
+	v := &View{Pins: map[string]Pin{}, Active: pl != nil && pl.Registered && pl.EffectiveEnabled, block: s.block(), keys: s.all()}
 	for name := range obj(v.block, "pins") {
 		v.Pins[name], _ = s.pin(name)
-	}
-	for _, k := range s.keys {
-		v.sums[gateway.KeySum(strings.TrimSpace(k))] = true
 	}
 	return v, nil
 }
@@ -256,7 +260,16 @@ func Read(m *gateway.Mgmt) (*View, error) {
 func (v *View) Reaches(pin Pin, id string) bool { return reaches(v.block, pin, id) }
 
 // HasKey reports whether the gateway still has the key with this sha256.
-func (v *View) HasKey(sum string) bool { return v.sums[strings.ToLower(strings.TrimSpace(sum))] }
+func (v *View) HasKey(sum string) bool {
+	key, _ := v.keys.Find(strings.TrimSpace(sum))
+	return key != ""
+}
+
+// State is what the rules of pin name say about one of its keys, nil when
+// there are none.
+func (v *View) State(name, sum string) *gateway.KeyState {
+	return v.keys.State(strings.TrimSpace(sum), name)
+}
 
 // GlobMatches is ay-bulkhead's glob match.
 func GlobMatches(glob, id string) bool {

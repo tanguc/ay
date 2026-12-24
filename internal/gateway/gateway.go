@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,17 +21,17 @@ import (
 )
 
 // ReadKey returns the client key: env[keyEnv] when keyEnv is set, else
-// the first client key in the gateway config file. Called on every run so
-// key rotation needs no ay change.
+// the first plain client key in the gateway config file. Called on every run
+// so key rotation needs no ay change.
 func ReadKey(configPath, keyEnv string, env map[string]string) (string, error) {
 	if keyEnv != "" {
 		return strings.TrimSpace(env[keyEnv]), nil
 	}
-	data, err := os.ReadFile(configPath)
+	f, err := readKeyFile(configPath)
 	if err != nil {
-		return "", fmt.Errorf("read gateway config: %w", err)
+		return "", err
 	}
-	keys, err := ClientKeys(data)
+	keys, err := f.plain()
 	if err != nil {
 		return "", fmt.Errorf("parse gateway config %s: %w", configPath, err)
 	}
@@ -40,30 +41,71 @@ func ReadKey(configPath, keyEnv string, env map[string]string) (string, error) {
 	return strings.TrimSpace(keys[0]), nil
 }
 
-// ClientKeys lists the gateway's client keys: access.api-keys in a v8
-// config, else the legacy top-level api-keys list. In v8 the top-level
-// api-keys is a map of upstream keys, never client keys.
-func ClientKeys(data []byte) ([]string, error) {
-	var gc struct {
-		Access struct {
-			APIKeys []string `yaml:"api-keys"`
-		} `yaml:"access"`
-		APIKeys yaml.Node `yaml:"api-keys"`
+// keyFile is the part of a gateway config that holds client keys. In v8 the
+// top-level api-keys is a map of upstream keys, never client keys.
+type keyFile struct {
+	Access struct {
+		APIKeys []string  `yaml:"api-keys"`
+		Managed yaml.Node `yaml:"managed-keys"`
+	} `yaml:"access"`
+	APIKeys yaml.Node `yaml:"api-keys"`
+	Managed yaml.Node `yaml:"managed-keys"`
+}
+
+func readKeyFile(path string) (*keyFile, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read gateway config: %w", err)
 	}
-	if err := yaml.Unmarshal(data, &gc); err != nil {
-		return nil, err
+	var f keyFile
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("parse gateway config %s: %w", path, err)
 	}
-	if len(gc.Access.APIKeys) > 0 {
-		return gc.Access.APIKeys, nil
+	return &f, nil
+}
+
+// plain lists access.api-keys in a v8 config, else the legacy top-level
+// api-keys list, without the guard.
+func (f *keyFile) plain() ([]string, error) {
+	keys := f.Access.APIKeys
+	if len(keys) == 0 && f.APIKeys.Kind == yaml.SequenceNode {
+		if err := f.APIKeys.Decode(&keys); err != nil {
+			return nil, err
+		}
 	}
-	if gc.APIKeys.Kind != yaml.SequenceNode {
+	return withoutGuard(keys), nil
+}
+
+func (f *keyFile) managed() ([]ManagedKey, error) {
+	n := &f.Access.Managed
+	if n.Kind != yaml.SequenceNode {
+		n = &f.Managed
+	}
+	if n.Kind != yaml.SequenceNode {
 		return nil, nil
 	}
-	var keys []string
-	if err := gc.APIKeys.Decode(&keys); err != nil {
-		return nil, err
+	var list []ManagedKey
+	if n.Decode(&list) != nil {
+		// without the reason, which can quote a key
+		return nil, errors.New("access.managed-keys has an entry ay cannot read; a newer ay may")
 	}
-	return keys, nil
+	return list, nil
+}
+
+// ClientKeys lists the client keys in a gateway config file.
+func ClientKeys(configPath string) (Keys, error) {
+	f, err := readKeyFile(configPath)
+	if err != nil {
+		return Keys{}, err
+	}
+	var k Keys
+	if k.Plain, err = f.plain(); err == nil {
+		k.Managed, err = f.managed()
+	}
+	if err != nil {
+		return Keys{}, fmt.Errorf("parse gateway config %s: %w", configPath, err)
+	}
+	return k, nil
 }
 
 // Probe checks that url answers /v1/models with key.
@@ -86,6 +128,21 @@ func NoModels(url, key string) bool {
 	return json.Unmarshal(body, &list) == nil && list.Data != nil && len(*list.Data) == 0
 }
 
+// Refuses reports whether the gateway at url turns key away. Any doubt is
+// false.
+func Refuses(url, key string) bool {
+	_, err := get(context.Background(), url, "/v1/models", key, 5*time.Second)
+	var st *statusError
+	return errors.As(err, &st) && (st.code == http.StatusUnauthorized || st.code == http.StatusForbidden)
+}
+
+type statusError struct {
+	path, status string
+	code         int
+}
+
+func (e *statusError) Error() string { return e.path + " answered " + e.status }
+
 func get(ctx context.Context, url, path, key string, timeout time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -101,7 +158,7 @@ func get(ctx context.Context, url, path, key string, timeout time.Duration) ([]b
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s answered %s", path, resp.Status)
+		return nil, &statusError{path, resp.Status, resp.StatusCode}
 	}
 	return body, nil
 }
@@ -110,26 +167,6 @@ func get(ctx context.Context, url, path, key string, timeout time.Duration) ([]b
 func KeySum(key string) string {
 	s := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(s[:])
-}
-
-// KeyBySum returns the client key in the gateway config whose sha256 is
-// sum, or "" when none matches.
-func KeyBySum(configPath, sum string) (string, error) {
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return "", fmt.Errorf("read gateway config: %w", err)
-	}
-	keys, err := ClientKeys(data)
-	if err != nil {
-		return "", fmt.Errorf("parse gateway config %s: %w", configPath, err)
-	}
-	for _, k := range keys {
-		k = strings.TrimSpace(k)
-		if k != "" && KeySum(k) == strings.ToLower(sum) {
-			return k, nil
-		}
-	}
-	return "", nil
 }
 
 // Listed is every model id /v1/models lists for key, across accounts.

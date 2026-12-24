@@ -129,13 +129,15 @@ When the extra credentials sit in an ay-bulkhead scope of their own (Console key
 
 Running `ay login` again reuses the key and changes nothing when everything is in place. The unpinned first key (`access.api-keys[0]`) is never touched and keeps reaching every account, as the bare `claude` profile expects.
 
+A pin key can have rules on gateways after 0.6: a pause, an expiry date, allowed models or limits, set on the gateway's admin page. `ay login` keeps them, also when it has to make a new key. After a key was renewed on the admin page, run `ay login <account>` again: the profile then uses the new key. `ay logout` removes the rules with the key.
+
 Every account gets a pin, the first one too. Otherwise the first account's profile would start reaching the second account as soon as it is added. The one exception: if the account is the only one of its provider on its gateway and the gateway has no management key or no ay-bulkhead, `ay login` skips the pin, says so, and writes the profile on the gateway key. From that provider's second account on, both are required. A Copilot account's models can only be read with the management key, so without it you write that profile yourself.
 
 If ay-bulkhead does not come up with the new config (an ay-bulkhead release that predates pins-only configs), `ay login` puts the gateway config back the way it was and tells you to upgrade ay-bulkhead.
 
 `ay logout <account>` undoes steps 2 to 6: it removes the key, then the pin, then the profile, its command and the aliases. When no pin and no scope is left, it takes `account-scope` out of `plugins.require` and disables it, so the gateway does not refuse to start. It leaves the credential and the `accounts.<account>` entry; delete the credential file to sign the account out of the gateway. A profile with keys of your own (a label, for example) is kept, without its `key_sha256`.
 
-For a gateway with no local `config:` file (a remote gateway on `key_env`), the profile also gets `key_env: AY_KEY_<ACCOUNT>`: export the gateway's `access.api-keys` entry whose SHA-256 starts with the prefix `ay login` prints.
+For a gateway with no local `config:` file (a remote gateway on `key_env`), the profile also gets `key_env: AY_KEY_<ACCOUNT>`: export the client key in the gateway's `access` block whose SHA-256 starts with the prefix `ay login` prints.
 
 ## Pins for several accounts
 

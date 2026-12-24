@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Remote is a gateway on another machine, reached through its management
@@ -28,6 +29,9 @@ type Remote struct {
 
 	// Stale is set when ClientKey returned a copy it could not check
 	Stale error
+	// State is that of the last key ClientKey returned, nil when it has no
+	// rules or came from the copy
+	State *KeyState
 }
 
 // keyCopy is what the file holds. A key found by its hash cannot be the
@@ -50,14 +54,16 @@ func Problem(err error) error {
 }
 
 // ClientKey returns the gateway's client key whose sha256 is sum, "" when it
-// has none. An empty sum means the first key: that one can change, so the
-// gateway is asked every time and the copy is for when it does not answer.
+// has none. An empty sum means the first plain key: that one can change, so
+// the gateway is asked every time and the copy is for when it does not answer.
 func (r *Remote) ClientKey(sum string) (string, error) {
+	r.State = nil
 	old := r.readCopy()
 	if k := bySum(old.Keys, sum); k != "" {
 		return k, nil
 	}
-	keys, err := r.keys()
+	var keys Keys
+	err := r.get("access/api-keys", &keys.Plain)
 	if err != nil {
 		if sum == "" && old.First != "" {
 			r.Stale = err
@@ -65,19 +71,37 @@ func (r *Remote) ClientKey(sum string) (string, error) {
 		}
 		return "", err
 	}
+	for i := range keys.Plain {
+		keys.Plain[i] = strings.TrimSpace(keys.Plain[i])
+	}
+	keys.Plain = slices.DeleteFunc(withoutGuard(keys.Plain), func(k string) bool { return k == "" })
+	plain := func(k string) bool { return slices.Contains(keys.Plain, k) }
+	// the second list only when a key is not in the first one: a start waits
+	if sum != "" && bySum(keys.Plain, sum) == "" || slices.ContainsFunc(old.Keys, func(k string) bool { return !plain(k) }) {
+		if _, keys.Managed, err = r.M.ManagedKeys(); err != nil {
+			r.Err = Problem(err)
+			if sum != "" {
+				return "", r.Err
+			}
+		}
+	}
 	now := keyCopy{URL: r.URL, First: old.First}
 	for _, k := range old.Keys { // those the gateway dropped go
-		if slices.Contains(keys, k) {
+		if found, _ := keys.Find(KeySum(k)); found != "" || err != nil {
 			now.Keys = append(now.Keys, k)
 		}
 	}
-	key := bySum(keys, sum)
+	key, state := keys.Find(sum)
+	r.State = state
 	switch {
-	case sum == "" && len(keys) > 0:
-		key = keys[0]
+	case sum == "" && len(keys.Plain) > 0:
+		key = keys.Plain[0]
 		now.First = key
 	case key != "":
-		now.Keys = append(now.Keys, key)
+		// one that is refused is asked for again, to say why
+		if p := state.Problem(time.Now()); p == nil || !p.Blocked {
+			now.Keys = append(now.Keys, key)
+		}
 	}
 	if now.First != old.First || !slices.Equal(now.Keys, old.Keys) {
 		r.writeCopy(now)
@@ -94,24 +118,18 @@ func (r *Remote) Forget(sum string) {
 	}
 }
 
-func (r *Remote) keys() ([]string, error) {
-	if r.Err != nil {
-		return nil, r.Err
+func (r *Remote) get(path string, out any) error {
+	if r.Err == nil {
+		if _, _, err := r.M.Get(path, out); err != nil {
+			r.Err = Problem(err)
+		}
 	}
-	var keys []string
-	if _, _, err := r.M.Get("access/api-keys", &keys); err != nil {
-		r.Err = Problem(err)
-		return nil, r.Err
-	}
-	for i := range keys {
-		keys[i] = strings.TrimSpace(keys[i])
-	}
-	return slices.DeleteFunc(keys, func(k string) bool { return k == "" }), nil
+	return r.Err
 }
 
 func bySum(keys []string, sum string) string {
 	for _, k := range keys {
-		if sum != "" && KeySum(k) == strings.ToLower(sum) {
+		if k = strings.TrimSpace(k); k != "" && sum != "" && KeySum(k) == strings.ToLower(sum) {
 			return k
 		}
 	}

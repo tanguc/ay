@@ -125,6 +125,9 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 	} else {
 		fmt.Fprintf(a.stdout, "%s: pin %s already in place\n", name, pin)
 	}
+	if pr := res.State.Problem(a.now()); pr != nil {
+		fmt.Fprintf(a.stdout, "%s: note: the client key %s; %s\n", name, pr.Text, launch.KeyFix(c, pname, &config.Profile{Account: name}, gw, pr))
+	}
 	keyEnv := ""
 	if gw.Config == "" && !gw.Remote {
 		keyEnv = keyEnvName(name)
@@ -176,7 +179,7 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 		}
 	}
 	if keyEnv != "" {
-		fmt.Fprintf(a.stdout, "%s: gateway %s has no local config, so profile %s reads the key from $%s: export the gateway's access.api-keys entry whose sha256 starts with %s\n",
+		fmt.Fprintf(a.stdout, "%s: gateway %s has no local config, so profile %s reads the key from $%s: export the client key in the gateway's access block whose sha256 starts with %s\n",
 			name, acct.Gateway, pname, keyEnv, res.Sum[:8])
 	}
 	return nil
@@ -324,6 +327,7 @@ func (a *app) logout(args []string) error {
 // doctorPins checks every profile with its own key, and on each gateway
 // with a management key, that pins and profiles agree.
 func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, report func(bool, string, ...any)) {
+	lists := map[string]*gateway.Keys{}
 	for _, n := range c.ProfileNames() {
 		p := c.Profiles[n]
 		if p.KeySHA256 == "" && p.KeyEnv == "" {
@@ -334,11 +338,15 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 		if r != nil && r.Err != nil {
 			continue
 		}
-		if _, err := launch.ClientKey(n, p, gwName, gw, gw.Config, a.env, r); err != nil {
+		key, _, err := launch.ClientKey(n, p, gwName, gw, gw.Config, a.env, r)
+		if err != nil {
 			report(false, "profile %s key: %v", n, err)
-		} else {
-			report(true, "profile %s key found", n)
+			continue
 		}
+		if _, ok := lists[gwName]; !ok {
+			lists[gwName] = a.clientKeys(gw, r)
+		}
+		a.doctorKey(c, n, gwName, key, lists[gwName], report)
 	}
 	for _, gwName := range c.GatewayNames() {
 		gw := c.Gateways[gwName]

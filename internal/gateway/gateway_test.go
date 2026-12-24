@@ -110,10 +110,11 @@ func TestManagementKey(t *testing.T) {
 func TestKeyBySum(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.yaml")
 	os.WriteFile(p, []byte("access:\n  api-keys: [sk-a, sk-b]\n"), 0o600)
-	if k, err := KeyBySum(p, KeySum("sk-b")); err != nil || k != "sk-b" {
+	keys, err := ClientKeys(p)
+	if k, st := keys.Find(KeySum("sk-b")); err != nil || k != "sk-b" || st != nil {
 		t.Fatalf("key %q err %v", k, err)
 	}
-	if k, _ := KeyBySum(p, KeySum("sk-c")); k != "" {
+	if k, _ := keys.Find(KeySum("sk-c")); k != "" {
 		t.Errorf("matched %q", k)
 	}
 }

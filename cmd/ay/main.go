@@ -718,16 +718,20 @@ func (a *app) doctor(args []string) error {
 		g := c.Gateways[n]
 		files[n] = a.files(g)
 		if g.Remote {
-			a.doctorRemote(g, files[n].Remote, report)
+			a.doctorRemote(c, g, files[n].Remote, report)
 			continue
 		}
 		key, err := gateway.ReadKey(g.Config, g.KeyEnv, a.env)
 		switch {
 		case err != nil:
 			report(false, "gateway %s: %v", n, err)
-		case key == "":
+		case key == "" && a.ruledKey(g, nil) == "":
 			report(false, "gateway %s: empty client key", n)
 		default:
+			if key == "" {
+				key = a.ruledKey(g, nil)
+				a.doctorNoFirstKey(c, n, report)
+			}
 			if err := gateway.Probe(context.Background(), g.URL, key); err != nil {
 				report(false, "gateway %s %s: %v", n, g.URL, err)
 			} else {

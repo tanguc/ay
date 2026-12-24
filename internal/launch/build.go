@@ -282,9 +282,16 @@ func Build(in Input) (*Plan, error) {
 			files.Remote = in.Remote(gw)
 		}
 	}
-	key, err := ClientKey(name, p, gwName, gw, cfgPath, in.Env, files.Remote)
+	key, state, err := ClientKey(name, p, gwName, gw, cfgPath, in.Env, files.Remote)
 	if err != nil {
 		return nil, err
+	}
+	if pr := state.Problem(in.Now); pr != nil {
+		say := fmt.Sprintf("the client key of profile %s %s; %s", name, pr.Text, KeyFix(c, name, p, gw, pr))
+		if pr.Blocked {
+			return nil, errors.New(say)
+		}
+		plan.Notices = append(plan.Notices, "warning: "+say)
 	}
 	if files.Remote != nil && files.Remote.Stale != nil {
 		plan.Notices = append(plan.Notices, fmt.Sprintf("warning: gateway %s did not give its client key (%v), using the one of the last start", gwName, files.Remote.Stale))
@@ -377,55 +384,57 @@ func Build(in Input) (*Plan, error) {
 
 // ClientKey is the key a profile sends: its key_env, else the gateway
 // client key whose sha256 is key_sha256, else the gateway's first key. r
-// has the keys of a remote gateway, nil for one on this machine.
-func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway, cfgPath string, env map[string]string, r *gateway.Remote) (string, error) {
+// has the keys of a remote gateway, nil for one on this machine. The state is
+// nil when the key has no rules or ay cannot know without asking.
+func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway, cfgPath string, env map[string]string, r *gateway.Remote) (string, *gateway.KeyState, error) {
 	switch {
 	case p.KeyEnv != "":
 		key := strings.TrimSpace(env[p.KeyEnv])
 		if key == "" {
-			return "", fmt.Errorf("profile %s: empty client key ($%s)", name, p.KeyEnv)
+			return "", nil, fmt.Errorf("profile %s: empty client key ($%s)", name, p.KeyEnv)
 		}
 		if p.KeySHA256 != "" && gateway.KeySum(key) != p.KeySHA256 {
-			return "", fmt.Errorf("profile %s: $%s does not match key_sha256", name, p.KeyEnv)
+			return "", nil, fmt.Errorf("profile %s: $%s does not match key_sha256", name, p.KeyEnv)
 		}
-		return key, nil
+		return key, nil, nil
 	case r != nil && (p.KeySHA256 != "" || gw.KeyEnv == ""):
 		key, err := r.ClientKey(p.KeySHA256)
 		if err != nil {
-			return "", fmt.Errorf("gateway %s is remote and did not give its client keys: %w", gwName, err)
+			return "", nil, fmt.Errorf("gateway %s is remote and did not give its client keys: %w", gwName, err)
 		}
 		switch {
 		case key != "":
-			return key, nil
+			return key, r.State, nil
 		case p.KeySHA256 != "":
-			return "", fmt.Errorf("profile %s: gateway %s has no client key with key_sha256 %s...; run ay login %s", name, gwName, p.KeySHA256[:8], p.Account)
+			return "", nil, fmt.Errorf("profile %s: gateway %s has no client key with key_sha256 %s...; run ay login %s", name, gwName, p.KeySHA256[:8], p.Account)
 		}
-		return "", fmt.Errorf("gateway %s: no client key in its access.api-keys", gwName)
+		return "", nil, fmt.Errorf("gateway %s: no client key in its access.api-keys", gwName)
 	case p.KeySHA256 != "":
 		if cfgPath == "" {
-			return "", fmt.Errorf("profile %s: key_sha256 needs the gateway config file; gateway %s has none, set key_env on the profile", name, gwName)
+			return "", nil, fmt.Errorf("profile %s: key_sha256 needs the gateway config file; gateway %s has none, set key_env on the profile", name, gwName)
 		}
-		key, err := gateway.KeyBySum(cfgPath, p.KeySHA256)
+		keys, err := gateway.ClientKeys(cfgPath)
 		if err != nil {
-			return "", fmt.Errorf("gateway %s: %w", gwName, err)
+			return "", nil, fmt.Errorf("gateway %s: %w", gwName, err)
 		}
+		key, state := keys.Find(p.KeySHA256)
 		if key == "" {
-			return "", fmt.Errorf("profile %s: no client key with key_sha256 %s... in %s; run ay login %s", name, p.KeySHA256[:8], cfgPath, p.Account)
+			return "", nil, fmt.Errorf("profile %s: no client key with key_sha256 %s... in %s; run ay login %s", name, p.KeySHA256[:8], cfgPath, p.Account)
 		}
-		return key, nil
+		return key, state, nil
 	}
 	key, err := gateway.ReadKey(cfgPath, gw.KeyEnv, env)
 	if err != nil {
-		return "", fmt.Errorf("gateway %s: %w", gwName, err)
+		return "", nil, fmt.Errorf("gateway %s: %w", gwName, err)
 	}
 	if key == "" {
 		src := cfgPath + " access.api-keys"
 		if gw.KeyEnv != "" {
 			src = "$" + gw.KeyEnv
 		}
-		return "", fmt.Errorf("gateway %s: empty client key (%s)", gwName, src)
+		return "", nil, fmt.Errorf("gateway %s: empty client key (%s)", gwName, src)
 	}
-	return key, nil
+	return key, nil, nil
 }
 
 func loginToken(a *config.Account, files accounts.Store, now time.Time) (string, time.Time, error) {
@@ -507,4 +516,18 @@ func argv(c *config.Config, p *config.Profile, effort string, user []string) []s
 	}
 	out = append(out, p.ClaudeArgs...)
 	return append(out, user...)
+}
+
+// KeyFix says what to do about the key of a profile.
+func KeyFix(c *config.Config, name string, p *config.Profile, gw *config.Gateway, pr *gateway.KeyProblem) string {
+	admin := "the gateway's admin page, " + gateway.AdminPage(gw.URL)
+	switch {
+	case pr.Replaced && p.Account != "":
+		return "run ay login " + c.AccountProfile(p.Account)
+	case pr.Replaced:
+		return "put the sha256 of the new key in key_sha256 of profile " + name
+	case pr.Paused:
+		return "resume it on " + admin
+	}
+	return "give it a later date on " + admin
 }

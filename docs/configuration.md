@@ -85,7 +85,7 @@ Up to ay 0.9 a config without the key had it on. The installer adds `skip_permis
 
 ## Client keys
 
-The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. For a gateway on this machine `ay` never stores a key, only its hash.
+The client key is read from the gateway's own config (the first key of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. That one can also be under `access.managed-keys`, where the gateway keeps keys with rules. For a gateway on this machine `ay` never stores a key, only its hash.
 
 ## A gateway on another machine
 

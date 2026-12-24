@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,7 +47,7 @@ type Server struct {
 	// AuthDir holds the credential files. A claude one not in Models lists
 	// Claude's models with its model_aliases applied, as the gateway does
 	AuthDir string
-	// Listed is what /v1/models lists; nil answers 404
+	// Listed is what /v1/models lists; nil refuses the key
 	Listed []string
 	// BeforeModels runs before each Models answer, for a list that comes late
 	BeforeModels func(s *Server)
@@ -70,12 +71,16 @@ type Server struct {
 	Cancelled int
 	// Refused counts the calls with another key
 	Refused int
+
+	// Writes holds the body of every config write, as sent
+	Writes []string
+	t      *testing.T
 }
 
 // New starts a fake gateway with config (JSON text) and management key.
 func New(t *testing.T, key, config string) *Server {
 	t.Helper()
-	s := &Server{Key: key, Installed: true, PinsOnly: true, Version: "0.3.0"}
+	s := &Server{Key: key, Installed: true, PinsOnly: true, Version: "0.3.0", t: t}
 	if err := json.Unmarshal([]byte(config), &s.config); err != nil {
 		t.Fatal(err)
 	}
@@ -264,6 +269,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.plugins(w)
 	case r.URL.Path == "/v8/management/config" || strings.HasPrefix(r.URL.Path, "/v8/management/config/"):
 		s.configRoute(w, r)
+	case strings.HasPrefix(r.URL.Path, "/v8/management/consumers/") && r.Method == http.MethodDelete:
+		s.revoke(w, strings.TrimPrefix(r.URL.Path, "/v8/management/consumers/"), r.URL.Query().Get("force") == "true")
 	case r.URL.Path == "/v8/management/credentials" && r.Method == http.MethodGet:
 		s.credentials(w)
 	case r.URL.Path == "/v8/management/credentials/download" && r.Method == http.MethodGet:
@@ -316,7 +323,11 @@ func (s *Server) configRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	var body any
 	if r.Method != http.MethodDelete {
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		data, _ := io.ReadAll(r.Body)
+		s.mu.Lock()
+		s.Writes = append(s.Writes, r.Method+" /"+strings.Join(parts, "/")+" "+strings.TrimSpace(string(data)))
+		s.mu.Unlock()
+		if err := json.Unmarshal(data, &body); err != nil {
 			reply(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
 			return
 		}
@@ -372,6 +383,7 @@ func (s *Server) configRoute(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusMethodNotAllowed, nil)
 		return
 	}
+	s.guard()
 	w.Header().Set("ETag", s.etag())
 	reply(w, http.StatusOK, map[string]any{"status": "ok"})
 }

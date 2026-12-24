@@ -77,7 +77,7 @@ func allRemote(c *config.Config) bool {
 // doctorRemote checks a remote gateway's management API and its first
 // client key. The other checks of this gateway need the API: it stops at
 // the first refusal, since the gateway bans an address after a few.
-func (a *app) doctorRemote(gw *config.Gateway, r *gateway.Remote, report func(bool, string, ...any)) {
+func (a *app) doctorRemote(c *config.Config, gw *config.Gateway, r *gateway.Remote, report func(bool, string, ...any)) {
 	// this also drops the kept keys the gateway no longer has
 	key, err := r.ClientKey("")
 	if gw.KeyEnv != "" {
@@ -88,6 +88,11 @@ func (a *app) doctorRemote(gw *config.Gateway, r *gateway.Remote, report func(bo
 		fmt.Fprintf(a.stdout, "note gateway %s: accounts, client keys and pins not checked\n", gw.Name)
 		if errors.As(err, new(*url.Error)) {
 			return // nothing answers there, the client route would say the same
+		}
+	}
+	if key == "" && err == nil {
+		if key = a.ruledKey(gw, r); key != "" {
+			a.doctorNoFirstKey(c, gw.Name, report)
 		}
 	}
 	if key == "" {

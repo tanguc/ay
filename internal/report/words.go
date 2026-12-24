@@ -51,6 +51,8 @@ x x-api-key x86_64 arm64 amd64 yaml yes zero zip zsh bash tls: x509
 
 claude codex copilot gemini antigravity anthropic openai chatgpt github google minimax zai kimi deepseek qwen mistral openrouter opus sonnet haiku fable gpt
 ay-gateway ay-bulkhead ay-logbook ay-bar ay-shipyard homebrew brew macbook mac openssl pbcopy sha256
+paused resume admin rules date managed-keys consumer consumers
+client_key_paused client_key_expired client_key_replaced client_key_not_listed model_not_allowed account_scope_inactive
 invalid_api_key authentication_error permission_error not_found_error request_too_large api_error overloaded_error billing_error invalid_authentication insufficient_quota model_not_found model_not_supported unsupported_value context_length_exceeded server_error usage_limit_reached resource_exhausted permission_denied unauthenticated failed_precondition invalid_argument
 config.yaml install.sh claude_models awaiting keeping autocompact_pct max_window window_min links_dir min_claude_version skip_permissions gateway_url binary launchd localhost
 `)
@@ -75,7 +77,7 @@ dashscope.aliyuncs.com dashscope-intl.aliyuncs.com chat.qwen.ai nano-gpt.com reg
 ay.sergentanguc.com ay-telemetry.driftops.cloud
 `)
 
-var apiSegments = set(`v0 v1 v1beta v8 messages count_tokens chat completions responses models management config plugins oauth claude usage healthz api hello embeddings images generations audio speech telemetry
+var apiSegments = set(`v0 v1 v1beta v8 admin messages count_tokens chat completions responses models management config plugins oauth claude usage healthz api hello embeddings images generations audio speech telemetry
 api-keys auth-files status token authorize login device code`)
 
 var pathSegments = set(`.config ay ay-gateway .ay-gateway .local bin share lib plugins config.yaml library logs caches cache ay-shipyard install.log gateway.out.log gateway.err.log
