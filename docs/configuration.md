@@ -85,7 +85,26 @@ Up to ay 0.9 a config without the key had it on. The installer adds `skip_permis
 
 ## Client keys
 
-The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. `ay` never stores a key, only its hash.
+The client key is read from the gateway's own config (the first entry of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. For a gateway on this machine `ay` never stores a key, only its hash.
+
+## A gateway on another machine
+
+When the gateway runs elsewhere and you reach it through a tunnel, say so:
+
+```yaml
+gateways:
+  main:
+    url: http://127.0.0.1:8317
+    remote: true
+    management_key_file: ~/.config/ay/main.management-key
+```
+
+Its config, sign-ins and logs are then not on this machine, and `ay` asks its management API for what it needs. `config`, `binary` and `auth_dirs` are left out for a remote gateway even when they are still in the file, so taking the `remote` line out is enough to go back. An ay older than this setting refuses a config that has it.
+
+At a start `ay` gets two things from the management API, in 3 seconds at most for both:
+
+- **The account's access token**, for profiles whose account has `login_token: true`. It stays in memory and goes to Claude Code like the one of a local gateway; only the gateway renews it. When it cannot be had, `ay` says why and Claude Code runs on the gateway key, without the claude.ai features.
+- **The client key.** `ay` keeps the ones it has used in `~/.config/ay/<gateway>.client-keys` (mode `0600`, only for the same `url`). A profile with `key_sha256` takes its key from there without asking. Other profiles use the gateway's first key, which can change: `ay` asks each time and uses the kept one, with a warning, when there is no answer.
 
 ## Management key file
 

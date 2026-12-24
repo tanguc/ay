@@ -104,6 +104,14 @@ type Gateway struct {
 	AuthDirs []string `yaml:"auth_dirs"`
 	Isolated bool     `yaml:"isolated"`
 
+	// Remote says the gateway runs on another machine: its config, sign-ins
+	// and logs are read through the management API, and Config, Binary and
+	// AuthDirs are left out even when the file has them
+	Remote bool `yaml:"remote"`
+
+	// Name is its key under gateways
+	Name string `yaml:"-"`
+
 	// ManagementKeyFile holds the plain management key on its first line,
 	// mode 0600. Used by login and logout to set up pins.
 	ManagementKeyFile string `yaml:"management_key_file"`
@@ -392,9 +400,13 @@ func (c *Config) GatewayFor(p *Profile) string {
 
 func (c *Config) expand(home string) {
 	c.LinksDir = ExpandHome(c.LinksDir, home)
-	for _, g := range c.Gateways {
+	for name, g := range c.Gateways {
 		if g == nil {
 			continue
+		}
+		g.Name = name
+		if g.Remote {
+			g.Config, g.Binary, g.AuthDirs = "", "", nil
 		}
 		g.Config = ExpandHome(g.Config, home)
 		g.Binary = ExpandHome(g.Binary, home)
@@ -458,7 +470,7 @@ func (c *Config) Validate() error {
 		if g.URL == "" {
 			return fmt.Errorf("gateway %s: url is required", name)
 		}
-		if g.Config == "" && g.KeyEnv == "" {
+		if g.Config == "" && g.KeyEnv == "" && !g.Remote {
 			return fmt.Errorf("gateway %s: config or key_env is required", name)
 		}
 	}

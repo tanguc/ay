@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Server holds the fake gateway config as decoded JSON.
@@ -49,6 +50,10 @@ type Server struct {
 	Listed []string
 	// BeforeModels runs before each Models answer, for a list that comes late
 	BeforeModels func(s *Server)
+	// Slow holds back every management answer
+	Slow time.Duration
+	// NoCredentials is a gateway without the credential routes
+	NoCredentials bool
 }
 
 // New starts a fake gateway with config (JSON text) and management key.
@@ -218,11 +223,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.Requests = append(s.Requests, r.Method+" "+r.URL.RequestURI())
 	s.mu.Unlock()
+	select {
+	case <-time.After(s.Slow):
+	case <-r.Context().Done():
+		return
+	}
 	switch {
+	case s.NoCredentials && strings.HasPrefix(r.URL.Path, "/v8/management/credentials"):
+		http.NotFound(w, r)
 	case r.URL.Path == "/v0/management/plugins" && r.Method == http.MethodGet:
 		s.plugins(w)
 	case r.URL.Path == "/v8/management/config" || strings.HasPrefix(r.URL.Path, "/v8/management/config/"):
 		s.configRoute(w, r)
+	case r.URL.Path == "/v8/management/credentials" && r.Method == http.MethodGet:
+		s.credentials(w)
+	case r.URL.Path == "/v8/management/credentials/download" && r.Method == http.MethodGet:
+		s.download(w, r.URL.Query().Get("name"))
 	case r.URL.Path == "/v8/management/credentials/models":
 		if s.BeforeModels != nil {
 			s.BeforeModels(s)

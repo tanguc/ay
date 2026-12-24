@@ -104,6 +104,8 @@ type app struct {
 	cwd     string   // empty: the current folder
 	managed []string // an organization's
 
+	remoteWait time.Duration // what a remote gateway may add to a start, 0 = 3s
+
 	modelWait time.Duration // how long ay login waits for an account's model list, 0 = 30s
 
 	looked *lookedUp // the model list of this sign-in
@@ -391,6 +393,9 @@ func (a *app) build(c *config.Config, profile string, args []string) (*launch.Pl
 		}
 		in.Profile, in.PickedFrom = picked, name
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), a.startWait())
+	defer cancel()
+	in.Remote = func(gw *config.Gateway) *gateway.Remote { return a.remote(gw, ctx) }
 	return launch.Build(in)
 }
 

@@ -58,6 +58,8 @@ type Mgmt struct {
 	URL  string
 	Key  string
 	HTTP *http.Client
+	// Ctx ends every call, nil for the limit of 15 seconds per call alone
+	Ctx context.Context
 }
 
 func (m *Mgmt) do(method, path string, body any, etag string) (*http.Response, []byte, error) {
@@ -69,7 +71,11 @@ func (m *Mgmt) do(method, path string, body any, etag string) (*http.Response, [
 		}
 		rd = bytes.NewReader(data)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	parent := m.Ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(m.URL, "/")+path, rd)
 	if err != nil {
@@ -88,6 +94,10 @@ func (m *Mgmt) do(method, path string, body any, etag string) (*http.Response, [
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			ue.URL, _, _ = strings.Cut(ue.URL, "?") // the query names credentials, which may carry an email
+		}
 		return nil, nil, err
 	}
 	defer resp.Body.Close()

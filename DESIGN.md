@@ -75,6 +75,7 @@ gateways:
     config: ~/.config/ay-gateway-client/config.yaml
     binary: ~/.local/bin/ay-gateway
     auth_dirs: [~/.config/ay-gateway-client/auth]
+    # remote: true           # it runs on another machine: config, binary and auth_dirs are not used, the management API is (see docs/configuration.md)
     isolated: true           # only profiles that name it may use it; its url/config never leak into others
 
 accounts:                    # ay login writes provider, gateway and email; the rest is by hand

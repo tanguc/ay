@@ -32,6 +32,9 @@ type Input struct {
 
 	// PickedFrom is the chooser profile that resolved to Profile
 	PickedFrom string
+
+	// Remote reaches a gateway with remote: true
+	Remote func(*config.Gateway) *gateway.Remote
 }
 
 type Plan struct {
@@ -186,6 +189,8 @@ func overrides(c *config.Config, gwName string, gw *config.Gateway, in Input, ch
 	}
 	if envCfg != "" {
 		switch {
+		case gw.Remote:
+			ignore("AY_GATEWAY_CONFIG", "gateway "+gwName+" is remote, its config is not on this machine")
 		case gw.Isolated && envCfg != gw.Config:
 			ignore("AY_GATEWAY_CONFIG", "this profile uses isolated gateway "+gwName)
 		case !gw.Isolated && cfgOwner != "":
@@ -270,9 +275,19 @@ func Build(in Input) (*Plan, error) {
 	if p.GatewayURL != "" {
 		url = p.GatewayURL
 	}
-	key, err := ClientKey(name, p, gwName, gw, cfgPath, in.Env)
+	files := accounts.Store{Dirs: gw.AuthDirs}
+	if gw.Remote {
+		files.Remote = &gateway.Remote{Err: errors.New("no way to reach it")}
+		if in.Remote != nil {
+			files.Remote = in.Remote(gw)
+		}
+	}
+	key, err := ClientKey(name, p, gwName, gw, cfgPath, in.Env, files.Remote)
 	if err != nil {
 		return nil, err
+	}
+	if files.Remote != nil && files.Remote.Stale != nil {
+		plan.Notices = append(plan.Notices, fmt.Sprintf("warning: gateway %s did not give its client key (%v), using the one of the last start", gwName, files.Remote.Stale))
 	}
 
 	plan.GatewayKey, plan.AuthDirs = key, gw.AuthDirs
@@ -328,7 +343,7 @@ func Build(in Input) (*Plan, error) {
 	if p.Account != "" {
 		a := c.Accounts[p.Account]
 		if a.LoginToken && in.Env["AY_ACCOUNT_LOGIN"] != "0" {
-			tok, until, err := loginToken(a, c.Gateways[a.Gateway], in.Now)
+			tok, until, err := loginToken(a, files, in.Now)
 			if err != nil {
 				plan.Notices = append(plan.Notices, fmt.Sprintf("warning: %s account login unavailable (%v), using the gateway key", p.Account, err))
 			} else {
@@ -361,8 +376,9 @@ func Build(in Input) (*Plan, error) {
 }
 
 // ClientKey is the key a profile sends: its key_env, else the gateway
-// client key whose sha256 is key_sha256, else the gateway's first key.
-func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway, cfgPath string, env map[string]string) (string, error) {
+// client key whose sha256 is key_sha256, else the gateway's first key. r
+// has the keys of a remote gateway, nil for one on this machine.
+func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway, cfgPath string, env map[string]string, r *gateway.Remote) (string, error) {
 	switch {
 	case p.KeyEnv != "":
 		key := strings.TrimSpace(env[p.KeyEnv])
@@ -373,6 +389,18 @@ func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway
 			return "", fmt.Errorf("profile %s: $%s does not match key_sha256", name, p.KeyEnv)
 		}
 		return key, nil
+	case r != nil && (p.KeySHA256 != "" || gw.KeyEnv == ""):
+		key, err := r.ClientKey(p.KeySHA256)
+		if err != nil {
+			return "", fmt.Errorf("gateway %s is remote and did not give its client keys: %w", gwName, err)
+		}
+		switch {
+		case key != "":
+			return key, nil
+		case p.KeySHA256 != "":
+			return "", fmt.Errorf("profile %s: gateway %s has no client key with key_sha256 %s...; run ay login %s", name, gwName, p.KeySHA256[:8], p.Account)
+		}
+		return "", fmt.Errorf("gateway %s: no client key in its access.api-keys", gwName)
 	case p.KeySHA256 != "":
 		if cfgPath == "" {
 			return "", fmt.Errorf("profile %s: key_sha256 needs the gateway config file; gateway %s has none, set key_env on the profile", name, gwName)
@@ -400,8 +428,8 @@ func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway
 	return key, nil
 }
 
-func loginToken(a *config.Account, gw *config.Gateway, now time.Time) (string, time.Time, error) {
-	cred, err := accounts.Find(a, gw.AuthDirs)
+func loginToken(a *config.Account, files accounts.Store, now time.Time) (string, time.Time, error) {
+	cred, err := files.Find(a)
 	if err != nil {
 		if errors.Is(err, accounts.ErrNotFound) {
 			return "", time.Time{}, errors.New("no credential")

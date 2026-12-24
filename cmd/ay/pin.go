@@ -319,7 +319,7 @@ func (a *app) doctorPins(c *config.Config, report func(bool, string, ...any)) {
 		}
 		gwName := c.GatewayFor(p)
 		gw := c.Gateways[gwName]
-		if _, err := launch.ClientKey(n, p, gwName, gw, gw.Config, a.env); err != nil {
+		if _, err := launch.ClientKey(n, p, gwName, gw, gw.Config, a.env, a.remote(gw, nil)); err != nil {
 			report(false, "profile %s key: %v", n, err)
 		} else {
 			report(true, "profile %s key found", n)
