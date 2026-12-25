@@ -87,6 +87,24 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 		return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
 	}
 	m.HTTP = a.http
+	glob, id := pins.Glob(cred.Path, gw.AuthDirs), pins.ID(cred.Path, gw.AuthDirs)
+	reuse := ""
+	if existing != nil {
+		reuse = existing.KeySHA256
+	}
+	st, err := pins.Inspect(m)
+	if err != nil {
+		return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
+	}
+	scope, err := st.ScopeOf(reuse)
+	if err != nil {
+		return fmt.Errorf("account %s on gateway %s: %w", name, acct.Gateway, err)
+	}
+	if in := st.ScopedAt(id); reuse == "" && len(in) > 0 && len(acct.ExtraCredentials) == 0 && st.Plugin.Installed() {
+		fmt.Fprintf(a.stdout, "%s: no pin or key made, the login is in scope %s of gateway %s and only the keys of that scope reach it; to run the account, set key_sha256 of profile %s to one of them\n",
+			name, strings.Join(in, ", "), acct.Gateway, pname)
+		return nil
+	}
 	// before the pin: an account with no profile gets none
 	switch {
 	case existing != nil:
@@ -101,26 +119,31 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 	if err != nil {
 		return err
 	}
-	reuse := ""
-	if existing != nil {
-		reuse = existing.KeySHA256
-	}
 	// extra credentials first, the login file last, or under shared
 	creds := append([]string{}, acct.ExtraCredentials...)
 	var shared []string
 	if acct.Shared {
-		shared = []string{pins.Glob(cred.Path, gw.AuthDirs)}
+		shared = []string{glob}
 	} else {
-		creds = append(creds, pins.Glob(cred.Path, gw.AuthDirs))
+		creds = append(creds, glob)
 	}
-	res, err := pins.Ensure(m, pin, creds, shared, reuse, a.pinOpts)
-	if errors.Is(err, pins.ErrPluginMissing) && alone {
-		return unpinned("ay-bulkhead is not installed")
+	var res *pins.Result
+	if scope != nil {
+		if res, err = a.scopeKey(m, st, scope, name, acct.Gateway, reuse, id, glob, acct.ExtraCredentials); err != nil {
+			return fmt.Errorf("account %s on gateway %s: %w", name, acct.Gateway, err)
+		}
+	} else {
+		res, err = pins.Ensure(m, pin, creds, shared, reuse, a.pinOpts)
+		if errors.Is(err, pins.ErrPluginMissing) && alone {
+			return unpinned("ay-bulkhead is not installed")
+		}
+		if err != nil {
+			return fmt.Errorf("pin %s on gateway %s: %w", pin, acct.Gateway, err)
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("pin %s on gateway %s: %w", pin, acct.Gateway, err)
-	}
-	if res.Changed {
+	if scope != nil {
+		fmt.Fprintf(a.stdout, "%s: no pin or key made, scope %s of gateway %s binds the account to its key already\n", name, scope.Name, acct.Gateway)
+	} else if res.Changed {
 		fmt.Fprintf(a.stdout, "%s: pin %s set on gateway %s, key sha256 %s...\n", name, pin, acct.Gateway, res.Sum[:8])
 	} else {
 		fmt.Fprintf(a.stdout, "%s: pin %s already in place\n", name, pin)
@@ -383,13 +406,12 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 			report(false, "gateway %s pins: %v", gwName, err)
 			continue
 		}
-		active := st.Plugin != nil && st.Plugin.Registered && st.Plugin.EffectiveEnabled
 		switch {
 		case len(st.Pins) == 0 && len(pinned) == 0:
 			continue
 		case !st.Plugin.Installed():
 			report(false, "gateway %s: %d pinned profile(s) but ay-bulkhead (account-scope) is not installed", gwName, len(pinned))
-		case !active:
+		case !st.Active():
 			report(false, "gateway %s: account-scope is not active; an ay-bulkhead release that predates pins-only configs refuses one, upgrade it (gateway log: grep account-scope)", gwName)
 		default:
 			report(true, "gateway %s: account-scope %s active, %d pin(s)", gwName, st.Plugin.Version(), len(st.Pins))
@@ -397,6 +419,31 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 		claimed := map[string]bool{}
 		for _, n := range pinned {
 			p := c.Profiles[n]
+			acct := c.Accounts[p.Account]
+			scope, err := st.ScopeOf(p.KeySHA256)
+			if err != nil {
+				report(false, "profile %s on gateway %s: %v", n, gwName, err)
+				continue
+			}
+			if scope != nil {
+				cred, err := files[gwName].Find(acct)
+				if err != nil {
+					report(false, "profile %s: scope %s, account %s: %v", n, scope.Name, p.Account, err)
+					continue
+				}
+				id := pins.ID(cred.Path, gw.AuthDirs)
+				if ok, err := st.Holds(scope, id); err != nil {
+					report(false, "profile %s on gateway %s: %v", n, gwName, err)
+				} else if !ok {
+					report(false, "profile %s: %v", n, errOutside(p.Account, gwName, scope, pins.Glob(cred.Path, gw.AuthDirs)))
+				} else if miss := scope.Missing(acct.ExtraCredentials); len(miss) > 0 {
+					report(false, "profile %s: scope %s lacks extra_credentials %s; add them to it", n, scope.Name, strings.Join(miss, ", "))
+				} else {
+					report(true, "profile %s: scope %s holds account %s", n, scope.Name, p.Account)
+					a.doctorModels(c, m, n, id, report)
+				}
+				continue
+			}
 			pinName := ""
 			for name, pin := range st.Pins {
 				if pin.Has(p.KeySHA256) {
@@ -408,7 +455,6 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 				continue
 			}
 			claimed[pinName] = true
-			acct := c.Accounts[p.Account]
 			cred, err := files[gwName].Find(acct)
 			if err != nil {
 				report(false, "profile %s: pin %s, account %s: %v", n, pinName, p.Account, err)
@@ -428,22 +474,7 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 				continue
 			}
 			report(true, "profile %s: pin %s matches account %s", n, pinName, p.Account)
-			if n != c.AccountProfile(p.Account) {
-				continue
-			}
-			// right after ay fix-aliases the gateway may still be reading the file
-			wait := a.modelWait
-			if wait == 0 {
-				wait = 2 * time.Second
-			}
-			switch miss, err := a.missingModels(c, m, p.Account, id, wait); {
-			case err != nil:
-				fmt.Fprintf(a.stdout, "note profile %s: models not checked: %v\n", n, err)
-			case len(miss) > 0:
-				report(false, "profile %s: the gateway does not offer %s for this account; run ay fix-aliases, then ay doctor again, or choose others with ay models %s", n, strings.Join(miss, ", "), n)
-			default:
-				report(true, "profile %s: the gateway offers its models", n)
-			}
+			a.doctorModels(c, m, n, id, report)
 		}
 		for _, an := range c.AccountNames() {
 			if c.Accounts[an].Gateway != gwName {
@@ -457,5 +488,27 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 				report(false, "gateway %s: pin %s has no profile; run ay login %s or ay logout %s", gwName, pn, c.AccountProfile(an), c.AccountProfile(an))
 			}
 		}
+	}
+}
+
+// doctorModels checks that the gateway offers the models of an account's own
+// profile n with the credential id.
+func (a *app) doctorModels(c *config.Config, m *gateway.Mgmt, n, id string, report func(bool, string, ...any)) {
+	account := c.Profiles[n].Account
+	if n != c.AccountProfile(account) {
+		return
+	}
+	// right after ay fix-aliases the gateway may still be reading the file
+	wait := a.modelWait
+	if wait == 0 {
+		wait = 2 * time.Second
+	}
+	switch miss, err := a.missingModels(c, m, account, id, wait); {
+	case err != nil:
+		fmt.Fprintf(a.stdout, "note profile %s: models not checked: %v\n", n, err)
+	case len(miss) > 0:
+		report(false, "profile %s: the gateway does not offer %s for this account; run ay fix-aliases, then ay doctor again, or choose others with ay models %s", n, strings.Join(miss, ", "), n)
+	default:
+		report(true, "profile %s: the gateway offers its models", n)
 	}
 }

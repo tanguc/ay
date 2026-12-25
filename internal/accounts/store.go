@@ -61,6 +61,30 @@ func (s Store) Matching(a *config.Account) ([]*Credential, error) {
 	return out, err
 }
 
+// Paths lists every credential of a provider without reading a remote one.
+func (s Store) Paths(provider string) ([]string, error) {
+	var out []string
+	if s.Remote == nil {
+		for _, c := range candidates(s.Dirs, provider) {
+			out = append(out, c.Path)
+		}
+		return out, nil
+	}
+	if s.Remote.Err != nil {
+		return nil, s.Remote.Err
+	}
+	files, err := s.Remote.M.Files()
+	if err != nil {
+		return nil, gateway.Problem(err)
+	}
+	for _, f := range files {
+		if strings.HasPrefix(f.Name, provider+"-") {
+			out = append(out, f.Name)
+		}
+	}
+	return out, nil
+}
+
 // Superseded lists the older sign-ins of the codex account cred belongs to.
 func (s Store) Superseded(cred *Credential) ([]*Credential, error) {
 	if s.Remote == nil {

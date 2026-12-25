@@ -137,7 +137,15 @@ func (a *app) rememberOrgs(c *config.Config, gwName, provider string) error {
 			if err != nil {
 				return err
 			}
-			if pin, ok := st.Pins[name]; ok {
+			// its scope, when that is what binds the account
+			if s, err := st.ScopeOf(profileKey(c, key)); err == nil && s != nil {
+				for _, f := range files {
+					if ok, _ := st.Holds(s, pins.ID(f.Path, gw.AuthDirs)); ok {
+						org, pinned = accounts.Org(provider, f), true
+					}
+				}
+			}
+			if pin, ok := st.Pins[name]; ok && !pinned {
 				for _, f := range files {
 					id := pins.ID(f.Path, gw.AuthDirs)
 					if pin.Matches(id) || pin.SharedMatches(id) {

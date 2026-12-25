@@ -26,6 +26,9 @@ type Credential struct {
 	Path    string
 	ModTime time.Time
 	Data    map[string]any
+	// Reused is set when a sign-in was asked for and this one, made on the
+	// gateway's machine before, was taken
+	Reused bool
 }
 
 func (c *Credential) str(key string) string {

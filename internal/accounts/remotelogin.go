@@ -44,6 +44,7 @@ func remoteLogin(gwName string, a *config.Account, now func() time.Time, lio Log
 			return nil, fmt.Errorf("gateway %s: %w", gwName, err)
 		}
 		fmt.Fprintf(lio.Stdout, "The gateway is signed in to %s already, using that.\n", a.CopilotHost())
+		cred.Reused = true
 		return cred, nil
 	}
 

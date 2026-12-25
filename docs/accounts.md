@@ -141,6 +141,24 @@ If ay-bulkhead does not come up with the new config (an ay-bulkhead release that
 
 For a gateway with no local `config:` file (a remote gateway on `key_env`), the profile also gets `key_env: AY_KEY_<ACCOUNT>`: export the client key in the gateway's `access` block whose SHA-256 starts with the prefix `ay login` prints.
 
+## Accounts bound by a scope
+
+You can also bind an account in the gateway config yourself, with an ay-bulkhead scope that lists the key of the account's profile (`key_sha256`) and a pattern for its login:
+
+```yaml
+plugins:
+  configs:
+    account-scope:
+      scopes:
+        acme:
+          credentials: ["claude-*@acme.example.json"]
+          client_keys_sha256: ["<sha256 of the key>"]
+```
+
+`ay login` then makes no pin and no key and says so, and `ay doctor` names the scope. The login has to stay inside the scope, since every other key would reach it outside. When the account has a login that no pattern matches, `ay login` stops before the sign-in. When only the new file shows it, `ay login` removes that file again. Both say what to add to the scope. It also stops when account-scope is not active, when the key is in a second scope or a pin as well, when two scopes match the login, and when it cannot ask the gateway.
+
+An account whose login is in a scope, but whose profile has no key yet, gets no pin or key either: a pin of its own would not reach the login. Set `key_sha256` of its profile to a key of the scope.
+
 ## Pins for several accounts
 
 `ay key add <name> --accounts a,b` makes a pin called `<name>` that reaches several accounts. An account stands for what its own pin holds: its login file and its `extra_credentials`. A Console API key listed there is billed to whoever pays for it, and `ay key add` prints which ones come along.

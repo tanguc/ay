@@ -747,6 +747,7 @@ func remove(m *gateway.Mgmt, name, extra string, take func(*state, Pin) (bool, e
 type Status struct {
 	Plugin *gateway.Plugin
 	Pins   map[string]Pin
+	block  map[string]any
 }
 
 // Inspect reads the plugin state and its pins.
@@ -760,6 +761,7 @@ func Inspect(m *gateway.Mgmt) (*Status, error) {
 	if _, _, err := m.Get("plugins/configs/"+PluginID, &block); err != nil {
 		return nil, err
 	}
+	st.block = block
 	s := &state{plugins: map[string]any{"configs": map[string]any{PluginID: block}}}
 	for name := range obj(block, "pins") {
 		st.Pins[name], _ = s.pin(name)

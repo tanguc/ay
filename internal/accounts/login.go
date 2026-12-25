@@ -191,12 +191,24 @@ func Finish(c *config.Config, name string, stdout io.Writer) error {
 	return Store{}.Finish(c, name, stdout)
 }
 
+// WrongLogin is a sign-in that ended in another account.
+type WrongLogin struct {
+	Cred  *Credential
+	Whose string // without the address
+	text  string
+}
+
+func (e *WrongLogin) Error() string { return e.text }
+
 // mismatch names only the other credential's email domain, never the
 // address or the file name (which carries the address).
 func mismatch(c *config.Config, want string, other *Credential) error {
 	provider := c.Accounts[want].Provider
+	wrong := func(whose, format string, v ...any) error {
+		return &WrongLogin{Cred: other, Whose: whose, text: fmt.Sprintf(format, v...)}
+	}
 	if x := c.Accounts[want]; x.Org != "" && strings.EqualFold(x.Email, other.str("email")) {
-		return fmt.Errorf("%s signed in to another organization than account %s, which stays as it was. To use this one too, run ay login --provider %s and give it a name of its own",
+		return wrong("the same email in another organization", "%s signed in to another organization than account %s, which stays as it was. To use this one too, run ay login --provider %s and give it a name of its own",
 			x.Email, want, provider)
 	}
 	ident := Identity(provider, other)
@@ -212,10 +224,10 @@ func mismatch(c *config.Config, want string, other *Credential) error {
 		}
 	}
 	if c.Gateways[c.Accounts[want].Gateway].Remote {
-		return fmt.Errorf("the new %s credential belongs to %s, not %s, which stays as it was. To use this one too, run ay login --provider %s and give it a name of its own",
+		return wrong(whose, "the new %s credential belongs to %s, not %s, which stays as it was. To use this one too, run ay login --provider %s and give it a name of its own",
 			provider, whose, want, provider)
 	}
-	return fmt.Errorf("the new %s credential belongs to %s, not %s; move that %s-*.json out of %s and retry",
+	return wrong(whose, "the new %s credential belongs to %s, not %s; move that %s-*.json out of %s and retry",
 		provider, whose, want, provider, filepath.Dir(other.Path))
 }
 

@@ -293,30 +293,14 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at fun
 	}()
 	// -no-browser makes it print the address, which the user opens
 	lio := accounts.LoginIO{Remote: b.a.remote(c.Gateways[b.gw], nil), Ctx: ctx, Stdin: in, Stdout: out, Stderr: out, NoBrowser: true}
-	key := b.key
-	if err := b.a.rememberOrgs(c, b.gw, provider); err != nil {
-		return no, err
-	}
-	var cred *accounts.Credential
-	if key != "" {
-		cred, err = accounts.LoginAgain(c, key, b.a.now, lio)
-	} else {
-		cred, err = accounts.LoginNew(c, b.gw, provider, host, b.a.now, lio)
-	}
+	cred, ident, key, err := b.a.signInAccount(c, b.gw, provider, host, b.key, lio)
 	if err != nil {
 		if why := out.why(); why != "" && ctx.Err() == nil {
 			err = errors.New(why)
 		}
 		return no, err
 	}
-	ident, err := newIdentity(provider, cred)
-	if err != nil {
-		return no, err
-	}
 	b.cred, b.looked = cred, nil
-	if key == "" {
-		key = knownAccount(c, b.gw, provider, host, ident, accounts.Org(provider, cred))
-	}
 	if key != "" {
 		return ui.SignedIn{Identity: ident, Name: config.AccountName(key, provider), Known: true}, nil
 	}

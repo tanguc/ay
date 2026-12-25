@@ -146,17 +146,14 @@ func (a *app) login(args []string) error {
 		defer tty.Close()
 		return a.loginPages(tty, c, o, acct.Gateway, key)
 	}
-	if err := a.rememberOrgs(c, acct.Gateway, acct.Provider); err != nil {
-		return err
-	}
-	cred, err := accounts.LoginAgain(c, key, a.now, a.loginIO(c.Gateways[acct.Gateway]))
+	cred, ident, _, err := a.signInAccount(c, acct.Gateway, acct.Provider, "", key, a.loginIO(c.Gateways[acct.Gateway]))
 	if err != nil {
 		return err
 	}
 	if _, err := a.keep(key, acct.Gateway, acct.Provider, "", "", cred, nil); err != nil {
 		return err
 	}
-	a.loginSummary(key, accounts.Identity(acct.Provider, cred))
+	a.loginSummary(key, ident)
 	return nil
 }
 
@@ -225,20 +222,13 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 			}
 		}
 	}
-	if err := a.rememberOrgs(c, gw, o.provider); err != nil {
-		return err
-	}
-	cred, err := accounts.LoginNew(c, gw, o.provider, o.host, a.now, a.loginIO(c.Gateways[gw]))
-	if err != nil {
-		return err
-	}
-	ident, err := newIdentity(o.provider, cred)
+	cred, ident, owner, err := a.signInAccount(c, gw, o.provider, o.host, "", a.loginIO(c.Gateways[gw]))
 	if err != nil {
 		return err
 	}
 
 	name := o.name
-	if name == "" && knownAccount(c, gw, o.provider, o.host, ident, accounts.Org(o.provider, cred)) == "" {
+	if name == "" && owner == "" {
 		if name, err = a.askName(in, tty && !o.yes, c, ident, o.provider, o.host); err != nil {
 			return err
 		}
