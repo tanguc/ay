@@ -4,6 +4,7 @@
 package pins
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -76,6 +77,42 @@ func (s *Scope) Missing(want []string) []string {
 		}
 	}
 	return out
+}
+
+// ErrScopeKey means a change would take a client key away that a scope lists.
+// Other programs use such a key, and ay did not make it.
+var ErrScopeKey = errors.New("a scope lists the client key, so ay does not remove or replace it")
+
+// keyScope names a scope that lists one of the key hashes, "" for none.
+func keyScope(block map[string]any, sums []string) string {
+	for name, raw := range obj(block, "scopes") {
+		r, _ := raw.(map[string]any)
+		listed := strs(r["client_keys_sha256"])
+		if slices.ContainsFunc(sums, func(s string) bool { return has(listed, strings.TrimSpace(s)) }) {
+			return name
+		}
+	}
+	return ""
+}
+
+// ofScope is ErrScopeKey with the scope that lists a key of sums, nil when
+// none does.
+func ofScope(block map[string]any, sums []string) error {
+	if name := keyScope(block, sums); name != "" {
+		return fmt.Errorf("%w (scope %s)", ErrScopeKey, name)
+	}
+	return nil
+}
+
+// Replaceable is an error when a scope lists a key of pin name.
+func (v *View) Replaceable(name string) error {
+	list := slices.Clone(v.Pins[name].ClientKeysSHA256)
+	for _, m := range v.keys.Managed {
+		if m.Name == name {
+			list = append(list, sums(m)...)
+		}
+	}
+	return ofScope(v.block, list)
 }
 
 // ScopedAt names the scopes besides the default one that claim id. A pin in

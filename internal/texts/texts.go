@@ -154,6 +154,7 @@ const (
 // client keys
 const (
 	RemoveKey   = "Remove key %s from gateway %s? It reaches %s, and whoever uses it is refused from then on."
+	SignOut     = "Sign account %s out of gateway %s? Its key belongs to scope %s: every other program that uses this key loses the account too."
 	KeyStays    = "Nothing was removed."
 	PauseKey    = "Pause key %s on gateway %s? Whoever uses it is refused until you run ay key resume %s."
 	RenewKey    = "Give key %s on gateway %s a new key? The old one stops working at once; ay key renew %s --overlap 7d lets it work a week longer."

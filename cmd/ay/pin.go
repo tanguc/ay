@@ -255,8 +255,10 @@ func (a *app) writeProfile(c *config.Config, name, sum, keyEnv string, pick *acc
 }
 
 func (a *app) logout(args []string) error {
+	yes := slices.Contains(args, "--yes")
+	args = slices.DeleteFunc(slices.Clone(args), func(x string) bool { return x == "--yes" })
 	if len(args) != 1 {
-		return config.Usagef("usage: ay logout <account>")
+		return config.Usagef("usage: ay logout <account> [--yes]")
 	}
 	c, err := a.load()
 	if err != nil {
@@ -290,6 +292,19 @@ func (a *app) logout(args []string) error {
 		return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
 	default:
 		m.HTTP = a.http
+		if sum != "" {
+			st, err := pins.Inspect(m)
+			if err != nil {
+				return fmt.Errorf("gateway %s: %w", acct.Gateway, gateway.Problem(err))
+			}
+			scope, err := st.ScopeOf(sum)
+			if err != nil {
+				return fmt.Errorf("account %s on gateway %s: %w", name, acct.Gateway, err)
+			}
+			if scope != nil {
+				return a.logoutScope(c, name, scope, yes)
+			}
+		}
 		own := acct.ExtraCredentials
 		if cred, err := a.files(gw).Find(acct); err == nil {
 			own = append(slices.Clone(own), pins.Glob(cred.Path, gw.AuthDirs))
@@ -298,7 +313,7 @@ func (a *app) logout(args []string) error {
 		if err != nil {
 			return fmt.Errorf("pin %s on gateway %s: %w", pin, acct.Gateway, err)
 		}
-		if x := a.remote(gw, nil); x != nil && sum != "" {
+		if x := a.remote(gw, nil); x != nil && sum != "" && r.Scope == "" {
 			x.Forget(sum)
 		}
 		if r.Keys > 0 {
@@ -309,6 +324,9 @@ func (a *app) logout(args []string) error {
 				}
 			}
 			a.noteFirstKey(c, acct.Gateway, r)
+		}
+		if r.Scope != "" {
+			fmt.Fprintf(a.stdout, "%s: its client key stays, scope %s of gateway %s lists it\n", name, r.Scope, acct.Gateway)
 		}
 		if r.Pin {
 			fmt.Fprintf(a.stdout, "%s: pin %s removed\n", name, pin)

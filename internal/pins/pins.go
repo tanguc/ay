@@ -170,11 +170,12 @@ func (s *state) first(sum string) bool {
 }
 
 // plain is access.api-keys to write back, without the keys in drop. A key
-// with rules never gets in, there it would have none.
+// with rules never gets in, there it would have none. One that a scope lists
+// stays.
 func (s *state) plain(drop []string) (keys []string, gone int) {
 	for _, k := range s.keys {
 		h := sumOf(k)
-		if s.ruled(h) || has(drop, h) {
+		if s.ruled(h) || has(drop, h) && keyScope(s.block(), []string{h}) == "" {
 			gone++
 			continue
 		}
@@ -489,6 +490,11 @@ func ensureOnce(m *gateway.Mgmt, s *state, name, reuse string, plan func(*state)
 	if inEntry && found {
 		list = sums(s.rules[entry])
 	}
+	if inEntry && !found {
+		if err := ofScope(block, sums(s.rules[entry])); err != nil {
+			return nil, nil, err
+		}
+	}
 	keys, gone := s.plain(slices.DeleteFunc(slices.Clone(old.ClientKeysSHA256), func(h string) bool { return strings.EqualFold(strings.TrimSpace(h), res.Sum) }))
 	if exists && pluginsOn && enabled && has(require, PluginID) && found &&
 		(len(old.ClientKeysSHA256) == 1 || inEntry && gone == 0) && has(old.ClientKeysSHA256, res.Sum) &&
@@ -639,6 +645,8 @@ type Removed struct {
 	Kept     bool // a pin of that name is not the account's, left alone
 	First    bool // the gateway's first plain key was among them
 	NoPlain  bool // and none is left
+	// Scope lists a key that would have gone too, so it stays
+	Scope string
 }
 
 // Remove deletes pin name and its client keys (plus the key with sha256
@@ -681,12 +689,17 @@ func remove(m *gateway.Mgmt, name, extra string, take func(*state, Pin) (bool, e
 	// without its pin the entry is known by the profile's key alone
 	managed := entry >= 0 && !out.Kept && (exists || extra != "" && slices.Contains(sums(s.rules[entry]), extra))
 	if managed {
+		// the gateway takes the keys of the pin along
+		if err := ofScope(s.block(), append(sums(s.rules[entry]), drop...)); err != nil {
+			return nil, err
+		}
 		drop = nil
 	}
 	// the gateway's own key can be a profile's by hand. It loses no pin here
 	if extra != "" && !(managed && old.Has(extra)) && !s.first(extra) {
 		drop = append(drop, extra)
 	}
+	out.Scope = keyScope(s.block(), drop)
 	keys, gone := s.plain(drop)
 	if gone > 0 && !s.closed(keys) {
 		return nil, ErrOnlyKey

@@ -239,6 +239,9 @@ func removeRules(m *gateway.Mgmt, name string, total *Removed) error {
 	if _, pinned := s.pin(name); at < 0 || pinned {
 		return ErrNoPin
 	}
+	if err := ofScope(s.block(), sums(s.rules[at])); err != nil {
+		return err
+	}
 	_, err = m.DeleteConsumer(name)
 	if errors.Is(err, gateway.ErrLastKey) {
 		return ErrOnlyKey

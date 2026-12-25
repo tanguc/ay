@@ -321,3 +321,63 @@ func TestRemoteLoginOutsideTheScope(t *testing.T) {
 		t.Errorf("exit %d, %d sign-ins: %s", code, len(r.gw.Finished), r.errOut.String())
 	}
 }
+
+func TestLogoutBoundByScope(t *testing.T) {
+	p := newScopeHarness(t, "claude-*@acme.example.json")
+	p.login(t, "acme", "jane@acme.example")
+	p.login(t, "work", "me@example.com")
+	before, conf := p.gw.Config(), p.config(t).Profiles["claude-acme"].KeySHA256
+	logout := func(tty bool, answer string, args ...string) int {
+		p.out.Reset()
+		p.errOut.Reset()
+		p.app.isTTY = func() bool { return tty }
+		p.app.stdin = strings.NewReader(answer)
+		return p.app.main(append([]string{"logout", "acme"}, args...))
+	}
+	if code := logout(false, ""); code != 2 || !p.there(acmeLogin) || !strings.Contains(p.errOut.String(), "ay logout asks first") {
+		t.Errorf("no terminal: exit %d: %s", code, p.errOut.String())
+	}
+	if code := logout(true, "n\n"); code != exitLeft || !p.there(acmeLogin) || !strings.Contains(p.errOut.String(), "every other program that uses this key loses the account too") {
+		t.Errorf("no: exit %d: %s", code, p.errOut.String())
+	}
+	if code := logout(true, "y\n"); code != 0 || p.there(acmeLogin) || !strings.Contains(p.out.String(), "scope acme, its key and profile claude-acme stay") {
+		t.Errorf("yes: exit %d, there %v: %s%s", code, p.there(acmeLogin), p.out.String(), p.errOut.String())
+	}
+	if code := logout(false, "", "--yes"); code != 0 || !strings.Contains(p.out.String(), "nothing to remove") {
+		t.Errorf("again: exit %d: %s", code, p.errOut.String())
+	}
+	if !reflect.DeepEqual(p.gw.Config(), before) || !p.there("claude-me@example.com.json") {
+		t.Error("the gateway config or another login changed")
+	}
+	if prof := p.config(t).Profiles["claude-acme"]; prof == nil || prof.KeySHA256 != conf {
+		t.Errorf("profile %+v", prof)
+	}
+	if code := p.login(t, "acme", "jane@acme.example"); code != 0 || !strings.Contains(p.out.String(), noNewPin) {
+		t.Errorf("login: exit %d: %s", code, p.errOut.String())
+	}
+	// claimed twice: nothing is touched
+	p.gw.Set(scopesAt+"/other", scopeOf("codex-*"))
+	if code := logout(false, "", "--yes"); code != 1 || !p.there(acmeLogin) || !slices.Contains(clientKeys(p), any(scopeKey)) {
+		t.Errorf("two scopes: exit %d: %s", code, p.errOut.String())
+	}
+}
+
+func TestLogoutKeepsAKeyOfTheDefaultScope(t *testing.T) {
+	p := newScopeHarness(t, "x")
+	p.gw.Set(scopesAt, map[string]any{"personal": scopeOf("claude-*")})
+	os.WriteFile(p.auth(acmeLogin), []byte(`{"type":"claude","email":"jane@acme.example"}`), 0o600)
+	if code := p.app.main([]string{"logout", "acme"}); code != 0 || !slices.Contains(clientKeys(p), any(scopeKey)) || !strings.Contains(p.out.String(), "its client key stays, scope personal") {
+		t.Errorf("exit %d: %s%s", code, p.out.String(), p.errOut.String())
+	}
+}
+
+func TestKeyRenewKeepsAKeyOfAScope(t *testing.T) {
+	p := newScopeHarness(t, "claude-*@acme.example.json")
+	p.gw.Set("plugins/configs/account-scope/pins", map[string]any{"app": map[string]any{"credentials": []string{"x"}, "client_keys_sha256": []string{gateway.KeySum(scopeKey)}}})
+	for _, more := range [][]string{{}, {"--overlap", "7d"}} {
+		p.errOut.Reset()
+		if code := p.app.main(append([]string{"key", "renew", "app", "--yes"}, more...)); code != 1 || !strings.Contains(p.errOut.String(), "a scope lists the client key") || !slices.Contains(clientKeys(p), any(scopeKey)) {
+			t.Errorf("%v: exit %d: %s", more, code, p.errOut.String())
+		}
+	}
+}

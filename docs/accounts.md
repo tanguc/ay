@@ -157,6 +157,8 @@ plugins:
 
 `ay login` then makes no pin and no key and says so, and `ay doctor` names the scope. The login has to stay inside the scope, since every other key would reach it outside. When the account has a login that no pattern matches, `ay login` stops before the sign-in. When only the new file shows it, `ay login` removes that file again. Both say what to add to the scope. It also stops when account-scope is not active, when the key is in a second scope or a pin as well, when two scopes match the login, and when it cannot ask the gateway.
 
+`ay logout` removes only the login file. Other programs may use the same key, and they lose the account too, so it says that and asks first (`--yes` skips the question). The scope, its key and your profile stay, and `ay login` signs in again. No `ay` command removes or renews a client key that a scope lists.
+
 An account whose login is in a scope, but whose profile has no key yet, gets no pin or key either: a pin of its own would not reach the login. Set `key_sha256` of its profile to a key of the scope.
 
 ## Pins for several accounts

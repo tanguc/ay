@@ -6,11 +6,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/gateway"
 	"github.com/tanguc/ay/internal/pins"
+	"github.com/tanguc/ay/internal/texts"
 )
 
 // scopeGuard keeps the login of an account whose key an account-scope scope
@@ -220,4 +222,43 @@ func (a *app) scopeKey(m *gateway.Mgmt, st *pins.Status, s *pins.Scope, name, gw
 		return nil, fmt.Errorf("scope %s lists the key of the profile, but the gateway has no such client key; add it to access.api-keys, or set key_sha256 of the profile to another key of the scope", s.Name)
 	}
 	return &pins.Result{Sum: sum, State: keys.State(sum, "")}, nil
+}
+
+// logoutScope removes the login of an account that scope binds. The scope and
+// its key are not ay's: other programs use them. The profile stays, it is how
+// the next ay login finds the scope.
+func (a *app) logoutScope(c *config.Config, name string, scope *pins.Scope, yes bool) error {
+	acct := c.Accounts[name]
+	files := a.files(c.Gateways[acct.Gateway])
+	cred, err := files.Find(acct)
+	if errors.Is(err, accounts.ErrNotFound) {
+		fmt.Fprintf(a.stdout, "%s: not signed in to gateway %s, nothing to remove; scope %s and its key stay\n", name, acct.Gateway, scope.Name)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
+	}
+	all, err := files.Matching(acct)
+	if err != nil {
+		return fmt.Errorf("gateway %s: %w", acct.Gateway, err)
+	}
+	if !yes {
+		if err := a.confirm("logout", fmt.Sprintf(texts.SignOut, name, acct.Gateway, scope.Name), texts.KeyStays); err != nil {
+			return err
+		}
+	}
+	who, org := accounts.Identity(acct.Provider, cred), accounts.Org(acct.Provider, cred)
+	for _, f := range all {
+		// an account with no user or org in the config matches other people's too
+		if !strings.EqualFold(accounts.Identity(acct.Provider, f), who) || accounts.Org(acct.Provider, f) != org {
+			continue
+		}
+		if err := files.Remove(f); err != nil && !errors.Is(err, gateway.ErrNoFile) {
+			return fmt.Errorf("remove the login of %s from gateway %s: %w", name, acct.Gateway, err)
+		}
+	}
+	pname := c.AccountProfile(name)
+	fmt.Fprintf(a.stdout, "%s: signed out of gateway %s; programs that use the key of scope %s no longer reach this account\n", name, acct.Gateway, scope.Name)
+	fmt.Fprintf(a.stdout, "%s: scope %s, its key and profile %s stay; ay login %s signs in again\n", name, scope.Name, pname, pname)
+	return nil
 }

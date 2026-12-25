@@ -491,7 +491,7 @@ func (a *app) findKey(c *config.Config, o keyOpts, all bool) (keyGateway, error)
 // confirm asks a yes or no question on the terminal. no is what a no means.
 func (a *app) confirm(cmd, question, no string) error {
 	if a.isTTY == nil || !a.isTTY() {
-		return config.Usagef("ay key %s asks first; without a terminal, add --yes", cmd)
+		return config.Usagef("ay %s asks first; without a terminal, add --yes", cmd)
 	}
 	fmt.Fprint(a.stderr, question+" [y/N]: ")
 	ans, err := readLine(bufio.NewReader(a.stdin))
@@ -526,7 +526,7 @@ func (a *app) keyRemove(c *config.Config, o keyOpts) error {
 		if err != nil {
 			return err
 		}
-		if err := a.confirm(o.cmd, fmt.Sprintf(texts.RemoveKey, o.name, g.name, keyReach(c, g.name, ids, g.view, pin)), texts.KeyStays); err != nil {
+		if err := a.confirm("key "+o.cmd, fmt.Sprintf(texts.RemoveKey, o.name, g.name, keyReach(c, g.name, ids, g.view, pin)), texts.KeyStays); err != nil {
 			return err
 		}
 	}

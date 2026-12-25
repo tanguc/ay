@@ -141,7 +141,7 @@ func (a *app) stops(c *config.Config, g keyGateway, o keyOpts, question string) 
 	if users := a.keyProfiles(c, g.name, o.name, g.view.Pins[o.name]); len(users) > 0 {
 		question += " It is the key of profile " + strings.Join(users, ", ") + "."
 	}
-	return a.confirm(o.cmd, question, texts.KeySame)
+	return a.confirm("key "+o.cmd, question, texts.KeySame)
 }
 
 func (a *app) keyPause(c *config.Config, o keyOpts) error {
@@ -195,6 +195,9 @@ func (a *app) keyRenew(c *config.Config, o keyOpts) error {
 	g, _, err := a.ruleKey(c, o)
 	if err != nil {
 		return err
+	}
+	if err := g.view.Replaceable(o.name); err != nil {
+		return keyErr(g, o.name, err)
 	}
 	pin := g.view.Pins[o.name]
 	if overlap == 0 {
