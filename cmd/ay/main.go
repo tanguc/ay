@@ -129,6 +129,7 @@ type app struct {
 
 	source  *upgrade.Source                             // where new versions come from, nil = the public one
 	replace func(path string, argv, env []string) error // exec
+	wait    func(path string, argv, env []string) error // run it and go on, nil = replace
 
 	runTool     func(name string, args ...string) error // launchctl and systemctl, nil = none
 	goos        string                                  // empty: this system
@@ -164,6 +165,7 @@ func main() {
 		openURL: openBrowser,
 		managed: statusline.ManagedDirs,
 		replace: syscall.Exec,
+		wait:    waitFor,
 	}
 	if len(os.Args) == 2 && os.Args[1] == reportCmd {
 		time.AfterFunc(reportLimit, func() { os.Exit(0) })
@@ -303,6 +305,9 @@ func (a *app) finish(err error) int {
 	if errors.As(err, &no) {
 		fmt.Fprintf(a.stderr, "ay: "+texts.CannotAskHere+"\n", no)
 		return exitNoTerminal
+	}
+	if code := exitCode(0); errors.As(err, &code) {
+		return int(code)
 	}
 	a.noteFailure(err)
 	fmt.Fprintf(a.stderr, "ay: %v\n", err)

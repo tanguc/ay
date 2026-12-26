@@ -155,7 +155,22 @@ func TestUninstallEndsTheBackground(t *testing.T) {
 	if code := h.app.main([]string{"uninstall", "--dry-run"}); code != 0 || !h.app.inBackground() || !strings.Contains(h.out.String(), "would turn off the background looks") {
 		t.Errorf("--dry-run: exit %d, on %v\n%s", code, h.app.inBackground(), h.out.String())
 	}
+	// the installer asks before it purges, and stops at a no
 	ran = nil
+	h.app.wait = func(_ string, argv, _ []string) error { return exitCode(3) }
+	if code := h.app.main([]string{"uninstall", "--purge"}); code != 3 || !h.app.inBackground() || len(ran) != 0 {
+		t.Errorf("answered with no: exit %d, on %v, ran %v", code, h.app.inBackground(), ran)
+	}
+	h.app.wait = func(_ string, argv, _ []string) error { return nil }
+	if code := h.app.main([]string{"uninstall", "--yes"}); code != 0 || !h.app.inBackground() {
+		t.Errorf("this ay stayed: exit %d, on %v", code, h.app.inBackground())
+	}
+	h.app.wait = func(_ string, argv, _ []string) error {
+		if !h.app.inBackground() {
+			t.Error("the background looks ended before the installer did")
+		}
+		return os.Remove(h.app.exe)
+	}
 	if code := h.app.main([]string{"uninstall", "--yes"}); code != 0 || h.app.inBackground() || !slices.Contains(ran, "launchctl bootout") {
 		t.Errorf("exit %d, on %v, ran %v", code, h.app.inBackground(), ran)
 	}

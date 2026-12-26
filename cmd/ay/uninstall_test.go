@@ -53,3 +53,11 @@ func TestUninstallRefuses(t *testing.T) {
 		t.Errorf("nothing installed: exit %d, ran %v", code, h.ran)
 	}
 }
+
+func TestWaitFor(t *testing.T) {
+	for script, want := range map[string]error{"exit 0": nil, "exit 3": exitCode(3), "kill -TERM $$": exitCode(143)} {
+		if err := waitFor("/bin/sh", []string{"sh", "-c", script}, nil); err != want {
+			t.Errorf("%s: %v", script, err)
+		}
+	}
+}

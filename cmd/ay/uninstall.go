@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/launch"
@@ -50,20 +53,57 @@ func (a *app) uninstallCmd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("save the installer: %w", err)
 	}
-	if err := a.uninstallAgent(dry); err != nil {
-		return err
-	}
-	if !dry {
+	if dry {
+		if err := a.uninstallAgent(dry); err != nil {
+			return err
+		}
+	} else {
 		if !purge {
 			fmt.Fprintln(a.stdout, "Your settings and sign-ins stay; ay uninstall --purge deletes them too.")
 		}
 		fmt.Fprintf(a.stdout, "To install again: %s\n", installCommand)
 	}
-	return a.replace("/bin/bash", append([]string{"bash", path, "uninstall"}, args...), launch.EnvList(a.env))
+	argv, env := append([]string{"bash", path, "uninstall"}, args...), launch.EnvList(a.env)
+	if dry || !a.inBackground() {
+		return a.replace("/bin/bash", argv, env)
+	}
+	// it can ask and get a no, so the background looks end after it
+	run := a.wait
+	if run == nil {
+		run = a.replace
+	}
+	if err := run("/bin/bash", argv, env); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(a.exe); !errors.Is(err, os.ErrNotExist) {
+		return nil // this ay stays
+	}
+	return a.uninstallAgent(false)
 }
 
-// uninstallAgent ends the background looks of ay sync --background on. The
-// installer knows nothing of them, and they would run an ay that is gone.
+// exitCode ends ay as the program did that it ran, which has said why.
+type exitCode int
+
+func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+
+// waitFor runs a program with the terminal of ay. Ctrl-C is for the program.
+func waitFor(path string, argv, env []string) error {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sig)
+	cmd := &exec.Cmd{Path: path, Args: argv, Env: env, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
+	err := cmd.Run()
+	if e := (*exec.ExitError)(nil); errors.As(err, &e) {
+		if ws, ok := e.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return exitCode(128 + int(ws.Signal()))
+		}
+		return exitCode(e.ExitCode())
+	}
+	return err
+}
+
+// uninstallAgent ends the background looks of ay sync --background on, which
+// would run an ay that is gone. An older installer knows nothing of them.
 func (a *app) uninstallAgent(dry bool) error {
 	if !a.inBackground() {
 		return nil
