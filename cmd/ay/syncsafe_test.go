@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/tanguc/ay/internal/report"
 )
 
 // macOS says which link a process was started with, also when that link is in
@@ -57,4 +60,51 @@ func TestSyncRepairsLinksThatLoop(t *testing.T) {
 			t.Errorf("%s leads to %q, %v", n, got, err)
 		}
 	}
+}
+
+// config.yaml can be on a disk that is not always there
+func TestSyncWithoutTheDiskOfTheConfig(t *testing.T) {
+	h := newSyncHarness(t, strings.Replace(syncCfg, "profiles:\n", "default: glm\nprofiles:\n  claude-gmail: {model: zai/mine, label: MINE}\n", 1))
+	path, disk := h.app.env["AY_CONFIG"], filepath.Join(h.dir, "disk")
+	for _, usual := range []bool{false, true} {
+		if usual { // the same at the place where nobody has to name it
+			h.app.env["AY_CONFIG"] = ""
+			os.Symlink(filepath.Join(disk, "config.yaml"), filepath.Join(report.Dir(h.app.home), "config.yaml"))
+		} else {
+			os.Mkdir(disk, 0o755)
+			os.Rename(path, filepath.Join(disk, "config.yaml"))
+			os.Symlink(filepath.Join(disk, "config.yaml"), path)
+			os.Symlink("ay", filepath.Join(h.dir, "bin", "ay-claude-gmail")) // ay links made it
+			h.dev.Give("claude-bob", "sk-of-bob", "claude")
+			h.must(t, "connect")
+		}
+		os.Rename(disk, disk+"-away")
+		h.dev.Give("claude-gmail", "sk-of-gmail", "claude")
+		n := h.count(asked)
+		for _, args := range [][]string{nil, {"claude-gmail"}, {"list"}, {"sync"}, {"connect", h.gw.URL}} {
+			h.clock = h.clock.Add(5 * time.Minute)
+			if code := h.run(t, args...); code != 2 || h.plan != nil || !strings.Contains(h.errOut.String(), "is its disk connected?") {
+				t.Errorf("without the disk, %v: exit %d, %s", args, code, h.errOut.String())
+			}
+		}
+		if h.count(asked) != n {
+			t.Error("a look without the config")
+		}
+		h.dev.Take("claude-gmail")
+		h.run(t, "list")
+		os.Rename(disk+"-away", disk)
+		h.clock = h.clock.Add(5 * time.Minute)
+		h.must(t, "list")
+		h.expect(t, "with the disk again", "ay-claude-bob", "ay-claude-gmail")
+	}
+	if h.must(t); h.plan.Profile != "glm" {
+		t.Errorf("plain ay starts %s", h.plan.Profile)
+	}
+
+	// a path somebody named is not the same as no config
+	h.app.env["AY_CONFIG"] = filepath.Join(h.dir, "typo.yaml")
+	if code := h.run(t); code != 2 || h.plan != nil {
+		t.Errorf("a config that is not there: exit %d", code)
+	}
+	h.app.env["AY_CONFIG"] = path
 }

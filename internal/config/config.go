@@ -260,19 +260,31 @@ func DefaultPath(env map[string]string, home string) string {
 	if p := env["AY_CONFIG"]; p != "" {
 		return ExpandHome(p, home)
 	}
-	path := filepath.Join(home, ".config", "ay", "config.yaml")
+	path := homePath(home)
 	// TODO(remove after one release): read the pre-rename location when
 	// the new one is missing
-	if _, err := os.Stat(path); err != nil {
+	if None(path, home) {
 		if p := env["TOSUN_CONFIG"]; p != "" {
 			return ExpandHome(p, home)
 		}
 		old := filepath.Join(home, ".config", "tosun", "config.yaml")
-		if _, err := os.Stat(old); err == nil {
+		if _, err := os.Lstat(old); err == nil {
 			return old
 		}
 	}
 	return path
+}
+
+func homePath(home string) string { return filepath.Join(home, ".config", "ay", "config.yaml") }
+
+// None reports that there is no config at all: nothing at the usual place, and
+// nobody named another one. A link whose disk is not connected is something.
+func None(path, home string) bool {
+	if filepath.Clean(path) != homePath(home) {
+		return false
+	}
+	_, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // ExpandHome expands a leading ~ to home.
@@ -289,6 +301,9 @@ func ExpandHome(p, home string) string {
 // Load reads, parses and validates the config at path.
 func Load(path, home string) (*Config, error) {
 	data, err := os.ReadFile(path)
+	if to, link := os.Readlink(path); errors.Is(err, os.ErrNotExist) && link == nil {
+		return nil, Usagef("read config: %s is a link to %s, and nothing is there; is its disk connected?", path, to)
+	}
 	if err != nil {
 		return nil, Usagef("read config: %v", err)
 	}

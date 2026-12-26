@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -49,7 +48,7 @@ func (a *app) connect(args []string) error {
 	}
 	c, err := a.load()
 	if err != nil {
-		if _, no := os.Stat(config.DefaultPath(a.env, a.home)); !errors.Is(no, os.ErrNotExist) {
+		if !config.None(config.DefaultPath(a.env, a.home), a.home) {
 			return err
 		}
 		if c, err = config.Parse([]byte("version: 1\n"), a.home); err != nil {

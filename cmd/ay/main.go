@@ -324,7 +324,7 @@ func (a *app) load() (*config.Config, error) {
 	if a.home == "" {
 		return c, err
 	}
-	if _, no := os.Stat(path); err != nil && errors.Is(no, os.ErrNotExist) {
+	if err != nil && config.None(path, a.home) {
 		if f, _ := config.ReadSynced(a.syncDir()); len(f.Gateways) > 0 {
 			if c, err = config.Parse([]byte("version: 1\n"), a.home); c != nil {
 				c.Path = path
