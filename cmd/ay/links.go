@@ -170,7 +170,12 @@ func (a *app) linkProfile(c *config.Config, account, profile string) string {
 	} else if !onPath(d.Path, a.env["PATH"]) {
 		fmt.Fprintf(a.stdout, "%s: %s is not on PATH yet\n", account, d.Path)
 	}
-	renamed := links.Renamed(c, m)
+	// an old name can be the command of a key from a gateway now
+	all, err := a.load()
+	if err != nil {
+		return name
+	}
+	renamed := links.Renamed(all, links.Commands(all, reserved))
 	for _, old := range slices.Sorted(maps.Keys(renamed)) {
 		if !d.Ours(filepath.Join(d.Path, old)) ||
 			slices.ContainsFunc(renamed[old], func(now string) bool { return now != name && !a.link(d, account, now) }) {

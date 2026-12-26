@@ -465,3 +465,24 @@ func TestRemoteLoginAsTheConnectedPerson(t *testing.T) {
 		}
 	}
 }
+
+// ay login removes command names of older versions, and a gateway can have
+// given keys of just these names
+func TestRemoteLoginLeavesCommandsOfOtherKeys(t *testing.T) {
+	r, b := newRemoteLogin(t, remoteStarter(starterCfg))
+	r.gw.Devices = &testmgmt.Devices{Person: "Ada", Owners: 1, Allowed: true}
+	r.gw.Devices.Give("acme", "sk-of-acme", "claude")
+	r.gw.Devices.Give("claude-all", "sk-of-all", "claude")
+	r.app.connectPoll = time.Millisecond
+	if code := r.run(t, "connect"); code != 0 {
+		t.Fatal(r.errOut.String())
+	}
+	if code := r.login(t, b, "--provider", "claude", "--name", "acme"); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, r.out.String(), r.errOut.String())
+	}
+	for _, n := range []string{"ay-acme", "ay-claude-all", "ay-claude-acme"} {
+		if _, err := os.Lstat(filepath.Join(filepath.Dir(r.app.exe), n)); err != nil {
+			t.Errorf("%s is gone", n)
+		}
+	}
+}
