@@ -62,6 +62,7 @@ commands:
   connect [gateway] [flags]       connect this computer to a gateway: the keys that are for you there
                                   become commands here, and stay up to date
                                   flags: --again, --no-browser
+  disconnect <gateway> [--yes]    remove the keys and commands a gateway gave this computer
   sync                            look for new, renewed and gone keys right now; ay also does that
                                   at every start. --background on|off looks every 2 minutes too
   models [account] [flags]        show which models an account uses, or change them
@@ -209,7 +210,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "sync"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "disconnect", "sync"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -227,7 +228,7 @@ func (a *app) main(args []string) int {
 	case "run", "list":
 		a.lookFirst()
 	case "login", "logout", "setup", "models": // at work on the accounts themselves; the next start looks
-	case "sync", "connect", "uninstall", "statusline", "mcp", "version", "help":
+	case "sync", "connect", "disconnect", "uninstall", "statusline", "mcp", "version", "help":
 	default:
 		if slices.Contains(reserved, cmd) {
 			a.startSync()
@@ -272,6 +273,8 @@ func (a *app) main(args []string) int {
 		err = a.key(rest)
 	case "connect":
 		err = a.connect(rest)
+	case "disconnect":
+		err = a.disconnect(rest)
 	case "sync":
 		err = a.syncCommand(rest)
 	case "logs":

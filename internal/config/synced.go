@@ -219,7 +219,7 @@ func (c *Config) AddSynced(dir string) {
 			why := ""
 			switch {
 			case g == nil:
-				why = "gateway " + gw + " is not in the config any more"
+				why = "gateway " + gw + " is not in the config any more; ay disconnect " + gw + " removes what is left of it"
 			case !SameURL(g.URL, sg.URL):
 				why = "gateway " + gw + " has another address now; run ay connect " + gw
 			default:

@@ -46,15 +46,9 @@ func (a *app) connect(args []string) error {
 	if a.home == "" {
 		return errors.New("there is no home folder to keep the keys in")
 	}
-	c, err := a.load()
+	c, err := a.loadAny()
 	if err != nil {
-		if !config.None(config.DefaultPath(a.env, a.home), a.home) {
-			return err
-		}
-		if c, err = config.Parse([]byte("version: 1\n"), a.home); err != nil {
-			return err
-		}
-		c.AddSynced(a.syncDir())
+		return err
 	}
 	gw, err := connectTo(c, target)
 	if err != nil {
@@ -67,7 +61,10 @@ func (a *app) connect(args []string) error {
 			who = " as " + known.Person.Shown()
 		}
 		fmt.Fprintf(a.stdout, "This computer is connected to gateway %s already%s. To connect it anew: ay connect %s --again\n", gw.Name, who, gw.Name)
-		return a.syncNow(gw.Name)
+		if err := a.syncNow(gw.Name); err != nil {
+			return err
+		}
+		return a.offerReplace(gw.Name)
 	}
 
 	d := &gateway.Device{URL: gw.URL, HTTP: a.http}
@@ -99,6 +96,9 @@ func (a *app) connect(args []string) error {
 	}
 	fmt.Fprintf(a.stdout, "Connected as %s.\n", who.Shown())
 	if err := a.syncNow(gw.Name); err != nil {
+		return err
+	}
+	if err := a.offerReplace(gw.Name); err != nil {
 		return err
 	}
 	return a.offerBackground()
@@ -399,7 +399,7 @@ func (a *app) doctorSync(c *config.Config, report func(bool, string, ...any)) {
 			switch {
 			case g.Problem == syncEnded:
 				report(false, "%s", syncProblem(n, g))
-			case g.Problem != "":
+			case syncProblem(n, g) != "":
 				note("%s", syncProblem(n, g))
 			case gw.Synced:
 				report(false, "gateway %s: this computer is not connected; run ay connect %s", n, n)
@@ -414,7 +414,7 @@ func (a *app) doctorSync(c *config.Config, report func(bool, string, ...any)) {
 		case errors.Is(err, gateway.ErrDeviceOver):
 			report(false, "%s", syncProblem(n, &syncedGateway{Problem: syncEnded}))
 		case err != nil && a.onlyConnected(c, gw):
-			report(false, "gateway %s: %v", n, err)
+			report(false, "gateway %s: %v; if it is gone for good, run ay disconnect %s", n, err, n)
 		case err != nil:
 			note("gateway %s: no look at the keys for this computer: %v", n, err)
 		default:
@@ -438,6 +438,7 @@ func (a *app) doctorSync(c *config.Config, report func(bool, string, ...any)) {
 		}
 		report(true, "profile %s from gateway %s%s", n, p.Gateway, state)
 	}
+	a.doctorLeft(c, note)
 	for _, k := range slices.SortedFunc(maps.Keys(c.Synced.Hidden), func(x, y [2]string) int { return slices.Compare(x[:], y[:]) }) {
 		note("no command for %s from gateway %s: %s", k[1], k[0], c.Synced.Hidden[k])
 	}

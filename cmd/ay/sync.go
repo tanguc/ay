@@ -59,6 +59,7 @@ const (
 	syncEnded  = "ended"
 	syncFull   = "full"
 	syncLost   = "lost" // the answer to connecting by itself
+	syncLeft   = "left" // by ay disconnect
 )
 
 // yours reports a problem that only the user can end.
@@ -274,7 +275,7 @@ func (a *app) look(ctx context.Context, how syncHow) ([]*syncLook, error) {
 				return nil, err
 			}
 		}
-		if l.token == "" && l.st.Problem == syncLost && !how.asked {
+		if l.token == "" && (l.st.Problem == syncLeft || l.st.Problem == syncLost && !how.asked) {
 			continue
 		}
 		if !how.asked {
@@ -815,7 +816,7 @@ func (a *app) connectsSoon(c *config.Config) bool {
 	return slices.ContainsFunc(a.syncTargets(c, ""), func(l *syncLook) bool {
 		g := st.of(l.name, l.gw.URL)
 		held := g.Hold.After(now) && !g.Hold.After(now.Add(syncHold))
-		return l.token == "" && !held && g.Problem != syncEnded && g.Problem != syncLost
+		return l.token == "" && !held && g.Problem != syncEnded && g.Problem != syncLost && g.Problem != syncLeft
 	})
 }
 
@@ -885,7 +886,7 @@ func (a *app) sayOnce() {
 // did.
 func syncProblem(name string, g *syncedGateway) string {
 	switch g.Problem {
-	case "":
+	case "", syncLeft:
 		return ""
 	case syncEnded:
 		return "gateway " + name + " does not know this computer any more. Its commands stay, but get no changes; to connect again, run ay connect " + name

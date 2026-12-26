@@ -419,6 +419,12 @@ func (m *Mgmt) GiveUser(name, person string) error {
 // The token and the keys of a computer are files next to the management key,
 // 0600, bound to the address they came from.
 
+// The names of the files are the gateway's with these.
+const (
+	TokenEnd = ".device-token"
+	KeysEnd  = ".synced-keys"
+)
+
 type tokenFile struct {
 	URL   string `json:"url"`
 	Token string `json:"token"`
@@ -429,8 +435,8 @@ type keysFile struct {
 	Keys []string `json:"keys"`
 }
 
-func tokenPath(dir, gw string) string { return filepath.Join(dir, gw+".device-token") }
-func keysPath(dir, gw string) string  { return filepath.Join(dir, gw+".synced-keys") }
+func tokenPath(dir, gw string) string { return filepath.Join(dir, gw+TokenEnd) }
+func keysPath(dir, gw string) string  { return filepath.Join(dir, gw+KeysEnd) }
 
 func readOwn(path string, out any) bool {
 	st, err := os.Stat(path)
