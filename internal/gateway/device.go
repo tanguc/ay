@@ -387,10 +387,10 @@ func (d *Device) KeyModels(ctx context.Context, key string) (ids []string, limit
 	return ids, limits, nil
 }
 
-// GiveUser makes person the user of a client key that was just made.
+// GiveUser adds person to the users of a client key.
 func (m *Mgmt) GiveUser(name, person string) error {
 	path := "/v8/management/consumers/" + url.PathEscape(name) + "/users"
-	resp, data, err := m.do(http.MethodPut, path+"?force=true", map[string][]string{"users": {person}}, "")
+	resp, data, err := m.do(http.MethodPatch, path, map[string][]string{"add": {person}, "remove": {}}, "")
 	if err != nil {
 		return err
 	}

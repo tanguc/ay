@@ -128,7 +128,7 @@ func (d *Devices) serve(w http.ResponseWriter, r *http.Request, managementKey st
 	}
 	var body struct {
 		Name, Secret, Revision string
-		Users                  []string
+		Add, Remove            []string
 	}
 	if r.Method != http.MethodGet {
 		json.NewDecoder(r.Body).Decode(&body)
@@ -152,11 +152,13 @@ func (d *Devices) serve(w http.ResponseWriter, r *http.Request, managementKey st
 			refuse(http.StatusUnauthorized, "invalid_key")
 		} else if d.Owners != 1 {
 			refuse(http.StatusConflict, "choose_person")
+		} else if users && (r.Method != http.MethodPatch || body.Remove == nil) {
+			refuse(http.StatusBadRequest, "invalid_body")
 		} else if users {
 			if d.Users == nil {
 				d.Users = map[string][]string{}
 			}
-			d.Users[strings.TrimSuffix(strings.TrimPrefix(path, "/v8/management/consumers/"), "/users")] = body.Users
+			d.Users[strings.TrimSuffix(strings.TrimPrefix(path, "/v8/management/consumers/"), "/users")] = body.Add
 			reply(w, http.StatusOK, map[string]string{"status": "ok"})
 		} else {
 			give()
