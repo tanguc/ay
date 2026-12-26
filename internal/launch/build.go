@@ -282,13 +282,14 @@ func Build(in Input) (*Plan, error) {
 			files.Remote = in.Remote(gw)
 		}
 	}
-	key, state, err := ClientKey(name, p, gwName, gw, cfgPath, in.Env, files.Remote)
+	key, state, err := ClientKey(c, name, p, gwName, gw, cfgPath, in.Env, files.Remote)
 	if err != nil {
 		return nil, err
 	}
 	if pr := state.Problem(in.Now); pr != nil {
 		say := fmt.Sprintf("the client key of profile %s %s; %s", name, pr.Text, KeyFix(c, name, p, pr))
-		if pr.Blocked {
+		// for one that a gateway gave, ay knows how it was at the last look
+		if pr.Blocked && p.Synced == nil {
 			return nil, errors.New(say)
 		}
 		plan.Notices = append(plan.Notices, "warning: "+say)
@@ -344,7 +345,7 @@ func Build(in Input) (*Plan, error) {
 		child["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(window)
 		child["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = strconv.Itoa(pct)
 	}
-	setNames(c, p, models, child)
+	setNames(c, name, p, models, child)
 
 	loginOK := false
 	if p.Account != "" {
@@ -385,9 +386,17 @@ func Build(in Input) (*Plan, error) {
 // ClientKey is the key a profile sends: its key_env, else the gateway
 // client key whose sha256 is key_sha256, else the gateway's first key. r
 // has the keys of a remote gateway, nil for one on this machine. The state is
-// nil when the key has no rules or ay cannot know without asking.
-func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway, cfgPath string, env map[string]string, r *gateway.Remote) (string, *gateway.KeyState, error) {
+// nil when the key has no rules or ay cannot know without asking. A key that
+// a gateway gave this computer is in a file of its own.
+func ClientKey(c *config.Config, name string, p *config.Profile, gwName string, gw *config.Gateway, cfgPath string, env map[string]string, r *gateway.Remote) (string, *gateway.KeyState, error) {
+	given := func() string { return gateway.SyncedKey(c.Synced.Dir, gwName, gw.URL, p.KeySHA256) }
 	switch {
+	case p.Synced != nil:
+		key := given()
+		if key == "" {
+			return "", nil, fmt.Errorf("the key of %s from gateway %s is not on this computer, or has just changed; run ay sync, then start it again", name, gwName)
+		}
+		return key, &gateway.KeyState{Name: name, Paused: p.Synced.Paused, ExpiresAt: p.Synced.EndsAt}, nil
 	case p.KeyEnv != "":
 		key := strings.TrimSpace(env[p.KeyEnv])
 		if key == "" {
@@ -397,6 +406,8 @@ func ClientKey(name string, p *config.Profile, gwName string, gw *config.Gateway
 			return "", nil, fmt.Errorf("profile %s: $%s does not match key_sha256", name, p.KeyEnv)
 		}
 		return key, nil, nil
+	case r != nil && p.KeySHA256 != "" && given() != "":
+		return given(), nil, nil
 	case r != nil && (p.KeySHA256 != "" || gw.KeyEnv == ""):
 		key, err := r.ClientKey(p.KeySHA256)
 		if err != nil {
@@ -451,14 +462,17 @@ func loginToken(a *config.Account, files accounts.Store, now time.Time) (string,
 // setNames fills the /model picker labels. A profile with an account gets
 // "Opus 5.5 (<label>)" per slot, from the model id and its label (else the
 // account or pool name); others get the label as is. names: wins.
-func setNames(c *config.Config, p *config.Profile, models config.Models, env map[string]string) {
+func setNames(c *config.Config, profile string, p *config.Profile, models config.Models, env map[string]string) {
 	for _, t := range config.Tiers {
 		id := models.Get(t)
 		if id == "" {
 			continue
 		}
 		name, desc := p.Label, p.Description
-		if p.Account != "" {
+		switch {
+		case p.Synced != nil:
+			name = fmt.Sprintf("%s (%s)", config.PrettyName(strings.TrimSuffix(id, "[1m]")), p.Synced.Label(profile))
+		case p.Account != "":
 			label := p.Label
 			if label == "" {
 				label = config.AccountName(p.Account, c.Accounts[p.Account].Provider)
@@ -521,6 +535,8 @@ func argv(c *config.Config, p *config.Profile, effort string, user []string) []s
 // KeyFix says what to do about the key of a profile.
 func KeyFix(c *config.Config, name string, p *config.Profile, pr *gateway.KeyProblem) string {
 	switch {
+	case p.Synced != nil:
+		return "whoever runs gateway " + p.Gateway + " can change that"
 	case pr.Replaced && p.Account != "":
 		return "run ay login " + c.AccountProfile(p.Account)
 	case pr.Replaced:

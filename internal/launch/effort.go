@@ -16,7 +16,8 @@ import (
 // it to claude code: for other providers, and when the user chose one.
 func startEffort(c *config.Config, p *config.Profile, args []string, env map[string]string, home string) string {
 	a := c.Accounts[p.Account]
-	if a == nil || a.Provider != "claude" || env["CLAUDE_CODE_EFFORT_LEVEL"] != "" {
+	claude := a != nil && a.Provider == "claude" || p.Synced != nil && p.Synced.Provider == "claude"
+	if !claude || env["CLAUDE_CODE_EFFORT_LEVEL"] != "" {
 		return ""
 	}
 	for _, list := range [][]string{p.ClaudeArgs, args} {

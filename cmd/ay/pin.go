@@ -377,7 +377,7 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 	lists := map[string]*gateway.Keys{}
 	for _, n := range c.ProfileNames() {
 		p := c.Profiles[n]
-		if p.KeySHA256 == "" && p.KeyEnv == "" {
+		if p.KeySHA256 == "" && p.KeyEnv == "" || p.Synced != nil {
 			continue
 		}
 		gwName := c.GatewayFor(p)
@@ -385,7 +385,7 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 		if r != nil && r.Err != nil {
 			continue
 		}
-		key, _, err := launch.ClientKey(n, p, gwName, gw, gw.Config, a.env, r)
+		key, _, err := launch.ClientKey(c, n, p, gwName, gw, gw.Config, a.env, r)
 		if err != nil {
 			report(false, "profile %s key: %v", n, err)
 			continue

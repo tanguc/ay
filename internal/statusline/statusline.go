@@ -222,6 +222,12 @@ func Segment(d *Data) string {
 		}
 		return s
 	}
+	if k := p.Synced; k != nil {
+		if s := providers[config.ProviderID(k.Provider)]; s != "" {
+			return s + " " + printable(k.Label(name))
+		}
+		return label
+	}
 	// claude_models are Claude's, by the way the profile is written
 	if p.Models != nil && strings.HasPrefix(p.Models.Opus, "{") || strings.HasPrefix(p.Model, "{") {
 		return "Claude"
