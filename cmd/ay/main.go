@@ -373,11 +373,23 @@ func (a *app) plan(args []string, cmd string) (*launch.Plan, error) {
 	return a.build(c, profile, args[1:])
 }
 
-// ownName is the ay next to exe when exe is one of its commands: macOS names
-// the link a process was started with, and that link can be renamed meanwhile.
+// ownName is the ay behind exe when exe is one of its commands: macOS names
+// the link a process was started with. A command in a links_dir has no ay next
+// to it, and a command that pointed at a command would point at itself one day.
 func ownName(exe string) string {
-	if ay := filepath.Join(filepath.Dir(exe), "ay"); exe != "" && sameFile(exe, ay) {
-		return ay
+	for at, n := exe, 0; at != "" && n < 40; n++ {
+		dir := filepath.Dir(at)
+		if ay := filepath.Join(dir, "ay"); sameFile(at, ay) {
+			return ay
+		}
+		to, err := os.Readlink(at)
+		if err != nil || !strings.HasPrefix(filepath.Base(at), links.Prefix) {
+			return at
+		}
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(dir, to)
+		}
+		at = to
 	}
 	return exe
 }

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/tanguc/ay/internal/config"
 )
@@ -163,7 +164,7 @@ func same(a, b string) bool {
 }
 
 // Ours says whether path is a symlink to an ay binary: one named ay, the
-// running one, or an ay command of the same dir that is gone.
+// running one, or an ay command of the same dir that is gone or leads back here.
 func (d Dir) Ours(path string) bool {
 	st, err := os.Lstat(path)
 	if err != nil || st.Mode()&fs.ModeSymlink == 0 {
@@ -177,7 +178,8 @@ func (d Dir) Ours(path string) bool {
 		return true
 	}
 	r, err := filepath.EvalSymlinks(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	_, loop := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(loop, syscall.ELOOP) {
 		if !filepath.IsAbs(t) {
 			t = filepath.Join(filepath.Dir(path), t)
 		}
