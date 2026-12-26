@@ -155,8 +155,9 @@ func sameURL(a, b string) bool {
 }
 
 // overrides applies inherited AY_GATEWAY_URL and AY_GATEWAY_CONFIG,
-// ignoring (and dropping) those that would cross an isolation boundary.
-func overrides(c *config.Config, gwName string, gw *config.Gateway, in Input, child map[string]string, notices *[]string) (url, cfgPath string) {
+// ignoring (and dropping) those that would cross an isolation boundary or take
+// the key a gateway gave to another one.
+func overrides(c *config.Config, p *config.Profile, gwName string, gw *config.Gateway, in Input, child map[string]string, notices *[]string) (url, cfgPath string) {
 	url, cfgPath = gw.URL, gw.Config
 	envURL := in.Env["AY_GATEWAY_URL"]
 	envCfg := config.ExpandHome(in.Env["AY_GATEWAY_CONFIG"], in.Home)
@@ -179,6 +180,8 @@ func overrides(c *config.Config, gwName string, gw *config.Gateway, in Input, ch
 	cfgOwner := isolatedBy(func(g *config.Gateway) bool { return envCfg != "" && g.Config == envCfg })
 	if envURL != "" {
 		switch {
+		case p.Synced != nil && !sameURL(envURL, gw.URL):
+			ignore("AY_GATEWAY_URL", "the key of this profile is for gateway "+gwName+" alone")
 		case gw.Isolated && !sameURL(envURL, gw.URL):
 			ignore("AY_GATEWAY_URL", "this profile uses isolated gateway "+gwName)
 		case !gw.Isolated && urlOwner != "":
@@ -271,7 +274,7 @@ func Build(in Input) (*Plan, error) {
 
 	gwName := c.GatewayFor(p)
 	gw := c.Gateways[gwName]
-	url, cfgPath := overrides(c, gwName, gw, in, child, &plan.Notices)
+	url, cfgPath := overrides(c, p, gwName, gw, in, child, &plan.Notices)
 	if p.GatewayURL != "" {
 		url = p.GatewayURL
 	}

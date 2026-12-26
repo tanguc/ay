@@ -49,4 +49,9 @@ func TestSyncedProfile(t *testing.T) {
 			t.Errorf("%s: notices %q", name, p.Notices)
 		}
 	}
+
+	// the key is not for another gateway, whatever the session says
+	if p := f.build(t, "claude-gmail", map[string]string{"AY_GATEWAY_URL": "http://other.example"}); p.Env["ANTHROPIC_BASE_URL"] != "http://127.0.0.1:8317" || !hasNotice(p, "ignoring inherited AY_GATEWAY_URL") {
+		t.Errorf("the key goes to %s, notices %q", p.Env["ANTHROPIC_BASE_URL"], p.Notices)
+	}
 }
