@@ -48,6 +48,15 @@
 | `ay: several accounts are called work, use one of: ...` (exit 2) | A Claude and a ChatGPT account, for example, share the name. Use one of the full names it lists. |
 | `no profile written, ay found no models for this account` | The gateway lists no model for it that `ay` knows, or has not asked the provider yet. Run `ay login <account>` again, or write the profile it prints. |
 | `signing in to Gemini needs your own Google OAuth client` (exit 2) | Set the variables it names (see [Gemini](accounts.md#gemini)). |
+| `gateway main does not know this computer any more` | Somebody took it away in the back office, or it was not used for 90 days. Run `ay connect main`. The commands work as long as their keys do. |
+| `gateway main cannot tell by itself whose computer this is` | It does not have exactly one owner. Run `ay connect main` and say yes in the back office. |
+| `nobody said yes in time` | The code works for 10 minutes. Run `ay connect` again. |
+| `gateway main has as many computers of yours as it allows` | A person can connect 10. Take one away in the back office of the gateway, under your name and Computers, then run `ay sync`. |
+| `no command for claude-x from gateway main` | The rest of the line says why. A key without an account, or one that is paused, gets its command by itself once it works. |
+| `gateway main does not hand out keys to computers` | It is too old, or its back office is off. `ay` asks again after a day, `ay sync` right away. |
+| `no ay-claude-gmail command: ...` from `ay sync` | Something else has that name. Rename it and run `ay sync`, or use `ay run claude-gmail`. |
+| `the default profile claude-gmail is gone` | The gateway took its key back. Choose another one with `ay default <name>`. |
+| `claude-gmail comes from gateway main, and ay keeps it as it is there` | Its models and its sign-out are not decided here. See [Connecting a computer](commands.md#connecting-a-computer) for models of your own. |
 | `the client key of profile claude-work is paused` or `expired on ...` | The gateway refuses the key because of a rule. Run `ay key resume <name>`, or `ay key limits <name> --expires <date>`; `ay login` keeps the rule. |
 | `the client key of profile claude-work was replaced by a new one ...` | The key was renewed on the gateway. Run `ay login claude-work` to change the profile to the new one. |
 | `gateway main refuses its client key, which has rules` | The gateway went back to 0.6 or earlier, which does not know rules and refuses such keys. Update it, or run `ay login <account>` for a key without rules. |

@@ -68,13 +68,17 @@ To update, repeat the same steps. The binary is replaced in place; the config an
 | `~/.config/ay/no-auto-upgrade` | an empty file that turns automatic updates off | `ay upgrade --auto off` |
 | `~/.config/ay/report-state.json` | when the last error report was sent, and hashes of the errors in it | `ay`, when it sends one; safe to delete |
 | `~/.config/ay/no-telemetry` | an empty file that turns error reports off | you, or the installer with `--no-telemetry` |
-| `~/.local/bin/ay-*` (next to the binary, or `links_dir`) | one symlink to `ay` per profile | `ay links` and `ay login`; `ay logout` and `ay links --remove` remove them |
+| `~/.local/bin/ay-*` (next to the binary, or `links_dir`) | one symlink to `ay` per profile | `ay links`, `ay login` and each look for keys; `ay logout` and `ay links --remove` remove them |
 | `~/.zshrc` / `~/.bashrc` | the `PATH` line, and the optional `eval "$(ay shell-init ...)"` line | you, at install; `ay` never edits rc files |
 | `~/.config/ay/<gateway>.client-keys` | only for a gateway with `remote: true`: the client keys used here, mode 0600 | a start, `ay login` |
+| `~/.config/ay/synced.yaml` | the profiles of the keys a [gateway gives this computer](commands.md#connecting-a-computer), with hashes and no key | each look for changes; a change by hand is lost |
+| `~/.config/ay/<gateway>.device-token`, `<gateway>.synced-keys` | the token of this computer and those keys, mode 0600, used only for the address they came from | `ay connect`, and each look; removed with the last key |
+| `~/.config/ay/sync-state.json`, `sync-said.json`, `sync.lock`, `~/Library/Caches/ay/sync.stamp`, `sync.slow` | the last look, which commands it made, what a start has told you, and a lock. `.ay-sync-*.tmp` next to them is a copy in the making; the next look deletes one that a crash left | each look |
+| `~/Library/LaunchAgents/com.tanguc.ay-sync.plist`, or `ay-sync.service` and `ay-sync.timer` in `~/.config/systemd/user` | the background looks, without any key | `ay sync --background on`; `ay sync --background off` and `ay uninstall` remove them |
 | each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |
 | `.ay-*.tmp` next to a credential | temporary copy, renamed over the credential or deleted within the same run | `ay fix-aliases`; only a crash can leave one |
 
-`ay` creates no other files, and leaves nothing running: the processes that send error reports and install updates end by themselves. Released versions send [error reports](commands.md#error-reports), look for [new versions](commands.md#updating) on GitHub once an hour at most, and download the installer for `ay upgrade` and automatic updates. All other network calls go to the configured gateway URLs: the `GET /v1/models` that `ay doctor` sends (a launch too, but only while no credential is in the auth dirs), and the management API calls of `ay login`, `ay logout` and `ay doctor`.
+`ay` creates no other files, and leaves nothing running unless you turn on `ay sync --background`: the processes that send error reports, install updates and look for keys end by themselves. Released versions send [error reports](commands.md#error-reports), look for [new versions](commands.md#updating) on GitHub once an hour at most, and download the installer for `ay upgrade` and automatic updates. All other network calls go to the configured gateway URLs: the `GET /v1/models` that `ay doctor` sends (a launch too, but only while no credential is in the auth dirs), the management API calls of `ay login`, `ay logout` and `ay doctor`, and the looks for keys on a gateway this computer is connected to.
 
 `ay` needs no `sudo` for anything. Credential files are rewritten with mode 0600.
 
@@ -82,6 +86,7 @@ To update, repeat the same steps. The binary is replaced in place; the config an
 
 ```sh
 ay logout <account>            # for each account: removes its key and pin from the gateway
+ay sync --background off
 ay links --remove
 rm ~/.local/bin/ay
 rm -r ~/.config/ay

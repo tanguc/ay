@@ -52,6 +52,8 @@ The installer sends install statistics that are stored with your IP address; add
 | `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email. Signing in again with the same account renews it and keeps your settings |
 | `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
 | `ay key add <name> --accounts a,b` | make a client key for an app or another person that reaches only these accounts. `ay key list` shows them, `ay key remove <name>` takes one back. `ay key pause`, `renew` and `limits` control one |
+| `ay connect [gateway]` | connect this computer to a gateway, yours or one somebody runs for you: the keys that are for you there become commands here (see [Another computer](#another-computer)) |
+| `ay sync` | look for new, renewed and gone keys right now |
 | `ay upgrade` | update `ay`, the gateway and the other parts you have |
 | `ay uninstall` | remove everything the installer added; `--purge` deletes settings and sign-ins too |
 | `ay doctor` | check the config, Claude Code, the gateway and every account |
@@ -90,6 +92,16 @@ For each account, `ay login` creates a separate client key on the gateway, and [
 
 An app or another person gets a key of its own from [`ay key add`](docs/commands.md#client-keys), for the accounts you name.
 
+## Another computer
+
+A gateway knows which client keys are yours. Connect a computer to it once, and each of those keys is a command there:
+
+```sh
+ay connect https://ay.acme.example
+```
+
+`ay` shows a code and opens the gateway's back office, where you sign in and say yes. From then on `ay` looks for changes at every start and while a session is open: a new key gets its command, a renewed one keeps it, and the command of a key that was taken away goes. Your `config.yaml` stays as it is. [docs/commands.md](docs/commands.md#connecting-a-computer) has the details.
+
 ## Update
 
 ```sh
@@ -126,7 +138,7 @@ More messages are in [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## What it touches
 
-`ay` works as your own user, without `sudo`. It writes its config, a small version cache, a list of its own recent errors, the `ay-*` links, and the keys and account settings it adds to the gateway. It never edits your shell files, and stores only the hash of a client key. Released versions send error reports to `ay-telemetry.driftops.cloud`: the install ID the installer made, versions, macOS version, processor type, and recent error messages with prompts, keys, emails and names taken out. They are stored with your IP address; `AY_TELEMETRY=0`, `DO_NOT_TRACK=1` or an empty file `~/.config/ay/no-telemetry` turns them off, and `ay logs --sent-preview` shows the next one. While you use `ay`, a background process looks for a new version on GitHub once an hour at most and [installs it](#update); `ay upgrade --auto off` turns that off. `ay doctor` and `ay logs` look too, once a day at most. Its other network calls go to your gateway, but for `ay upgrade`. [docs/install.md](docs/install.md#files) lists each file.
+`ay` works as your own user, without `sudo`. It writes its config, a small version cache, a list of its own recent errors, the `ay-*` links, and the keys and account settings it adds to the gateway. It never edits your shell files, and puts no client key in it, only hashes. The keys a [gateway gives this computer](#another-computer) and the token for them are in files only you can read. Released versions send error reports to `ay-telemetry.driftops.cloud`: the install ID the installer made, versions, macOS version, processor type, and recent error messages with prompts, keys, emails and names taken out. They are stored with your IP address; `AY_TELEMETRY=0`, `DO_NOT_TRACK=1` or an empty file `~/.config/ay/no-telemetry` turns them off, and `ay logs --sent-preview` shows the next one. While you use `ay`, a background process looks for a new version on GitHub once an hour at most and [installs it](#update); `ay upgrade --auto off` turns that off. `ay doctor` and `ay logs` look too, once a day at most. Its other network calls go to your gateway, but for `ay upgrade`. [docs/install.md](docs/install.md#files) lists each file.
 
 ## AyStack
 

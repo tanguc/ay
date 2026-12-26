@@ -4,12 +4,12 @@ Sessions `ay` starts have a small MCP server, `ay mcp`, next to your own servers
 
 | Tool | Does | Changes |
 |---|---|---|
-| `accounts_list` | your accounts with provider, models and command, the default, and the profile this session runs on (`unknown` when `ay` did not start it) | nothing |
-| `status` | the profile, provider and account of the session, and whether the gateway answers | nothing |
+| `accounts_list` | your accounts with provider, models and command, the default, and the profile this session runs on (`unknown` when `ay` did not start it). Keys a [gateway gives this computer](commands.md#connecting-a-computer) are listed apart, under `from_gateway` | nothing |
+| `status` | the profile, provider and account of the session, whether its key came from the gateway, and whether the gateway answers | nothing |
 | `doctor` | the checks of `ay doctor` and the errors of the last 24 hours, cleaned as in [`ay logs`](commands.md#asking-for-help) but with your account names | nothing |
 | `updates_check` | the versions `ay upgrade --check` shows, and whether [automatic updates](commands.md#automatic-updates) are on | nothing |
 | `models_set` | change the models of an account, as `ay models` does; only models the account has | the models and window of its profile, and for Claude accounts the model aliases in its credential file |
-| `default_set` | choose what plain `ay` starts, as `ay default` does | `default` in the config |
+| `default_set` | choose what plain `ay` starts, as `ay default` does | `default` in the config, or in `synced.yaml` for a key from a gateway |
 | `statusline_get`, `statusline_set`, `statusline_preview` | the [status line](statusline.md) | the `statusline` block |
 
 New models take effect at the next start of that account; open sessions keep theirs. `models_set` and `default_set` return the setting before and after, so a change is easy to take back.

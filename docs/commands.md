@@ -21,6 +21,9 @@
 | `ay key pause <name>`, `ay key resume <name>` | stop a client key for a while, and let it work again (see [Rules for a key](#rules-for-a-key)); a pause asks first |
 | `ay key renew <name> [--overlap 7d]` | give a client key a new value and print it once; the old one stops at once, after a question, or works that much longer |
 | `ay key limits <name> [--per-day n] [--per-month n] [--per-minute n] [--models a,b] [--expires day]` | change what a client key may do; without flags, show its rules and what it used today |
+| `ay connect [gateway] [--again] [--no-browser]` | connect this computer to a gateway, by its name in the config or its address (see [Connecting a computer](#connecting-a-computer)) |
+| `ay sync` | look for new, renewed, changed and gone keys right now, and say what changed; exits 1 when a gateway did not answer |
+| `ay sync --background on\|off` | also look every 2 minutes without a session; without `on` or `off`, say whether it is on |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay statusline [show\|set\|preview\|on\|off\|replace\|keep-mine\|import]` | the line at the bottom of Claude Code (see [statusline.md](statusline.md)). Without an argument it prints the line, which is how Claude Code calls it |
 | `ay mcp install`, `ay mcp uninstall` | give Claude Code and Codex the [tools of `ay`](mcp.md) in sessions `ay` did not start, or take them away |
@@ -125,6 +128,35 @@ KEY     ACCOUNTS  SHA256                                                        
 bot     work      7dd259c8... (paused)                                              main
 my-app  home      a53c4b46..., 1f0e2d3c... (old key, works until 2027-01-31 18:00)  main
 ```
+
+## Connecting a computer
+
+A client key can have users: people whose computers get it from the gateway. Connect a computer once, and `ay` keeps a command there for each of your keys. It needs a gateway with a back office and people in it.
+
+```sh
+ay connect                            # the gateway in your config
+ay connect https://ay.acme.example    # one that is not in it
+```
+
+`ay` prints a code and opens the back office. Sign in there, check that the code is the same, and say yes. The code works for 10 minutes. Over SSH, or with `--no-browser`, open the address yourself, on any device. `ay connect --again` connects a computer anew.
+
+Where the config has a [`management_key_file`](configuration.md#management-key-file) for the gateway, `ay` connects by itself the first time it looks, as the gateway's owner. When there are several owners, it asks you to run `ay connect`.
+
+What happens then, without a question:
+
+| On the gateway | Here |
+|---|---|
+| a key for you is new | a profile with its name, models chosen as `ay login` does, and its command: `ay-claude-gmail` for the key `claude-gmail` |
+| it was renewed | the command goes on with the new key; open sessions keep the old one |
+| it reaches accounts of another provider now | the models are chosen again. Any other change keeps them |
+| it was taken away | the profile, the key and the command go |
+
+`ay` looks at every start, waiting 2 seconds at most, and from the status line once a minute at most. If the gateway does not answer, everything stays as it was. For a command that is there before you start anything, turn on the background looks: `ay sync --background on` makes a LaunchAgent (`com.tanguc.ay-sync`), or a systemd user timer (`ay-sync.timer`) on Linux. `ay connect` offers it. It is never turned on without your yes, and `ay uninstall` removes it.
+
+- **Your config goes first.** `ay` never writes these profiles into `config.yaml`. A profile there with the same name or the same `key_sha256` is used instead, and no second command is made. To choose other models for such a key, write a profile of that name with its `gateway` and `key_sha256`; [`synced.yaml`](install.md#files) has the hash.
+- **Other files are left alone.** If something that is not from `ay` has the name of a command, it stays, and `ay sync` says so. `ay run <name>` starts the profile then.
+- **`ay login` makes you the user** of the key it creates, on a gateway that has people, so your other computers get that account too.
+- **A computer taken away** in the back office, or not used for 90 days, is not connected any more. Its commands stay, and get no changes until you run `ay connect` again.
 
 ## The default profile
 

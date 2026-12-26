@@ -2,6 +2,8 @@
 
 The config is `~/.config/ay/config.yaml`, or the file `$AY_CONFIG` names. The one-command installer writes a starter one; `ay` never creates it. Unknown keys are rejected. If neither exists, `ay` still reads `~/.config/tosun/config.yaml` (or `$TOSUN_CONFIG`), its path before the project was renamed; move that file to the new path, the fallback goes away.
 
+Profiles of keys that a [gateway gives this computer](commands.md#connecting-a-computer) are not in this file but in `~/.config/ay/synced.yaml`, which `ay` writes and reads after this one. What is here goes first. A computer that only uses such keys needs no `config.yaml`.
+
 Accounts and their `<provider>-<name>` profiles need no hand editing: `ay login` adds them and `ay logout` removes the profile.
 
 - [Example](#example)
@@ -85,7 +87,7 @@ Up to ay 0.9 a config without the key had it on. The installer adds `skip_permis
 
 ## Client keys
 
-The client key is read from the gateway's own config (the first key of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. That one can also be under `access.managed-keys`, where the gateway keeps keys with rules. For a gateway on this machine `ay` never stores a key, only its hash.
+The client key is read from the gateway's own config (the first key of `access.api-keys`, or of the top-level `api-keys` list in a config older than `config-version: 8`) at every run, or from the env var named by `key_env`. A profile with `key_sha256` uses the gateway key with that SHA-256 instead, which is how account profiles carry their pin key. That one can also be under `access.managed-keys`, where the gateway keeps keys with rules. For a gateway on this machine `ay` stores no key, only its hash, except for the keys the gateway [gives this computer](commands.md#connecting-a-computer).
 
 ## A gateway on another machine
 
