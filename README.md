@@ -53,6 +53,7 @@ The installer sends install statistics that are stored with your IP address; add
 | `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
 | `ay key add <name> --accounts a,b` | make a client key for an app or another person that reaches only these accounts. `ay key list` shows them, `ay key remove <name>` takes one back. `ay key pause`, `renew` and `limits` control one |
 | `ay connect [gateway]` | connect this computer to a gateway, yours or one somebody runs for you: the keys that are for you there become commands here (see [Another computer](#another-computer)) |
+| `ay disconnect <gateway>` | remove the keys and commands a gateway gave this computer |
 | `ay sync` | look for new, renewed and gone keys right now |
 | `ay upgrade` | update `ay`, the gateway and the other parts you have |
 | `ay uninstall` | remove everything the installer added; `--purge` deletes settings and sign-ins too |

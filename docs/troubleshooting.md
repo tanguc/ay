@@ -51,6 +51,9 @@
 | `gateway main does not know this computer any more` | Somebody took it away in the back office, or it was not used for 90 days. Run `ay connect main`. The commands work as long as their keys do. |
 | `gateway main cannot tell by itself whose computer this is` | It does not have exactly one owner. Run `ay connect main` and say yes in the back office. |
 | `nobody said yes in time` | The code works for 10 minutes. Run `ay connect` again. |
+| `gateway main gave no answer when ay connected this computer` | `ay` does not try again by itself, because each try can add a computer there. In the back office, under your name and Computers, take away the one that was never used, then run `ay sync`. |
+| `config.yaml is a link to ..., and nothing is there` | The disk it is on is not connected. `ay` starts nothing and changes nothing until it is there. |
+| `gateway main is not in config.yaml any more, but its keys are still on this computer` | Run `ay disconnect main`, or put the gateway back into the config. |
 | `gateway main has as many computers of yours as it allows` | A person can connect 10. Take one away in the back office of the gateway, under your name and Computers, then run `ay sync`. |
 | `no command for claude-x from gateway main` | The rest of the line says why. A key without an account, or one that is paused, gets its command by itself once it works. |
 | `gateway main does not hand out keys to computers` | It is too old, or its back office is off. `ay` asks again after a day, `ay sync` right away. |

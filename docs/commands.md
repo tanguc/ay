@@ -140,7 +140,7 @@ ay connect https://ay.acme.example    # one that is not in it
 
 `ay` prints a code and opens the back office. Sign in there, check that the code is the same, and say yes. The code works for 10 minutes. Over SSH, or with `--no-browser`, open the address yourself, on any device. `ay connect --again` connects a computer anew.
 
-Where the config has a [`management_key_file`](configuration.md#management-key-file) for the gateway, `ay` connects by itself the first time it looks, as the gateway's owner. When there are several owners, it asks you to run `ay connect`.
+Where the config has a [`management_key_file`](configuration.md#management-key-file) for the gateway, `ay` connects by itself in the background, soon after the first start, as the gateway's owner. `ay sync` does it right away. When there are several owners, it asks you to run `ay connect`.
 
 What happens then, without a question:
 
@@ -157,6 +157,12 @@ What happens then, without a question:
 - **Other files are left alone.** If something that is not from `ay` has the name of a command, it stays, and `ay sync` says so. `ay run <name>` starts the profile then.
 - **`ay login` makes you the user** of the key it creates, on a gateway that has people, so your other computers get that account too.
 - **A computer taken away** in the back office, or not used for 90 days, is not connected any more. Its commands stay, and get no changes until you run `ay connect` again.
+
+### Disconnecting, and a gateway that moved
+
+`ay disconnect <gateway>` removes what a gateway gave this computer: the token, the keys, their profiles and commands. It asks first; `--yes` skips that. Your `config.yaml` and files that are not from `ay` stay. It also works for a gateway that is not in your config any more; `ay doctor` names one whose keys are still here. The gateway goes on listing the computer until you take it away in the back office, under your name and Computers.
+
+When a gateway has a new address, run `ay connect` with that. If both give keys of the same names, `ay` asks whether the new one replaces the old one. Without a terminal it keeps both, the commands stay with the old one, and it tells you to run `ay disconnect`.
 
 ## The default profile
 

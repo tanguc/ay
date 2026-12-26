@@ -72,7 +72,7 @@ To update, repeat the same steps. The binary is replaced in place; the config an
 | `~/.zshrc` / `~/.bashrc` | the `PATH` line, and the optional `eval "$(ay shell-init ...)"` line | you, at install; `ay` never edits rc files |
 | `~/.config/ay/<gateway>.client-keys` | only for a gateway with `remote: true`: the client keys used here, mode 0600 | a start, `ay login` |
 | `~/.config/ay/synced.yaml` | the profiles of the keys a [gateway gives this computer](commands.md#connecting-a-computer), with hashes and no key | each look for changes; a change by hand is lost |
-| `~/.config/ay/<gateway>.device-token`, `<gateway>.synced-keys` | the token of this computer and those keys, mode 0600, used only for the address they came from | `ay connect`, and each look; removed with the last key |
+| `~/.config/ay/<gateway>.device-token`, `<gateway>.synced-keys` | the token of this computer and those keys, mode 0600, used only for the address they came from | `ay connect`, and each look; `ay disconnect` removes them |
 | `~/.config/ay/sync-state.json`, `sync-said.json`, `sync.lock`, `~/Library/Caches/ay/sync.stamp`, `sync.slow` | the last look, which commands it made, what a start has told you, and a lock. `.ay-sync-*.tmp` next to them is a copy in the making; the next look deletes one that a crash left | each look |
 | `~/Library/LaunchAgents/com.tanguc.ay-sync.plist`, or `ay-sync.service` and `ay-sync.timer` in `~/.config/systemd/user` | the background looks, without any key | `ay sync --background on`; `ay sync --background off` and `ay uninstall` remove them |
 | each gateway `auth_dirs` credential | `model_aliases`, `priority`, `weight` keys | `ay login` and `ay fix-aliases` |
