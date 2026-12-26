@@ -210,6 +210,10 @@ func PromptLimits(url, key string) map[string]int {
 	if err != nil {
 		return nil
 	}
+	return readLimits(body)
+}
+
+func readLimits(body []byte) map[string]int {
 	var list struct {
 		Models []struct {
 			Name  string `json:"name"`

@@ -80,6 +80,9 @@ type Server struct {
 	// Bodies holds what the consumers calls sent
 	Bodies []string
 
+	// Devices are the routes for computers, nil for a gateway without them
+	Devices *Devices
+
 	// Writes holds the body of every config write, as sent
 	Writes []string
 	t      *testing.T
@@ -252,6 +255,13 @@ func (s *Server) clientRoute(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.Devices != nil && s.Devices.serve(w, r, s.Key) {
+		return
+	}
+	if s.Devices == nil && strings.HasPrefix(r.URL.Path, "/v8/management/consumers/") && strings.HasSuffix(r.URL.Path, "/users") {
+		http.NotFound(w, r)
+		return
+	}
 	if s.clientRoute(w, r) {
 		return
 	}
