@@ -157,7 +157,7 @@ func (a *app) keepToken(gw *config.Gateway, token string, who gateway.Person) er
 	}
 	st := a.readSyncState()
 	g := st.of(gw.Name, gw.URL)
-	*g = syncedGateway{URL: gw.URL, Person: who, Commands: g.Commands}
+	*g = syncedGateway{URL: gw.URL, Person: who, Links: g.Links}
 	return a.writeSyncState(st)
 }
 

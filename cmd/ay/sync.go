@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -85,8 +86,8 @@ type syncedGateway struct {
 	// Connecting is when ay asked for a token by itself, until it has the answer
 	Connecting time.Time `json:"connecting,omitzero"`
 	Detail     string    `json:"detail,omitempty"`
-	// Commands are the ones made for its keys. No other command is removed
-	Commands []string `json:"commands,omitempty"`
+	// Links are the commands made for its keys. No other command is removed
+	Links []syncedLink `json:"links,omitempty"`
 }
 
 func (a *app) syncDir() string       { return report.Dir(a.home) }
@@ -123,7 +124,7 @@ func (st *syncState) of(name, url string) *syncedGateway {
 	case g == nil:
 		g = &syncedGateway{URL: url}
 	case !config.SameURL(g.URL, url):
-		g = &syncedGateway{URL: url, Commands: g.Commands}
+		g = &syncedGateway{URL: url, Links: g.Links}
 	}
 	st.Gateways[name] = g
 	return g
@@ -459,7 +460,7 @@ func (a *app) settle(ctx context.Context, st *syncState, l *syncLook) {
 	g := l.st
 	g.Connecting = time.Time{}
 	if l.err == nil {
-		l.err = a.apply(ctx, l)
+		l.err = a.apply(ctx, st, l)
 	}
 	defer func() {
 		if ctx.Err() != nil {
@@ -510,7 +511,7 @@ func (a *app) settle(ctx context.Context, st *syncState, l *syncLook) {
 
 // apply writes the keys, the profiles and the commands of an answer, in an
 // order that leaves working commands wherever it stops.
-func (a *app) apply(ctx context.Context, l *syncLook) error {
+func (a *app) apply(ctx context.Context, st *syncState, l *syncLook) error {
 	unlock, err := a.lockConfig(ctx) // an ay login in progress writes its profile first
 	if err != nil {
 		return err
@@ -524,7 +525,7 @@ func (a *app) apply(ctx context.Context, l *syncLook) error {
 		return errors.New("the gateway changed in the config meanwhile")
 	}
 	if l.answer.Same {
-		return a.syncLinks(before, l, l.asked)
+		return a.syncLinks(before, st, l, l.asked)
 	}
 	dir, file := a.syncDir(), before.Synced.File
 	if err := before.Synced.Err; errors.Is(err, config.ErrNotOurs) || errors.Is(err, config.ErrNewerFile) {
@@ -587,7 +588,8 @@ func (a *app) apply(ctx context.Context, l *syncLook) error {
 	if err != nil {
 		return err
 	}
-	failed := a.syncLinks(after, l, true)
+	gone := slices.DeleteFunc(slices.Collect(maps.Keys(old.Keys)), func(n string) bool { return next.Keys[n] != nil })
+	failed := a.syncLinks(after, st, l, true, gone...)
 	a.compare(before, after, l, old, next)
 	keep := map[string]bool{}
 	for _, k := range next.Keys {
@@ -614,22 +616,40 @@ func (a *app) apply(ctx context.Context, l *syncLook) error {
 	return nil
 }
 
+// syncedLink is a command ay made for a key. Two ays with a folder each keep
+// the same list.
+type syncedLink struct {
+	Dir  string `json:"dir"`
+	Name string `json:"name"`
+}
+
+func (x syncedLink) good() bool {
+	return filepath.IsAbs(x.Dir) && strings.HasPrefix(x.Name, links.Prefix) && x.Name == filepath.Base(x.Name)
+}
+
 // syncLinks makes the commands of a gateway's profiles and removes those whose
-// profile is gone. Only commands from an earlier look are removed, and only
-// while they are ay's. all makes the ones that are missing too, which
-// somebody may have deleted.
-func (a *app) syncLinks(c *config.Config, l *syncLook, all bool) error {
+// profile is gone, in every folder ay made them in. Only commands on the list
+// are removed, and those of the keys that are gone now, and only while they are
+// ay's. The list is written first, so that a crash leaves no command it lacks.
+// all makes the ones that are missing too, which somebody may have deleted.
+func (a *app) syncLinks(c *config.Config, st *syncState, l *syncLook, all bool, gone ...string) error {
 	m := links.Commands(c, reserved)
 	d, err := a.linkDir(c)
 	if err != nil {
 		return err
 	}
-	wanted := map[string]bool{} // without case: they are files
-	for _, cmd := range m.Cmd {
-		wanted[strings.ToLower(cmd)] = true
+	mine, others := map[string]bool{}, map[string]bool{} // without case: they are files
+	for n, cmd := range m.Cmd {
+		if p := c.Profiles[n]; p.Synced != nil && p.Gateway == l.name {
+			mine[strings.ToLower(cmd)] = true
+		} else {
+			others[strings.ToLower(cmd)] = true
+		}
 	}
-	var made []string
-	var errs []error
+	list, todo := slices.Clone(l.st.Links), []links.Action{}
+	drop := func(x syncedLink) {
+		list = slices.DeleteFunc(list, func(y syncedLink) bool { return x == y })
+	}
 	for _, n := range c.SyncedProfiles() {
 		if c.Profiles[n].Gateway != l.name {
 			continue
@@ -639,10 +659,11 @@ func (a *app) syncLinks(c *config.Config, l *syncLook, all bool) error {
 			l.notes = append(l.notes, n+" has no command, ay has one of that name; start it with ay run "+n)
 			continue
 		}
-		if !all && slices.Contains(l.st.Commands, cmd) {
-			made = append(made, cmd)
+		at := syncedLink{d.Path, cmd}
+		if !all && slices.Contains(list, at) {
 			continue
 		}
+		drop(at)
 		acts, err := d.Plan([]string{cmd}, false)
 		if err != nil {
 			return err
@@ -651,26 +672,49 @@ func (a *app) syncLinks(c *config.Config, l *syncLook, all bool) error {
 			l.notes = append(l.notes, "no "+cmd+" command: "+acts[0].Why+"; start it with ay run "+n)
 			continue
 		}
-		if err := d.Apply(acts); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		made = append(made, cmd)
+		list, todo = append(list, at), append(todo, acts...)
 	}
-	for _, cmd := range l.st.Commands {
-		if slices.Contains(made, cmd) || wanted[strings.ToLower(cmd)] {
-			continue
-		}
-		if !strings.HasPrefix(cmd, links.Prefix) || cmd != filepath.Base(cmd) {
-			continue
-		}
-		if _, _, err := d.Remove([]string{cmd}); err != nil {
-			errs = append(errs, err)
-			made = append(made, cmd) // still to be removed
+	for _, n := range gone {
+		at := syncedLink{d.Path, links.Command(n)}
+		if at.good() && d.Ours(filepath.Join(at.Dir, at.Name)) {
+			drop(at)
+			list = append(list, at)
 		}
 	}
-	slices.Sort(made)
-	l.st.Commands = slices.Compact(made)
+	slices.SortFunc(list, func(x, y syncedLink) int {
+		return cmp.Or(strings.Compare(x.Dir, y.Dir), strings.Compare(x.Name, y.Name))
+	})
+	if !slices.Equal(list, l.st.Links) {
+		l.st.Links = slices.Clone(list)
+		if err := a.writeSyncState(st); err != nil {
+			return err
+		}
+	}
+
+	var errs []error
+	for _, act := range todo {
+		if err := d.Apply([]links.Action{act}); err != nil {
+			errs = append(errs, err)
+			drop(syncedLink{d.Path, act.Name})
+		}
+	}
+	l.st.Links = slices.DeleteFunc(list, func(x syncedLink) bool {
+		name := strings.ToLower(x.Name)
+		if mine[name] {
+			return false
+		}
+		if others[name] || !x.good() {
+			return true
+		}
+		if _, err := os.Stat(x.Dir); err != nil {
+			return false // its disk may come back
+		}
+		_, _, err := links.Dir{Path: x.Dir, Self: d.Self}.Remove([]string{x.Name})
+		if err != nil {
+			errs = append(errs, err)
+		}
+		return err == nil
+	})
 	return errors.Join(errs...)
 }
 

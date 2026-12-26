@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/gateway"
 	"github.com/tanguc/ay/internal/report"
 	"github.com/tanguc/ay/internal/testmgmt"
@@ -231,4 +232,69 @@ func TestSyncClaudeModelsLeaveTheConfig(t *testing.T) {
 		t.Errorf("confirmed %d times", n)
 	}
 	os.WriteFile(path, src, 0o600)
+}
+
+// two ays on one computer, each with a folder for its commands
+func TestSyncTwoFolders(t *testing.T) {
+	h := newSyncHarness(t, syncCfg)
+	one, other := h.app.exe, filepath.Join(h.dir, "bin2")
+	os.Mkdir(other, 0o755)
+	os.WriteFile(filepath.Join(other, "ay"), []byte("#!/bin/sh\n"), 0o755)
+	there := func() string {
+		m, _ := filepath.Glob(filepath.Join(other, "ay-*"))
+		for i := range m {
+			m[i] = filepath.Base(m[i])
+		}
+		return strings.Join(m, " ")
+	}
+	h.dev.Give("claude-bob", "sk-of-bob", "claude")
+	h.dev.Give("claude-gmail", "sk-of-gmail", "claude")
+	h.must(t, "connect")
+	h.app.exe = filepath.Join(other, "ay")
+	h.clock = h.clock.Add(5 * time.Minute)
+	h.must(t, "list")
+	if got := there(); got != "ay-claude-bob ay-claude-gmail" {
+		t.Errorf("the other folder has %q", got)
+	}
+	h.expect(t, "both have them", "ay-claude-bob", "ay-claude-gmail")
+	h.dev.Take("claude-gmail")
+	os.Remove(filepath.Join(h.dir, "bin", "ay-claude-gmail"))
+	os.WriteFile(filepath.Join(h.dir, "bin", "ay-claude-gmail"), []byte("mine"), 0o755)
+	h.must(t, "sync")
+	h.expect(t, "a file of somebody else stays", "ay-claude-bob", "ay-claude-gmail")
+	h.dev.Take("claude-bob")
+	h.must(t, "sync")
+	h.expect(t, "gone in the first folder too", "ay-claude-gmail")
+	if got := there(); got != "" {
+		t.Errorf("the other folder has %q", got)
+	}
+	h.app.exe = one
+}
+
+func TestSyncEndedOnTheWay(t *testing.T) {
+	h := newSyncHarness(t, syncCfg)
+	h.must(t, "connect")
+	was, _ := os.ReadFile(h.app.syncStatePath())
+	h.dev.Give("claude-gmail", "sk-of-gmail", "claude")
+	h.must(t, "sync")
+	// as if that ay had been ended before it wrote its state
+	os.WriteFile(h.app.syncStatePath(), was, 0o600)
+	h.dev.Take("claude-gmail")
+	h.must(t, "sync")
+	h.expect(t, "the key is gone", nil...)
+
+	// the list is there before the command
+	h.dev.Give("claude-gmail", "sk-of-gmail", "claude")
+	bin := filepath.Join(h.dir, "bin")
+	os.Chmod(bin, 0o555)
+	defer os.Chmod(bin, 0o755)
+	st := h.app.readSyncState()
+	c, _ := h.app.load()
+	c.Profiles["claude-gmail"] = &config.Profile{Gateway: "main", Synced: &config.SyncedKey{}}
+	if err := h.app.syncLinks(c, st, &syncLook{name: "main", st: st.Gateways["main"]}, true); err == nil {
+		t.Error("a command in a folder that cannot be written")
+	}
+	if got := h.state("main").Links; len(got) != 1 || got[0] != (syncedLink{bin, "ay-claude-gmail"}) {
+		t.Errorf("the list on the disk is %v", got)
+	}
 }
