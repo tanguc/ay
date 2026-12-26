@@ -175,7 +175,7 @@ func (a *app) setupTerminal() (*os.File, error) {
 
 // setupLogin is ay login at the end of an install.
 func (a *app) setupLogin(o setupOpts) error {
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -219,7 +219,7 @@ func (a *app) installEnd(c *config.Config, o setupOpts) ending {
 // upgrade: with accounts there already, it ends with the command of the
 // default one, and the permission prompts are no news.
 func (a *app) setupEnd(o setupOpts) error {
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return err
 	}

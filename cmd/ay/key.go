@@ -107,7 +107,7 @@ func (a *app) key(args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return err
 	}

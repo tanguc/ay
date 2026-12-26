@@ -24,9 +24,14 @@ func (a *app) dispatch(argv0 string, args []string) int {
 	if !ok || name == "" {
 		return a.main(args)
 	}
+	a.lookFirst()
 	c, err := a.load()
 	if err != nil {
 		return a.finish(err)
+	}
+	// ay-claude for a key that is called claude, whatever ay claude means
+	if p := c.Profiles[name]; p != nil && p.Synced != nil {
+		return a.finish(a.runExact(c, name, args))
 	}
 	// a command of an older version: ay-claude is the only account's
 	m := links.Commands(c, reserved)

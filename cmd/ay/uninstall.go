@@ -31,6 +31,10 @@ func (a *app) uninstallCmd(args []string) error {
 	}
 	in := upgrade.Read(a.home)
 	if in == nil {
+		// the installer does not know about it, whoever installed ay
+		if err := a.uninstallAgent(dry); err != nil {
+			return err
+		}
 		return errors.New("the AyStack installer did not install anything here, so there is nothing ay uninstall can remove")
 	}
 	args = append([]string{}, args...)
@@ -46,6 +50,9 @@ func (a *app) uninstallCmd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("save the installer: %w", err)
 	}
+	if err := a.uninstallAgent(dry); err != nil {
+		return err
+	}
 	if !dry {
 		if !purge {
 			fmt.Fprintln(a.stdout, "Your settings and sign-ins stay; ay uninstall --purge deletes them too.")
@@ -53,4 +60,21 @@ func (a *app) uninstallCmd(args []string) error {
 		fmt.Fprintf(a.stdout, "To install again: %s\n", installCommand)
 	}
 	return a.replace("/bin/bash", append([]string{"bash", path, "uninstall"}, args...), launch.EnvList(a.env))
+}
+
+// uninstallAgent ends the background looks of ay sync --background on. The
+// installer knows nothing of them, and they would run an ay that is gone.
+func (a *app) uninstallAgent(dry bool) error {
+	if !a.inBackground() {
+		return nil
+	}
+	if dry {
+		fmt.Fprintln(a.stdout, "would turn off the background looks for keys (ay sync --background)")
+		return nil
+	}
+	if _, err := a.removeAgent(); err != nil {
+		return fmt.Errorf("turn off the background looks for keys: %w", err)
+	}
+	fmt.Fprintln(a.stdout, "Background looks for keys are off now.")
+	return nil
 }

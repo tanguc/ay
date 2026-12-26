@@ -40,6 +40,10 @@ var (
 	ErrCodeOver = errors.New("the code is over")
 	// ErrTooMany is the gateway's limit for one address.
 	ErrTooMany = errors.New("the gateway got too many tries from here; wait a few minutes")
+	// ErrTooManyComputers is the gateway's limit for one person.
+	ErrTooManyComputers = errors.New("you have as many computers there as the gateway allows; take one away in its back office: your name, then Computers")
+	// ErrRevisionOver means the keys changed since they were read.
+	ErrRevisionOver = errors.New("the keys changed meanwhile")
 	// ErrNonsense is an answer that is not one of the gateway's.
 	ErrNonsense = errors.New("the gateway's answer cannot be read")
 )
@@ -178,6 +182,10 @@ func refusal(resp *http.Response, data []byte) error {
 		return ErrTooMany
 	case code == http.StatusConflict && e.Error == "choose_person":
 		return ErrChoosePerson
+	case code == http.StatusConflict && e.Error == "too_many":
+		return ErrTooManyComputers
+	case code == http.StatusConflict && e.Error == "revision_over":
+		return ErrRevisionOver
 	case code == http.StatusGone && e.Error == "code_over":
 		return ErrCodeOver
 	case code/100 == 2:

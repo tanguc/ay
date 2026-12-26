@@ -417,3 +417,51 @@ func TestRemoteUpgradeNote(t *testing.T) {
 		t.Errorf("local: %q", l.out.String())
 	}
 }
+
+func TestRemoteLoginGivesTheKeyItsPerson(t *testing.T) {
+	r, b := newRemoteLogin(t, remoteStarter(starterCfg))
+	r.gw.Devices = &testmgmt.Devices{Person: "Jane", Owners: 1}
+	if code := r.login(t, b, "--provider", "claude", "--name", "acme"); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, r.out.String(), r.errOut.String())
+	}
+	var got map[string][]string
+	r.gw.Devices.Do(func(d *testmgmt.Devices) { got, d.Users = d.Users, nil })
+	if len(got) != 1 || len(got["acme"]) != 1 || got["acme"][0] != "me" {
+		t.Errorf("the gateway got the users %v", got)
+	}
+	// the key is there already: whoever uses it now stays
+	if code := r.login(t, b, "--provider", "claude", "--name", "acme"); code != 0 {
+		t.Fatalf("exit %d: %s", code, r.errOut.String())
+	}
+	if r.gw.Devices.Do(func(d *testmgmt.Devices) { got = d.Users }); len(got) != 0 {
+		t.Errorf("a renewed sign-in changed the users to %v", got)
+	}
+}
+
+func TestRemoteLoginAsTheConnectedPerson(t *testing.T) {
+	for _, tc := range []struct {
+		owners int
+		off    bool
+		want   string
+	}{{owners: 1, want: "p1"}, {owners: 2}, {owners: 1, off: true}} {
+		r, b := newRemoteLogin(t, remoteStarter(starterCfg))
+		r.gw.Devices = &testmgmt.Devices{Person: "Ada", Owners: tc.owners, Off: tc.off, Allowed: true}
+		if !tc.off {
+			r.app.connectPoll = time.Millisecond
+			if code := r.run(t, "connect"); code != 0 {
+				t.Fatalf("connect: exit %d: %s", code, r.errOut.String())
+			}
+		}
+		if code := r.login(t, b, "--provider", "claude", "--name", "acme"); code != 0 {
+			t.Fatalf("exit %d: %s", code, r.errOut.String())
+		}
+		if strings.Contains(r.out.String(), "your other computers") {
+			t.Errorf("%+v: a login that worked before now says\n%s", tc, r.out.String())
+		}
+		got := ""
+		r.gw.Devices.Do(func(d *testmgmt.Devices) { got = strings.Join(d.Users["acme"], ",") })
+		if got != tc.want {
+			t.Errorf("%+v: user %q", tc, got)
+		}
+	}
+}

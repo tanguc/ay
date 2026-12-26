@@ -242,7 +242,7 @@ func (e ending) full(a *app, cmd string) string {
 var errNotReady = errors.New("the sign-in is not finished, see above")
 
 func (a *app) commandDir() string {
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return ""
 	}
@@ -270,7 +270,7 @@ type gatewayLogin struct {
 
 func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at func(ui.Address), pasted <-chan string) (ui.SignedIn, error) {
 	var no ui.SignedIn
-	c, err := b.a.load()
+	c, err := b.a.loadOwn()
 	if err != nil {
 		return no, err
 	}
@@ -308,7 +308,7 @@ func (b *gatewayLogin) SignIn(ctx context.Context, provider, host string, at fun
 }
 
 func (b *gatewayLogin) Check(provider, name string) error {
-	c, err := b.a.load()
+	c, err := b.a.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -340,7 +340,7 @@ func (b *gatewayLogin) Save(provider, host, name, ident string, models *ui.Model
 		acct.Problem = err.Error()
 		return acct, nil
 	}
-	if c, err := a.load(); err == nil {
+	if c, err := a.loadOwn(); err == nil {
 		acct.Command = a.accountCommand(c, key)
 		acct.Models = modelNames(c, c.Profiles[c.AccountProfile(key)])
 	}

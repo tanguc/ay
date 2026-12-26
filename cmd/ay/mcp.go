@@ -158,6 +158,8 @@ type sessionStatus struct {
 	Account  string `json:"account"`
 	Label    string `json:"label"`
 	Gateway  bool   `json:"gateway_reachable"`
+	// Given is set when the gateway gave this computer the key
+	Given bool `json:"from_gateway,omitempty"`
 }
 
 // mcpStatus names what the session runs on, without the email of the
@@ -179,6 +181,9 @@ func (a *app) mcpStatus() (any, error) {
 	s.Profile, s.Label = noEmail(name), noEmail(p.Label)
 	if x := c.Accounts[p.Account]; x != nil {
 		s.Provider, s.Account = x.Provider, noEmail(config.AccountName(p.Account, x.Provider))
+	}
+	if k := p.Synced; k != nil {
+		s.Provider, s.Account, s.Given = k.Provider, k.Label(name), true
 	}
 	if g := c.Gateways[c.GatewayFor(p)]; g != nil {
 		s.Gateway = answers(g.URL)

@@ -59,6 +59,11 @@ commands:
   login [account] [flags]         sign in, name the account, then give it a key of its
                                   own, a <provider>-<name> profile and its command
                                   flags: --provider p, --name n, --gateway g, --yes, --no-browser
+  connect [gateway] [flags]       connect this computer to a gateway: the keys that are for you there
+                                  become commands here, and stay up to date
+                                  flags: --again, --no-browser
+  sync                            look for new, renewed and gone keys right now; ay also does that
+                                  at every start. --background on|off looks every 2 minutes too
   models [account] [flags]        show which models an account uses, or change them
                                   Hardest (fable), Strong (opus), Everyday (sonnet), Fast (haiku)
                                   flags: --fable m, --opus m, --sonnet m, --haiku m, --main slot
@@ -113,6 +118,8 @@ type app struct {
 
 	remoteWait time.Duration // what a remote gateway may add to a start, 0 = 3s
 
+	syncWait time.Duration // how long a start waits for a look at the gateways, 0 = no look
+
 	modelWait time.Duration // how long ay login waits for an account's model list, 0 = 30s
 
 	looked *lookedUp // the model list of this sign-in
@@ -123,9 +130,14 @@ type app struct {
 	source  *upgrade.Source                             // where new versions come from, nil = the public one
 	replace func(path string, argv, env []string) error // exec
 
+	runTool     func(name string, args ...string) error // launchctl and systemctl, nil = none
+	goos        string                                  // empty: this system
+	connectPoll time.Duration                           // between two questions of ay connect, 0 = 2s
+
 	quiet bool // doctor runs for a report, without the notice
 
 	updater    func() // starts the process that looks for updates, nil = none
+	syncer     func() // starts the process that looks for keys, nil = none
 	background func() // starts the process that sends error reports, nil = none
 }
 
@@ -164,7 +176,16 @@ func main() {
 		a.autoUpdate(context.Background())
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == syncCmd {
+		time.AfterFunc(2*syncLimit, func() { os.Exit(0) })
+		syscall.Setpriority(syscall.PRIO_PROCESS, 0, 10)
+		a.backgroundSync(context.Background())
+		return
+	}
 	a.background = func() { a.spawn(reportCmd) }
+	a.syncer = a.spawnSync
+	a.syncWait = syncStart
+	a.runTool = runTool
 	a.updater = func() { a.spawn(updateCmd) }
 	os.Exit(a.dispatch(os.Args[0], os.Args[1:]))
 }
@@ -186,11 +207,12 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "sync"}
 
 func (a *app) main(args []string) int {
 	var err error
 	if len(args) == 0 {
+		a.lookFirst()
 		err = a.runDefault()
 		return a.finish(err)
 	}
@@ -198,6 +220,18 @@ func (a *app) main(args []string) int {
 	a.cmd = cmd
 	if cmd == "setup" && slices.Contains(rest, "--demo") {
 		a.cmd = "demo"
+	}
+	switch cmd {
+	case "run", "list":
+		a.lookFirst()
+	case "login", "logout", "setup", "models": // at work on the accounts themselves; the next start looks
+	case "sync", "connect", "uninstall", "statusline", "mcp", "version", "help":
+	default:
+		if slices.Contains(reserved, cmd) {
+			a.startSync()
+		} else if !strings.HasPrefix(cmd, "-") {
+			a.lookFirst()
+		}
 	}
 	switch cmd {
 	case "run":
@@ -234,6 +268,10 @@ func (a *app) main(args []string) int {
 		err = a.models(rest)
 	case "key":
 		err = a.key(rest)
+	case "connect":
+		err = a.connect(rest)
+	case "sync":
+		err = a.syncCommand(rest)
 	case "logs":
 		err = a.logs(rest)
 	case "version":
@@ -278,7 +316,39 @@ func (a *app) finish(err error) int {
 	return 1
 }
 
+// load is config.yaml with the profiles that gateways gave this computer. A
+// computer that has only those needs no config.yaml.
 func (a *app) load() (*config.Config, error) {
+	path := config.DefaultPath(a.env, a.home)
+	c, err := config.Load(path, a.home)
+	if a.home == "" {
+		return c, err
+	}
+	if _, no := os.Stat(path); err != nil && errors.Is(no, os.ErrNotExist) {
+		if f, _ := config.ReadSynced(a.syncDir()); len(f.Gateways) > 0 {
+			if c, err = config.Parse([]byte("version: 1\n"), a.home); c != nil {
+				c.Path = path
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	c.AddSynced(a.syncDir())
+	return c, nil
+}
+
+// configPath is the config for an ay that starts in another folder.
+func (a *app) configPath() string {
+	path := config.DefaultPath(a.env, a.home)
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
+// loadOwn is config.yaml alone, for everything that changes it.
+func (a *app) loadOwn() (*config.Config, error) {
 	return config.Load(config.DefaultPath(a.env, a.home), a.home)
 }
 
@@ -320,6 +390,16 @@ func (a *app) run(args []string) error {
 	return a.start(plan)
 }
 
+// runExact starts the profile of this name, without looking for another
+// meaning of it.
+func (a *app) runExact(c *config.Config, profile string, args []string) error {
+	plan, err := a.build(c, profile, args)
+	if err != nil {
+		return err
+	}
+	return a.start(plan)
+}
+
 func (a *app) start(plan *launch.Plan) error {
 	cl, err := launch.CheckClaude(plan.Env, a.home, plan.MinClaude, a.versionCache())
 	if err != nil {
@@ -343,6 +423,7 @@ func (a *app) start(plan *launch.Plan) error {
 		return err
 	}
 	a.tellUpdates()
+	a.sayOnce()
 	a.startReport()
 	a.startUpdate()
 	return a.exec(plan)
@@ -440,11 +521,7 @@ func (a *app) runNamed(name string, args []string) error {
 	if err != nil {
 		return a.resolveErr(c, name, err)
 	}
-	plan, err := a.build(c, profile, args)
-	if err != nil {
-		return err
-	}
-	return a.start(plan)
+	return a.runExact(c, profile, args)
 }
 
 // resolveErr adds what helps to ResolveProfile's error.
@@ -474,6 +551,12 @@ func (a *app) runDefault() error {
 		return err
 	}
 	profile, ok := c.DefaultProfile()
+	if !ok && c.Synced.Lost != "" {
+		if err := a.writeList(c); err != nil {
+			return err
+		}
+		return errors.New(lostDefault(c.Synced.Lost))
+	}
 	if !ok {
 		out, known := a.nobodySignedIn(c)
 		if out && known {
@@ -487,11 +570,7 @@ func (a *app) runDefault() error {
 		}
 		return config.Usagef("no default profile; run one of the commands above, or choose one with ay default <name>")
 	}
-	plan, err := a.build(c, profile, nil)
-	if err != nil {
-		return err
-	}
-	return a.start(plan)
+	return a.runExact(c, profile, nil)
 }
 
 func (a *app) defaultCmd(args []string) error {
@@ -503,6 +582,9 @@ func (a *app) defaultCmd(args []string) error {
 		return err
 	}
 	if len(args) == 0 {
+		if c.Synced.Lost != "" {
+			return errors.New(lostDefault(c.Synced.Lost))
+		}
 		if c.Default == "" {
 			return errors.New("no default profile set; ay default <name> sets one")
 		}
@@ -514,11 +596,44 @@ func (a *app) defaultCmd(args []string) error {
 	if err != nil {
 		return a.resolveErr(c, args[0], err)
 	}
-	if err := config.SetDefault(c.Path, a.home, profile); err != nil {
+	if err := a.setDefault(c, profile); err != nil {
 		return fmt.Errorf("write default: %w", err)
 	}
 	fmt.Fprintf(a.stdout, "default profile: %s\n", profile)
 	return nil
+}
+
+// setDefault writes the default where the profile is: an older ay would not
+// load a config.yaml that names one it does not know.
+func (a *app) setDefault(c *config.Config, profile string) error {
+	given := ""
+	if c.Profiles[profile].Synced != nil {
+		given = profile
+	}
+	if c.Synced.File == nil || c.Synced.File.Default == given {
+		if given != "" {
+			return nil
+		}
+		return config.SetDefault(c.Path, a.home, profile)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	unlock, err := a.lockSync(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if given == "" {
+		if err := config.SetDefault(c.Path, a.home, profile); err != nil {
+			return err
+		}
+	}
+	f, err := config.ReadSynced(a.syncDir())
+	if err != nil {
+		return err
+	}
+	f.Default = given
+	return config.WriteSynced(a.syncDir(), f)
 }
 
 func (a *app) envCmd(args []string) error {
@@ -595,7 +710,14 @@ func (a *app) writeList(c *config.Config) error {
 			gw += " " + p.GatewayURL
 		}
 		acct := p.Account
-		if acct == "" {
+		if p.Synced != nil {
+			acct = "from the gateway"
+			if p.Synced.Paused {
+				acct += ", paused"
+			} else if p.Synced.Ended(a.now()) {
+				acct += ", ended"
+			}
+		} else if acct == "" {
 			acct = "-"
 		}
 		label := p.Label
@@ -604,7 +726,13 @@ func (a *app) writeList(c *config.Config) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", shown, label, main, win, gw, acct)
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	for _, n := range a.syncNotes(c) {
+		fmt.Fprintf(a.stderr, "note: %s\n", n)
+	}
+	return nil
 }
 
 func (a *app) shellInit(args []string) error {
@@ -723,6 +851,9 @@ func (a *app) doctor(args []string) error {
 	for _, n := range c.GatewayNames() {
 		g := c.Gateways[n]
 		files[n] = a.files(g)
+		if g.Remote && a.onlyConnected(c, g) {
+			continue // see doctorSync
+		}
 		if g.Remote {
 			a.doctorRemote(c, g, files[n].Remote, report)
 			continue
@@ -764,6 +895,7 @@ func (a *app) doctor(args []string) error {
 		report(true, "account %s: credential updated %s%s", n, cred.ModTime.Local().Format("2006-01-02 15:04"), note)
 	}
 	a.doctorPins(c, files, report)
+	a.doctorSync(c, report)
 	a.doctorLinks(c)
 	if !a.quiet {
 		if n := a.news(); n != "" {

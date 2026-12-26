@@ -52,7 +52,7 @@ func accountTools() []mcpTool {
 		}
 	}
 	return []mcpTool{
-		{Name: "accounts_list", Description: "The user's accounts: provider, models, start command; the default and what this session runs on.",
+		{Name: "accounts_list", Description: "The user's accounts: provider, models, start command; the default and what this session runs on. from_gateway: keys a gateway gives this computer; ay keeps those up to date.",
 			InputSchema: schema(map[string]any{}), Annotations: reads, clean: true, run: none((*app).mcpAccounts)},
 		{Name: "doctor", Description: "Check ay, Claude Code, gateway and accounts. Returns the checks and recent errors.",
 			InputSchema: schema(map[string]any{}), Annotations: reads, clean: true, slow: true, noConfig: true, run: none((*app).mcpDoctor)},
@@ -106,6 +106,8 @@ func (a *app) mcpAccounts() (any, error) {
 		Session  string    `json:"session_profile"`
 		Default  string    `json:"default_profile"`
 		Accounts []account `json:"accounts"`
+		Given    []account `json:"from_gateway,omitempty"`
+		Notes    []string  `json:"notes,omitempty"`
 	}{Session: a.env["AY_PROFILE"], Accounts: []account{}}
 	if out.Session == "" {
 		out.Session = "unknown"
@@ -126,6 +128,14 @@ func (a *app) mcpAccounts() (any, error) {
 		}
 		out.Accounts = append(out.Accounts, x)
 	}
+	for _, n := range c.SyncedProfiles() {
+		x := account{Name: n, Provider: c.Profiles[n].Synced.Provider, Profile: n, Command: cmds[n], Models: modelSet(c, n)}
+		if x.Command == "" {
+			x.Command = "ay run " + n
+		}
+		out.Given = append(out.Given, x)
+	}
+	out.Notes = a.syncNotes(c)
 	return out, nil
 }
 
@@ -297,7 +307,7 @@ func (a *app) mcpModels(raw json.RawMessage) (any, error) {
 	if len(flags) == 0 {
 		return nil, errors.New("nothing to change: give opus, sonnet, haiku, fable or main")
 	}
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +323,7 @@ func (a *app) mcpModels(raw json.RawMessage) (any, error) {
 	if err := a.models(append([]string{in.Account}, flags...)); err != nil {
 		return nil, err
 	}
-	if c, err = a.load(); err != nil {
+	if c, err = a.loadOwn(); err != nil {
 		return nil, err
 	}
 	out := struct {

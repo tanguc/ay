@@ -285,7 +285,7 @@ func (a *app) saveModels(c *config.Config, key string, want *config.Models) (cha
 // aliasModels gives the models just chosen for a claude account their
 // <model>-<account> aliases.
 func (a *app) aliasModels(key string) error {
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil || c.Accounts[key].Provider != "claude" {
 		return err
 	}
@@ -311,7 +311,7 @@ func (a *app) listOf(c *config.Config, gwName, provider string, cred *accounts.C
 // Models is the proposal for whoever just signed in. An account with models
 // of its own is only asked again when one of them is gone.
 func (b *gatewayLogin) Models(provider, host, name string) *ui.Models {
-	c, err := b.a.load()
+	c, err := b.a.loadOwn()
 	if err != nil {
 		return nil // Save says it
 	}
@@ -379,9 +379,14 @@ func (a *app) models(args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return err
+	}
+	if name != "" {
+		if err := a.givenProfile(name); err != nil {
+			return err
+		}
 	}
 	key, err := modelsAccount(c, name)
 	if err != nil {
@@ -453,7 +458,7 @@ func (a *app) models(args []string) error {
 	}
 	defer unlock()
 	was := *prof.Models
-	if c, err = a.load(); err != nil {
+	if c, err = a.loadOwn(); err != nil {
 		return err
 	}
 	if p := c.Profiles[pname]; p == nil || p.Models == nil || *p.Models != was {
@@ -463,7 +468,7 @@ func (a *app) models(args []string) error {
 	if err != nil {
 		return err
 	}
-	if c, err = a.load(); err != nil {
+	if c, err = a.loadOwn(); err != nil {
 		return err
 	}
 	a.showModels(c, key, nil)

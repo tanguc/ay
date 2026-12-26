@@ -73,6 +73,13 @@ type SyncedKey struct {
 // provider or the model next to it: gmail for claude-gmail.
 func (k *SyncedKey) Label(name string) string { return AccountName(name, ProviderID(k.Provider)) }
 
+// Ended reports whether the key has stopped by its own end date.
+func (k *SyncedKey) Ended(now time.Time) bool { return k.EndsAt != nil && !k.EndsAt.After(now) }
+
+// Idle reports a key that answers nothing now. When that changes the gateway
+// has a new revision.
+func (k *SyncedKey) Idle(now time.Time) bool { return k.Accounts == 0 || k.Paused || k.Ended(now) }
+
 // Synced is what synced.yaml added to a config.
 type Synced struct {
 	Dir string
@@ -242,6 +249,14 @@ func (c *Config) addSynced(gw, name string, k *SyncedKey) string {
 		}
 	}
 	if k.Models == nil {
+		switch {
+		case k.Accounts == 0:
+			return "it has no account yet"
+		case k.Paused:
+			return "it is paused there"
+		case k.Ended(time.Now()):
+			return "it has ended there"
+		}
 		return "the gateway lists no models for it yet"
 	}
 	m := *k.Models

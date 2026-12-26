@@ -55,8 +55,21 @@ func (a *app) spawn(command string) {
 	if err != nil {
 		return
 	}
+	spawn(exe, command, launch.EnvList(a.env))
+}
+
+// spawnSync is spawn for ay __sync. It keeps the name ay was started with,
+// because the commands go next to that, and takes no key from the session along.
+func (a *app) spawnSync() {
+	if a.exe == "" {
+		return
+	}
+	spawn(a.exe, syncCmd, append(updateEnv(a.env), "AY_CONFIG="+a.configPath()))
+}
+
+func spawn(exe, command string, env []string) {
 	cmd := exec.Command("/bin/sh", "-c", `"$0" `+command+` </dev/null >/dev/null 2>&1 &`, exe)
-	cmd.Env = launch.EnvList(a.env)
+	cmd.Env = env
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Run()

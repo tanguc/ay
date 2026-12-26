@@ -44,6 +44,10 @@ type Devices struct {
 	Slow   time.Duration
 	// Before runs before each answer with keys
 	Before func()
+	// BeforeDone runs before a revision is confirmed
+	BeforeDone func(*Devices)
+	// Full is a person with as many computers as allowed
+	Full bool
 
 	Tokens    map[string]bool // those that work
 	Connected int             // how many were given
@@ -130,6 +134,10 @@ func (d *Devices) serve(w http.ResponseWriter, r *http.Request, managementKey st
 		json.NewDecoder(r.Body).Decode(&body)
 	}
 	give := func() {
+		if d.Full {
+			refuse(http.StatusConflict, "too_many")
+			return
+		}
 		d.Connected++
 		token := fmt.Sprintf("device-token-%d", d.Connected)
 		if d.Tokens == nil {
@@ -186,6 +194,9 @@ func (d *Devices) serve(w http.ResponseWriter, r *http.Request, managementKey st
 		}
 		reply(w, http.StatusOK, map[string]any{"revision": d.revision(), "person": map[string]string{"id": "p1", "name": d.Person}, "keys": keys})
 	case path == "/v8/device/keys/done":
+		if d.BeforeDone != nil {
+			d.BeforeDone(d)
+		}
 		if body.Revision != d.revision() {
 			refuse(http.StatusConflict, "revision_over")
 			return true

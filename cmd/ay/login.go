@@ -114,7 +114,7 @@ func (a *app) login(args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -440,7 +440,7 @@ func knownAccount(c *config.Config, gw, provider, host, ident, org string) strin
 
 // loginSummary makes the account's command and says how to start it.
 func (a *app) loginSummary(key, ident string) {
-	c, err := a.load() // setup wrote the profile and maybe the default
+	c, err := a.loadOwn() // setup wrote the profile and maybe the default
 	if err != nil {
 		return
 	}

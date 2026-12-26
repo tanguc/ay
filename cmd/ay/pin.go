@@ -151,6 +151,9 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 	if pr := res.State.Problem(a.now()); pr != nil {
 		fmt.Fprintf(a.stdout, "%s: note: the client key %s; %s\n", name, pr.Text, launch.KeyFix(c, pname, &config.Profile{Account: name}, pr))
 	}
+	if _, had := st.Pins[pin]; scope == nil && res.Changed && !had {
+		a.giveKey(m, acct.Gateway, name, pin)
+	}
 	keyEnv := ""
 	if gw.Config == "" && !gw.Remote {
 		keyEnv = keyEnvName(name)
@@ -175,20 +178,20 @@ func (a *app) setupAccount(c *config.Config, name string, models *config.Models)
 	}
 	if existing != nil {
 		if models != nil && existing.Models != nil {
-			if c, err = a.load(); err != nil {
+			if c, err = a.loadOwn(); err != nil {
 				return err
 			}
 			if _, err := a.saveModels(c, name, models); err != nil {
 				return err
 			}
-			if c, err = a.load(); err != nil {
+			if c, err = a.loadOwn(); err != nil {
 				return err
 			}
 		}
 		a.noteUnlisted(c, m, name, credentialID(cred, gw))
 	}
 	if acct.Provider == "claude" {
-		if c, err = a.load(); err != nil {
+		if c, err = a.loadOwn(); err != nil {
 			return err
 		}
 		wait := a.modelWait
@@ -260,8 +263,11 @@ func (a *app) logout(args []string) error {
 	if len(args) != 1 {
 		return config.Usagef("usage: ay logout <account> [--yes]")
 	}
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
+		return err
+	}
+	if err := a.givenProfile(args[0]); err != nil {
 		return err
 	}
 	name, err := resolveAccount(c, args[0])

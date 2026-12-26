@@ -89,8 +89,10 @@ func (a *app) startUpdate() {
 	a.updater()
 }
 
-func (a *app) stampUpdate(at time.Time) error {
-	path := a.updateStamp()
+func (a *app) stampUpdate(at time.Time) error { return a.touch(a.updateStamp(), at) }
+
+// touch sets the time of an empty file in the cache.
+func (a *app) touch(path string, at time.Time) error {
 	if err := os.Chtimes(path, at, at); err == nil {
 		return nil
 	}

@@ -53,7 +53,7 @@ func (a *app) keep(key, gw, provider, host, name string, cred *accounts.Credenti
 		return kept{}, err
 	}
 	defer unlock()
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return kept{}, err
 	}
@@ -75,7 +75,7 @@ func (a *app) keep(key, gw, provider, host, name string, cred *accounts.Credenti
 			return k, fmt.Errorf("write account %s: %w", key, err)
 		}
 	}
-	if c, err = a.load(); err != nil {
+	if c, err = a.loadOwn(); err != nil {
 		return k, err
 	}
 	if err := a.files(c.Gateways[gw]).Finish(c, k.key, a.stdout); err != nil {
@@ -90,7 +90,7 @@ func (a *app) keep(key, gw, provider, host, name string, cred *accounts.Credenti
 
 // renewed is the line for a sign-in that belongs to an account already.
 func (a *app) renewed(key string) string {
-	c, err := a.load()
+	c, err := a.loadOwn()
 	if err != nil {
 		return ""
 	}
