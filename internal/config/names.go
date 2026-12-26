@@ -4,6 +4,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -17,6 +18,14 @@ func CommandProvider(provider string) string {
 		return "gemini"
 	}
 	return provider
+}
+
+// ProviderID is the other way around: antigravity for gemini.
+func ProviderID(name string) string {
+	if name == "gemini" {
+		return "antigravity"
+	}
+	return name
 }
 
 // providerNames are the providers in command form, in menu order.
@@ -114,6 +123,19 @@ func BareNames() []string { return slices.Clone(providerNames) }
 // that (foo for codex-foo). The error is a UsageError; when several accounts
 // could be meant it lists their commands.
 func (c *Config) ResolveProfile(name string) (string, error) {
+	if len(c.SyncedProfiles()) > 0 {
+		// what config.yaml calls that keeps its meaning
+		own, err := c.withoutSynced().ResolveProfile(name)
+		if err == nil {
+			return own, nil
+		}
+		if c.Profiles[name] != nil && c.Profiles[name].Synced != nil {
+			return name, nil
+		}
+		if !errors.As(err, new(*UnknownError)) {
+			return "", err
+		}
+	}
 	switch bare := c.Bare(name); {
 	case len(bare) == 1:
 		return bare[0], nil
@@ -129,7 +151,7 @@ func (c *Config) ResolveProfile(name string) (string, error) {
 	for _, p := range providerNames {
 		pn := p + "-" + name
 		// claude-<x> was always reachable as x, account or not
-		if q := c.Profiles[pn]; q != nil && (p == "claude" || q.Account != "") {
+		if q := c.Profiles[pn]; q != nil && (p == "claude" || q.Account != "" || q.Synced != nil) {
 			found = append(found, pn)
 		}
 	}

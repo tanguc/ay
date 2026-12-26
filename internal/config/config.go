@@ -58,6 +58,9 @@ type Config struct {
 	// Path is where the config was loaded from
 	Path string `yaml:"-"`
 
+	// Synced is what AddSynced found
+	Synced Synced `yaml:"-"`
+
 	// accountOrder is the keys of Accounts as the file lists them
 	accountOrder []string
 }
@@ -111,6 +114,9 @@ type Gateway struct {
 
 	// Name is its key under gateways
 	Name string `yaml:"-"`
+	// Synced is set for a gateway that is not in config.yaml: ay connect
+	// added it by its address
+	Synced bool `yaml:"-"`
 
 	// ManagementKeyFile holds the plain management key on its first line,
 	// mode 0600. Used by login and logout to set up pins.
@@ -227,6 +233,9 @@ type Profile struct {
 	// Pick turns the profile into a chooser: ay runs it and launches the
 	// profile it prints instead
 	Pick *Command `yaml:"pick"`
+
+	// Synced is set for a profile that a gateway gave this computer
+	Synced *SyncedKey `yaml:"-"`
 }
 
 // UsageError marks bad usage or invalid config (exit code 2).
@@ -335,9 +344,13 @@ func (c *Config) SkipPerms() bool {
 }
 
 // DefaultProfile is the profile plain ay runs: default, else the only
-// claude-<account> profile. Where the installer's starter is the default, it
-// is the first Claude account, so that a session always runs on one account.
+// claude-<account> profile, else the only one a gateway gave. Where the
+// installer's starter is the default, it is the first Claude account, so that a
+// session always runs on one account.
 func (c *Config) DefaultProfile() (string, bool) {
+	if c.Synced.Lost != "" {
+		return "", false // not another account without a word
+	}
 	if c.Starter(c.Default) {
 		if own := c.Bare(c.Default); len(own) > 0 {
 			return own[0], true
@@ -356,6 +369,10 @@ func (c *Config) DefaultProfile() (string, bool) {
 			return "", false
 		}
 		only = n
+	}
+	// one that a gateway gave counts only when there is no account here
+	if own := c.SyncedProfiles(); only == "" && len(own) == 1 {
+		only = own[0]
 	}
 	return only, only != ""
 }
