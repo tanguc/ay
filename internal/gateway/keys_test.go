@@ -131,7 +131,7 @@ func TestRemoteKeysWithRules(t *testing.T) {
 	r := func() *Remote {
 		return &Remote{M: &Mgmt{URL: s.URL, Key: "mgmt"}, URL: s.URL, Copy: filepath.Join(t.TempDir(), "c")}
 	}
-	const plain, ruled = "GET /v8/management/config/access/api-keys", "GET /v8/management/config/access/managed-keys"
+	const plain, ruled, pooled = "GET /v8/management/config/access/api-keys", "GET /v8/management/config/access/managed-keys", "GET /v8/management/config/access/pool-keys"
 	ask := func(x *Remote, key, want string, calls ...string) {
 		t.Helper()
 		sum := ""
@@ -153,18 +153,18 @@ func TestRemoteKeysWithRules(t *testing.T) {
 	ask(x, "sk-plain", "sk-plain", plain)
 	ask(x, "sk-plain", "sk-plain")
 	ask(x, "", "sk-first", plain)
-	ask(x, "sk-gone", "", plain, ruled)
+	ask(x, "sk-gone", "", plain, ruled, pooled)
 
 	// the key in the copy gets a rule: it stays there
 	s.Set("access", map[string]any{"api-keys": []any{testmgmt.Guard, "sk-first"}, "managed-keys": []any{managed("a", nil, "sk-plain"), managed("b", map[string]any{"paused": true}, "sk-paused")}})
-	ask(x, "", "sk-first", plain, ruled)
+	ask(x, "", "sk-first", plain, ruled, pooled)
 	ask(x, "sk-plain", "sk-plain")
 	if x.State != nil {
 		t.Error("a state from the copy")
 	}
 	// one that is refused is not kept, so that a start can go on saying why
 	for range 2 {
-		ask(x, "sk-paused", "sk-paused", plain, ruled)
+		ask(x, "sk-paused", "sk-paused", plain, ruled, pooled)
 		if x.State == nil || !x.State.Paused {
 			t.Errorf("state %+v", x.State)
 		}
@@ -176,12 +176,47 @@ func TestRemoteKeysWithRules(t *testing.T) {
 
 	// only keys with rules
 	s.Set("access", map[string]any{"api-keys": []any{testmgmt.Guard}, "managed-keys": []any{managed("a", nil, "sk-other")}})
-	ask(x, "", "", plain, ruled)
+	ask(x, "", "", plain, ruled, pooled)
 	if data, _ = os.ReadFile(x.Copy); strings.Contains(string(data), "sk-plain") {
 		t.Error("a key that is gone is still in the copy")
 	}
 	k, err := x.M.ClientKeys()
 	if err != nil || len(k.Plain) != 0 || !reflect.DeepEqual(k.Managed[0].Keys, []ManagedValue{{Key: "sk-other"}}) {
 		t.Errorf("%d plain, err %v", len(k.Plain), err)
+	}
+}
+
+// a key made in the back office for a consumer with a pool is in neither of the
+// other two lists
+func TestKeysOfAPool(t *testing.T) {
+	const pool = "pool-keys:\n    - {id: 0c1d, name: team, pool: acme, keys: [{key: sk-pool}]}\n    - {id: 0c1e, name: acme, pool: acme, keys: [{key: sk-ruled}]}\n"
+	keys, err := ClientKeys(write(t, "access:\n  api-keys: [sk-first, GUARD]\n  "+entries+"  "+pool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k, st := keys.Find(KeySum("sk-pool")); k != "sk-pool" || st != nil {
+		t.Errorf("key %q %+v", k, st)
+	}
+	// the rules of a consumer hold for its pool key too
+	if k, st := keys.Find(KeySum("sk-ruled")); k != "sk-ruled" || st == nil || !st.Paused {
+		t.Errorf("key %q %+v", k, st)
+	}
+	if _, err := ClientKeys(write(t, "access:\n  pool-keys:\n    - {name: a, keys: sk-secret}\n")); err == nil || strings.Contains(err.Error(), "sk-secret") {
+		t.Errorf("err %v", err)
+	}
+
+	s := testmgmt.New(t, "mgmt", `{"access": {"api-keys": ["sk-first"], "pool-keys": [{"id": "0c1d", "name": "team", "pool": "acme", "keys": [{"key": "sk-pool"}]}]}}`)
+	x := &Remote{M: &Mgmt{URL: s.URL, Key: "mgmt"}, URL: s.URL, Copy: filepath.Join(t.TempDir(), "c")}
+	for range 2 {
+		if k, err := x.ClientKey(KeySum("sk-pool")); k != "sk-pool" || err != nil {
+			t.Errorf("key %q err %v", k, err)
+		}
+	}
+	// the check for keys that are gone leaves it in the copy
+	if _, err := x.ClientKey(""); err != nil {
+		t.Error(err)
+	}
+	if data, _ := os.ReadFile(x.Copy); !strings.Contains(string(data), "sk-pool") {
+		t.Error("the key of a pool was dropped from the copy")
 	}
 }

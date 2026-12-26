@@ -47,9 +47,11 @@ type keyFile struct {
 	Access struct {
 		APIKeys []string  `yaml:"api-keys"`
 		Managed yaml.Node `yaml:"managed-keys"`
+		Pooled  yaml.Node `yaml:"pool-keys"`
 	} `yaml:"access"`
 	APIKeys yaml.Node `yaml:"api-keys"`
 	Managed yaml.Node `yaml:"managed-keys"`
+	Pooled  yaml.Node `yaml:"pool-keys"`
 }
 
 func readKeyFile(path string) (*keyFile, error) {
@@ -77,9 +79,17 @@ func (f *keyFile) plain() ([]string, error) {
 }
 
 func (f *keyFile) managed() ([]ManagedKey, error) {
-	n := &f.Access.Managed
+	return entries("managed-keys", &f.Access.Managed, &f.Managed)
+}
+
+func (f *keyFile) pooled() ([]ManagedKey, error) {
+	return entries("pool-keys", &f.Access.Pooled, &f.Pooled)
+}
+
+// entries reads the list called name: n in a v8 config, else old.
+func entries(name string, n, old *yaml.Node) ([]ManagedKey, error) {
 	if n.Kind != yaml.SequenceNode {
-		n = &f.Managed
+		n = old
 	}
 	if n.Kind != yaml.SequenceNode {
 		return nil, nil
@@ -87,7 +97,7 @@ func (f *keyFile) managed() ([]ManagedKey, error) {
 	var list []ManagedKey
 	if n.Decode(&list) != nil {
 		// without the reason, which can quote a key
-		return nil, errors.New("access.managed-keys has an entry ay cannot read; a newer ay may")
+		return nil, errors.New("access." + name + " has an entry ay cannot read; a newer ay may")
 	}
 	return list, nil
 }
@@ -101,6 +111,9 @@ func ClientKeys(configPath string) (Keys, error) {
 	var k Keys
 	if k.Plain, err = f.plain(); err == nil {
 		k.Managed, err = f.managed()
+	}
+	if err == nil {
+		k.Pooled, err = f.pooled()
 	}
 	if err != nil {
 		return Keys{}, fmt.Errorf("parse gateway config %s: %w", configPath, err)

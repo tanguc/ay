@@ -76,9 +76,12 @@ func (r *Remote) ClientKey(sum string) (string, error) {
 	}
 	keys.Plain = slices.DeleteFunc(withoutGuard(keys.Plain), func(k string) bool { return k == "" })
 	plain := func(k string) bool { return slices.Contains(keys.Plain, k) }
-	// the second list only when a key is not in the first one: a start waits
+	// the other lists only when a key is not in the first one: a start waits
 	if sum != "" && bySum(keys.Plain, sum) == "" || slices.ContainsFunc(old.Keys, func(k string) bool { return !plain(k) }) {
-		if _, keys.Managed, err = r.M.ManagedKeys(); err != nil {
+		if _, keys.Managed, err = r.M.ManagedKeys(); err == nil {
+			keys.Pooled, err = r.M.PoolKeys()
+		}
+		if err != nil {
 			r.Err = Problem(err)
 			if sum != "" {
 				return "", r.Err

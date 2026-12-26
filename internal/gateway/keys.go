@@ -15,10 +15,12 @@ import (
 // Keys are a gateway's client keys. A key with rules (pause, expiry, models,
 // limits, or a successor) is in access.managed-keys and never in
 // access.api-keys, where it would have none. Gateways up to 0.6 only have
-// the plain ones.
+// the plain ones. The keys of a consumer that uses a pool are in
+// access.pool-keys, from 0.11 on.
 type Keys struct {
 	Plain   []string // access.api-keys without the guard
 	Managed []ManagedKey
+	Pooled  []ManagedKey // only names and keys, the rules are in Managed
 }
 
 // ManagedKey is the part of an access.managed-keys entry that ay uses: the
@@ -78,7 +80,31 @@ func (k Keys) Find(sum string) (string, *KeyState) {
 			}
 		}
 	}
+	for _, m := range k.Pooled {
+		for _, v := range m.Keys {
+			if key := strings.TrimSpace(v.Key); key != "" && KeySum(key) == strings.ToLower(sum) {
+				if st := k.rules(m.Name); st != nil || v.EndsAt != nil {
+					if st == nil {
+						st = &KeyState{Name: m.Name}
+					}
+					st.EndsAt = v.EndsAt
+					return key, st
+				}
+				return key, nil
+			}
+		}
+	}
 	return bySum(k.Plain, sum), nil
+}
+
+// rules is the state every key of the pin called name has, nil without rules.
+func (k Keys) rules(name string) *KeyState {
+	for _, m := range k.Managed {
+		if m.Name == name {
+			return &KeyState{Name: m.Name, Paused: m.Paused, ExpiresAt: m.ExpiresAt}
+		}
+	}
+	return nil
 }
 
 // State is the state of a key under the pin called name. The gateway applies
@@ -88,12 +114,7 @@ func (k Keys) State(sum, name string) *KeyState {
 	if key == "" || st != nil {
 		return st
 	}
-	for _, m := range k.Managed {
-		if m.Name == name {
-			return &KeyState{Name: m.Name, Paused: m.Paused, ExpiresAt: m.ExpiresAt}
-		}
-	}
-	return nil
+	return k.rules(name)
 }
 
 // Soon is how long before its end a key is worth a word.
@@ -170,7 +191,22 @@ func (m *Mgmt) ManagedKeys() (raw []json.RawMessage, list []ManagedKey, err erro
 	return raw, list, nil
 }
 
-// ClientKeys reads both lists.
+// PoolKeys reads access.pool-keys, none on a gateway from before pools.
+func (m *Mgmt) PoolKeys() (list []ManagedKey, err error) {
+	var raw []json.RawMessage
+	if _, _, err := m.Get("access/pool-keys", &raw); err != nil {
+		return nil, err
+	}
+	list = make([]ManagedKey, len(raw))
+	for i := range raw {
+		if json.Unmarshal(raw[i], &list[i]) != nil {
+			return nil, errors.New("the gateway's access.pool-keys has an entry ay cannot read; a newer ay may")
+		}
+	}
+	return list, nil
+}
+
+// ClientKeys reads all three lists.
 func (m *Mgmt) ClientKeys() (Keys, error) {
 	var k Keys
 	if _, _, err := m.Get("access/api-keys", &k.Plain); err != nil {
@@ -178,6 +214,8 @@ func (m *Mgmt) ClientKeys() (Keys, error) {
 	}
 	k.Plain = withoutGuard(k.Plain)
 	var err error
-	_, k.Managed, err = m.ManagedKeys()
+	if _, k.Managed, err = m.ManagedKeys(); err == nil {
+		k.Pooled, err = m.PoolKeys()
+	}
 	return k, err
 }
