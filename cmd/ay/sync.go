@@ -367,7 +367,7 @@ func (a *app) askGateway(ctx context.Context, c *config.Config, l *syncLook) {
 		if k.Accounts == 0 {
 			continue // nothing answers for it
 		}
-		if old := had[k.Name]; old != nil && old.Models != nil && old.Provider == providerOf(k) {
+		if old := had[k.Name]; c.Runs(old) && old.Provider == providerOf(k) {
 			continue
 		}
 		if p, ok := a.syncModels(ctx, c, d, k); ok {
@@ -388,7 +388,7 @@ func (a *app) upToDate(c *config.Config, l *syncLook) bool {
 		here[gateway.KeySum(k)] = true
 	}
 	for n, k := range sg.Keys {
-		if !here[k.KeySHA256] || k.Models == nil && !k.Idle(a.now()) && c.Covers(n, k.KeySHA256) == "" {
+		if !here[k.KeySHA256] || !c.Runs(k) && !k.Idle(a.now()) && c.Covers(n, k.KeySHA256) == "" {
 			return false
 		}
 	}
@@ -602,7 +602,7 @@ func (a *app) apply(ctx context.Context, l *syncLook) error {
 		return failed // the next look gets everything again
 	}
 	for n, k := range next.Keys {
-		all = all && (k.Models != nil || k.Idle(a.now()) || after.Covers(n, k.KeySHA256) != "")
+		all = all && (after.Runs(k) || k.Idle(a.now()) || after.Covers(n, k.KeySHA256) != "")
 	}
 	l.st.Person, l.st.ETag, l.st.Revision, l.st.Confirm = l.answer.Person, l.answer.ETag, next.Revision, ""
 	if again {

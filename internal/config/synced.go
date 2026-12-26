@@ -248,7 +248,7 @@ func (c *Config) addSynced(gw, name string, k *SyncedKey) string {
 			return "gateway " + p.Gateway + " gives a key of this name too, and was connected first"
 		}
 	}
-	if k.Models == nil {
+	if !c.Runs(k) {
 		switch {
 		case k.Accounts == 0:
 			return "it has no account yet"
@@ -256,6 +256,8 @@ func (c *Config) addSynced(gw, name string, k *SyncedKey) string {
 			return "it is paused there"
 		case k.Ended(time.Now()):
 			return "it has ended there"
+		case k.Models != nil:
+			return "claude_models is not in config.yaml any more; the next look chooses its models again"
 		}
 		return "the gateway lists no models for it yet"
 	}
@@ -266,6 +268,16 @@ func (c *Config) addSynced(gw, name string, k *SyncedKey) string {
 	}
 	c.Profiles[name] = p
 	return ""
+}
+
+// Runs reports whether a key has models that mean something here: those of a
+// Claude key can be the names in claude_models, which config.yaml can lose.
+func (c *Config) Runs(k *SyncedKey) bool {
+	if k == nil || k.Models == nil {
+		return false
+	}
+	_, err := c.ResolveModels(&Profile{Models: k.Models})
+	return err == nil
 }
 
 // Covers says which profile of config.yaml takes the place of a key from a

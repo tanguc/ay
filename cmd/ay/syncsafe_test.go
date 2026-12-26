@@ -206,3 +206,29 @@ func TestSyncAfterASlowStart(t *testing.T) {
 	h.later(t, "glm")
 	h.expect(t, "after the first start", "ay-claude-bob")
 }
+
+func TestSyncClaudeModelsLeaveTheConfig(t *testing.T) {
+	h := newSyncHarness(t, syncCfg)
+	h.dev.Give("claude-gmail", "sk-of-gmail", "claude", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+	h.must(t, "connect")
+	path := h.app.env["AY_CONFIG"]
+	src, _ := os.ReadFile(path)
+	var left []string
+	for l := range strings.Lines(string(src)) {
+		if !strings.HasPrefix(l, "claude_models:") {
+			left = append(left, l)
+		}
+	}
+	os.WriteFile(path, []byte(strings.Join(left, "")), 0o600)
+	h.dev.Do(func(d *testmgmt.Devices) { d.Confirmed = nil })
+	h.clock = h.clock.Add(5 * time.Minute)
+	h.must(t, "claude-gmail")
+	if m := h.plan.Env["ANTHROPIC_DEFAULT_OPUS_MODEL"]; m != "claude-opus-5-5" {
+		t.Errorf("starts with %q", m)
+	}
+	h.expect(t, "with models of its own", "ay-claude-gmail")
+	if n := h.count(func(d *testmgmt.Devices) int { return len(d.Confirmed) }); n != 1 {
+		t.Errorf("confirmed %d times", n)
+	}
+	os.WriteFile(path, src, 0o600)
+}
