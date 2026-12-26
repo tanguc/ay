@@ -12,12 +12,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -44,6 +46,9 @@ var (
 	ErrTooManyComputers = errors.New("you have as many computers there as the gateway allows; take one away in its back office: your name, then Computers")
 	// ErrRevisionOver means the keys changed since they were read.
 	ErrRevisionOver = errors.New("the keys changed meanwhile")
+	// ErrLost is a connect that went out and got no answer: the gateway may
+	// have made a computer that nobody has the token of.
+	ErrLost = errors.New("the answer to connecting this computer got lost")
 	// ErrNonsense is an answer that is not one of the gateway's.
 	ErrNonsense = errors.New("the gateway's answer cannot be read")
 )
@@ -285,18 +290,29 @@ func (d *Device) Finish(ctx context.Context, secret string) (p Person, done bool
 	return p, err == nil, err
 }
 
-// ByManagementKey connects the computer called name without a question.
+// ByManagementKey connects the computer called name without a question. Each
+// call can make a computer, also one that ends with ErrLost.
 func (d *Device) ByManagementKey(ctx context.Context, key, name string) (Person, error) {
+	var sent atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
 	resp, data, err := d.call(ctx, http.MethodPost, "/v8/management/devices", key, "", map[string]string{"name": name})
 	switch {
+	case err != nil && sent.Load():
+		return Person{}, ErrLost
 	case err != nil:
 		return Person{}, err
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
 		return Person{}, ErrRefused
+	case resp.StatusCode == http.StatusBadGateway, resp.StatusCode == http.StatusGatewayTimeout:
+		return Person{}, ErrLost // a proxy says so, not the gateway
 	case resp.StatusCode/100 != 2:
 		return Person{}, refusal(resp, data)
 	}
-	return d.take(data)
+	p, err := d.take(data)
+	if err != nil {
+		return p, ErrLost
+	}
+	return p, nil
 }
 
 // Keys reads the keys of the person, or that they are the same as at etag.

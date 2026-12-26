@@ -4,13 +4,20 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tanguc/ay/internal/gateway"
 	"github.com/tanguc/ay/internal/report"
+	"github.com/tanguc/ay/internal/testmgmt"
 )
 
 // macOS says which link a process was started with, also when that link is in
@@ -107,4 +114,95 @@ func TestSyncWithoutTheDiskOfTheConfig(t *testing.T) {
 		t.Errorf("a config that is not there: exit %d", code)
 	}
 	h.app.env["AY_CONFIG"] = path
+}
+
+// an answer that got lost can have made a computer nobody has the token of
+func TestSyncLosesTheAnswer(t *testing.T) {
+	answers := map[string]http.HandlerFunc{
+		"cut off":  func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+		"a proxy":  func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGatewayTimeout) },
+		"no token": func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "<html>") },
+	}
+	for name, answer := range answers {
+		h := newSyncHarness(t, withKey(syncCfg))
+		made := 0
+		gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			made++
+			answer(w, r)
+		}))
+		defer gw.Close()
+		path := h.app.env["AY_CONFIG"]
+		src, _ := os.ReadFile(path)
+		os.WriteFile(path, bytes.ReplaceAll(src, []byte(h.gw.URL), []byte(gw.URL)), 0o600)
+		for range 10 {
+			h.later(t, "glm")
+			h.clock = h.clock.Add(25 * time.Hour)
+		}
+		if made != 1 {
+			t.Errorf("%s: %d computers", name, made)
+		}
+		h.must(t, "list")
+		if out := h.errOut.String(); !strings.Contains(out, "gave no answer when ay connected this computer") || !strings.Contains(out, "run ay sync") {
+			t.Errorf("%s: list says %q", name, out)
+		}
+		os.WriteFile(path, src, 0o600)
+	}
+
+	// nothing got out, so nothing can be there
+	h := newSyncHarness(t, withKey(syncCfg))
+	h.dev.Give("claude-gmail", "sk-of-gmail", "claude")
+	path := h.app.env["AY_CONFIG"]
+	src, _ := os.ReadFile(path)
+	os.WriteFile(path, bytes.ReplaceAll(src, []byte(h.gw.URL), []byte("http://127.0.0.1:1")), 0o600)
+	h.later(t, "glm")
+	if p := h.state("main").Problem; p != syncAway {
+		t.Errorf("a gateway that is not there: %q", p)
+	}
+	os.WriteFile(path, src, 0o600)
+
+	// that ay was ended while it waited
+	h.app.writeSyncState(&syncState{map[string]*syncedGateway{"main": {URL: h.gw.URL, Connecting: h.clock}}})
+	h.clock = h.clock.Add(time.Hour)
+	h.later(t, "glm")
+	if n := h.count(asked); n != 0 {
+		t.Error("connects again although it does not know how the last time went")
+	}
+	h.must(t, "sync")
+	h.expect(t, "the user tries again", "ay-claude-gmail")
+}
+
+func TestSyncConnectsSlowly(t *testing.T) {
+	h := newSyncHarness(t, withKey(syncCfg))
+	h.dev.Give("claude-gmail", "sk-of-gmail", "claude")
+	h.dev.Do(func(d *testmgmt.Devices) { d.Slow = 150 * time.Millisecond })
+	h.app.syncWait = 20 * time.Millisecond
+	for range 3 {
+		h.later(t, "glm")
+		h.clock = h.clock.Add(time.Hour)
+	}
+	h.expect(t, "a slow gateway", "ay-claude-gmail")
+	if n := h.count(func(d *testmgmt.Devices) int { return d.Connected }); n != 1 {
+		t.Errorf("connected %d times", n)
+	}
+	// the token arrives although there is no time left for the keys
+	h = newSyncHarness(t, withKey(syncCfg))
+	h.dev.Do(func(d *testmgmt.Devices) { d.Slow = 150 * time.Millisecond })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	h.app.look(ctx, syncHow{})
+	if gateway.ReadToken(h.app.syncDir(), "main", h.gw.URL) == "" || h.state("main").Problem == syncLost {
+		t.Errorf("the token is lost: %+v", h.state("main"))
+	}
+}
+
+// a start that ran out of time has not looked, the one in the background does
+func TestSyncAfterASlowStart(t *testing.T) {
+	h := newSyncHarness(t, syncCfg)
+	h.must(t, "connect")
+	h.app.syncWait = 50 * time.Millisecond
+	h.clock = h.clock.Add(10 * time.Minute)
+	h.dev.Do(func(d *testmgmt.Devices) { d.Slow = 200 * time.Millisecond })
+	h.dev.Give("claude-bob", "sk-of-bob", "claude")
+	h.later(t, "glm")
+	h.expect(t, "after the first start", "ay-claude-bob")
 }

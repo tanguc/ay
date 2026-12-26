@@ -119,6 +119,15 @@ func (h *syncHarness) must(t *testing.T, args ...string) string {
 	return h.out.String()
 }
 
+// later runs args, and then the process that this started in the background.
+func (h *syncHarness) later(t *testing.T, args ...string) {
+	t.Helper()
+	h.spawned = 0
+	if h.must(t, args...); h.spawned > 0 {
+		h.app.backgroundSync(context.Background())
+	}
+}
+
 func (h *syncHarness) commands(t *testing.T) []string {
 	t.Helper()
 	ents, err := os.ReadDir(filepath.Join(h.dir, "bin"))
@@ -597,6 +606,7 @@ func TestSyncKeysChangeMeanwhile(t *testing.T) {
 func TestSyncTooManyComputers(t *testing.T) {
 	h := newSyncHarness(t, withKey(syncCfg))
 	h.dev.Do(func(d *testmgmt.Devices) { d.Full, d.Allowed = true, true })
+	h.later(t, "list")
 	h.must(t, "list")
 	if out := h.errOut.String(); strings.Count(out, "as many computers of yours as it allows. Take one away in its back office") != 1 {
 		t.Errorf("list says %q", out)
@@ -704,29 +714,36 @@ func TestSyncRoutesGoneForAMoment(t *testing.T) {
 func TestSyncConnectsByItself(t *testing.T) {
 	h := newSyncHarness(t, withKey(syncCfg))
 	h.dev.Give("claude-gmail", "sk-of-gmail", "claude")
-	h.must(t, "list")
+	if h.must(t, "list"); h.count(asked) != 0 {
+		t.Error("a start connects, although it cannot wait for the answer")
+	}
+	h.clock = h.clock.Add(2 * time.Minute)
+	h.later(t, "list")
 	h.expect(t, "the first look", "ay-claude-gmail")
-	if !strings.Contains(h.out.String(), "ay-claude-gmail") {
-		t.Errorf("the list came before the look:\n%s", h.out.String())
+	h.dev.Give("claude-bob", "sk-of-bob", "claude")
+	h.clock = h.clock.Add(2 * time.Minute)
+	if out := h.must(t, "list"); !strings.Contains(out, "ay-claude-bob") {
+		t.Errorf("the list came before the look:\n%s", out)
 	}
 
 	h = newSyncHarness(t, withKey(syncCfg))
 	h.dev.Do(func(d *testmgmt.Devices) { d.Owners = 2 })
+	h.later(t, "list")
 	h.must(t, "list")
 	if strings.Count(h.errOut.String(), "run ay connect main") != 1 {
 		t.Errorf("several owners: %s", h.errOut.String())
 	}
 	n := h.count(asked)
 	h.clock = h.clock.Add(23 * time.Hour)
-	if h.must(t, "list"); h.count(asked) != n {
+	if h.later(t, "list"); h.count(asked) != n || h.spawned != 0 {
 		t.Error("asks again within the day")
 	}
 
 	h = newSyncHarness(t, withKey(syncCfg))
 	os.WriteFile(filepath.Join(h.dir, "management-key"), []byte("wrong\n"), 0o600)
-	h.must(t, "list")
+	h.later(t, "list")
 	h.clock = h.clock.Add(time.Hour)
-	h.must(t, "list")
+	h.later(t, "list")
 	if n := h.count(asked); n != 1 {
 		t.Errorf("a wrong management key was tried %d times", n)
 	}
@@ -734,7 +751,7 @@ func TestSyncConnectsByItself(t *testing.T) {
 	// the key from the environment is for one gateway, ay cannot know which
 	h = newSyncHarness(t, syncCfg)
 	h.app.env[gateway.ManagementKeyEnv] = "mgmt-secret"
-	h.must(t, "list")
+	h.later(t, "list")
 	if n := h.count(asked); n != 0 {
 		t.Errorf("%d requests with a key that was not for this", n)
 	}
@@ -744,7 +761,7 @@ func TestSyncOldGateway(t *testing.T) {
 	h := newSyncHarness(t, withKey(syncCfg))
 	h.dev.Do(func(d *testmgmt.Devices) { d.Off = true })
 	for range 3 {
-		h.must(t, "glm")
+		h.later(t, "glm")
 		h.clock = h.clock.Add(7 * time.Hour)
 	}
 	if n := h.count(asked); n != 1 || h.errOut.Len() != 0 {
@@ -753,7 +770,7 @@ func TestSyncOldGateway(t *testing.T) {
 	h.clock = h.clock.Add(4 * time.Hour)
 	h.dev.Do(func(d *testmgmt.Devices) { d.Off = false })
 	h.dev.Give("claude-gmail", "sk-of-gmail", "claude")
-	h.must(t, "glm")
+	h.later(t, "glm")
 	h.expect(t, "a day later", "ay-claude-gmail")
 }
 

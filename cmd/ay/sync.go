@@ -42,6 +42,10 @@ const (
 	syncHold  = 24 * time.Hour   // before a gateway without these routes is asked again
 	syncAgain = 10 * time.Minute // before ay connects by itself again when no answer came
 
+	// connectWait is for connecting by itself: giving up early loses the token
+	// and leaves a computer at the gateway
+	connectWait = time.Minute
+
 	syncRounds = 2 // more tries in one look while the keys keep changing
 )
 
@@ -53,11 +57,12 @@ const (
 	syncNoKey  = "refused"
 	syncEnded  = "ended"
 	syncFull   = "full"
+	syncLost   = "lost" // the answer to connecting by itself
 )
 
 // yours reports a problem that only the user can end.
 func yours(problem string) bool {
-	return problem == syncEnded || problem == syncChoose || problem == syncFull
+	return problem == syncEnded || problem == syncChoose || problem == syncFull || problem == syncLost
 }
 
 // syncState is sync-state.json. Only the ay that holds sync.lock writes it.
@@ -77,7 +82,9 @@ type syncedGateway struct {
 	// not heard of yet
 	Confirm string `json:"confirm,omitempty"`
 	Problem string `json:"problem,omitempty"`
-	Detail  string `json:"detail,omitempty"`
+	// Connecting is when ay asked for a token by itself, until it has the answer
+	Connecting time.Time `json:"connecting,omitzero"`
+	Detail     string    `json:"detail,omitempty"`
 	// Commands are the ones made for its keys. No other command is removed
 	Commands []string `json:"commands,omitempty"`
 }
@@ -182,8 +189,9 @@ type syncLook struct {
 	answer *gateway.DeviceKeys
 	picks  map[string]config.SyncedKey // models of keys that need some
 	err    error
-	asked  bool // by the user
-	over   bool // the keys changed before this computer had them
+	before time.Time // the look before this one
+	asked  bool      // by the user
+	over   bool      // the keys changed before this computer had them
 
 	connected bool // by this look
 	changes   []syncChange
@@ -198,6 +206,7 @@ type syncHow struct {
 	asked  bool          // by the user: nothing is put off
 	nowait bool          // leave it to the ay that looks right now
 	fresh  time.Duration // a look younger than this is enough
+	quick  bool          // for a start: only gateways that need no connecting
 }
 
 // syncTargets are the gateways ay can ask: with a token, or with a management
@@ -231,7 +240,10 @@ func (a *app) look(ctx context.Context, how syncHow) ([]*syncLook, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(a.syncTargets(c, how.only)) == 0 {
+	targets := func() []*syncLook {
+		return slices.DeleteFunc(a.syncTargets(c, how.only), func(l *syncLook) bool { return how.quick && l.token == "" })
+	}
+	if len(targets()) == 0 {
 		return nil, nil
 	}
 	began := time.Now()
@@ -252,8 +264,18 @@ func (a *app) look(ctx context.Context, how syncHow) ([]*syncLook, error) {
 	}
 	st, now := a.readSyncState(), a.now()
 	var looks []*syncLook
-	for _, l := range a.syncTargets(c, how.only) {
+	for _, l := range targets() {
 		l.st, l.asked = st.of(l.name, l.gw.URL), how.asked
+		if l.token == "" && !l.st.Connecting.IsZero() {
+			// that ay did not get to its end
+			l.st.Problem, l.st.Connecting = syncLost, time.Time{}
+			if err := a.writeSyncState(st); err != nil {
+				return nil, err
+			}
+		}
+		if l.token == "" && l.st.Problem == syncLost && !how.asked {
+			continue
+		}
 		if !how.asked {
 			waited := time.Since(began)
 			if within(how.fresh, l.st.Looked, now) || waited > time.Second/10 && within(waited, l.st.Looked, now) {
@@ -270,10 +292,9 @@ func (a *app) look(ctx context.Context, how syncHow) ([]*syncLook, error) {
 			}
 			continue
 		}
-		l.st.Looked = now
+		l.before, l.st.Looked = l.st.Looked, now
 		if l.token == "" {
-			// an answer that gets lost must not make a computer a minute
-			l.st.Hold = now.Add(syncAgain)
+			l.st.Connecting, l.st.Hold = now, now.Add(syncAgain)
 		}
 		looks = append(looks, l)
 	}
@@ -312,9 +333,13 @@ func (a *app) look(ctx context.Context, how syncHow) ([]*syncLook, error) {
 func (a *app) askGateway(ctx context.Context, c *config.Config, l *syncLook) {
 	d := &gateway.Device{URL: l.gw.URL, Token: l.token, HTTP: a.http}
 	if l.token == "" {
-		who, err := d.ByManagementKey(ctx, l.mgmtKey, computerName())
+		one, cancel := context.WithTimeout(context.WithoutCancel(ctx), connectWait)
+		who, err := d.ByManagementKey(one, l.mgmtKey, computerName())
+		cancel()
 		if err == nil {
-			err = gateway.WriteToken(a.syncDir(), l.name, l.gw.URL, d.Token)
+			if err = gateway.WriteToken(a.syncDir(), l.name, l.gw.URL, d.Token); err != nil {
+				err = fmt.Errorf("%w: %w", gateway.ErrLost, err)
+			}
 		}
 		if err != nil {
 			l.err = err
@@ -432,9 +457,15 @@ func (a *app) syncModels(ctx context.Context, c *config.Config, d *gateway.Devic
 // settle takes in what a gateway answered and writes down how it went.
 func (a *app) settle(ctx context.Context, st *syncState, l *syncLook) {
 	g := l.st
+	g.Connecting = time.Time{}
 	if l.err == nil {
 		l.err = a.apply(ctx, l)
 	}
+	defer func() {
+		if ctx.Err() != nil {
+			g.Looked = l.before // out of time is not a look: the next one asks at once
+		}
+	}()
 	now := a.now()
 	if l.err == nil {
 		g.Good, g.Hold, g.Problem, g.Detail = now, time.Time{}, "", ""
@@ -465,6 +496,8 @@ func (a *app) settle(ctx context.Context, st *syncState, l *syncLook) {
 		}
 	case errors.Is(l.err, gateway.ErrTooManyComputers):
 		g.Problem, g.Hold = syncFull, now.Add(syncHold)
+	case errors.Is(l.err, gateway.ErrLost):
+		g.Problem = syncLost
 	case errors.Is(l.err, gateway.ErrChoosePerson):
 		g.Problem, g.Hold = syncChoose, now.Add(syncHold)
 	case errors.Is(l.err, gateway.ErrRefused):
@@ -720,13 +753,26 @@ func (a *app) startSync() {
 	if st, err := os.Stat(a.syncStamp()); err == nil && within(syncEvery, st.ModTime(), now) {
 		return
 	}
-	if c, err := a.load(); err != nil || len(a.syncTargets(c, "")) == 0 {
+	c, err := a.load()
+	if err != nil || !slices.ContainsFunc(a.syncTargets(c, ""), func(l *syncLook) bool { return l.token != "" }) && !a.connectsSoon(c) {
 		return
 	}
 	// without the stamp every call would start a process
 	if a.touch(a.syncStamp(), now) == nil {
 		a.syncer()
 	}
+}
+
+// connectsSoon reports a gateway that ay may connect this computer to by
+// itself now. Only a look in the background or ay sync does that: it can take
+// longer than a start may wait.
+func (a *app) connectsSoon(c *config.Config) bool {
+	st, now := a.readSyncState(), a.now()
+	return slices.ContainsFunc(a.syncTargets(c, ""), func(l *syncLook) bool {
+		g := st.of(l.name, l.gw.URL)
+		held := g.Hold.After(now) && !g.Hold.After(now.Add(syncHold))
+		return l.token == "" && !held && g.Problem != syncEnded && g.Problem != syncLost
+	})
 }
 
 // backgroundSync is ay __sync. Nobody sees its output, so how it went is in
@@ -749,7 +795,7 @@ func (a *app) lookFirst() {
 		a.startSync()
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), a.syncWait)
-		looks, _ := a.look(ctx, syncHow{})
+		looks, _ := a.look(ctx, syncHow{quick: true})
 		slow := ctx.Err() != nil
 		cancel()
 		if slow && a.cache != "" {
@@ -758,6 +804,8 @@ func (a *app) lookFirst() {
 				a.touch(a.syncStamp(), now)
 				a.syncer()
 			}
+		} else if c, err := a.load(); err == nil && a.connectsSoon(c) {
+			a.startSync()
 		} else if len(looks) > 0 && a.cache != "" {
 			a.touch(a.syncStamp(), now)
 		}
@@ -803,6 +851,8 @@ func syncProblem(name string, g *syncedGateway) string {
 		return "gateway " + name + " does not hand out keys to computers: it is too old, or its back office is off"
 	case syncFull:
 		return "gateway " + name + " has as many computers of yours as it allows. Take one away in its back office, under your name and Computers, then run ay sync"
+	case syncLost:
+		return "gateway " + name + " gave no answer when ay connected this computer. It may be in your list there now, without ever being used: in the back office, take it away under your name and Computers. To try again, run ay sync"
 	case syncNoKey:
 		return "gateway " + name + " refused the management key, so ay could not connect this computer"
 	}

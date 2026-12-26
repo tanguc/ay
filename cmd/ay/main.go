@@ -177,7 +177,7 @@ func main() {
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == syncCmd {
-		time.AfterFunc(2*syncLimit, func() { os.Exit(0) })
+		time.AfterFunc(2*syncLimit+connectWait, func() { os.Exit(0) })
 		syscall.Setpriority(syscall.PRIO_PROCESS, 0, 10)
 		a.backgroundSync(context.Background())
 		return
