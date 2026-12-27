@@ -212,7 +212,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "disconnect", "sync", "catalog"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "disconnect", "sync", "catalog", "hook"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -230,7 +230,7 @@ func (a *app) main(args []string) int {
 	case "run", "list":
 		a.lookFirst()
 	case "login", "logout", "setup", "models": // at work on the accounts themselves; the next start looks
-	case "sync", "connect", "disconnect", "uninstall", "statusline", "mcp", "catalog", "version", "help":
+	case "sync", "connect", "disconnect", "uninstall", "statusline", "mcp", "catalog", "hook", "version", "help":
 	default:
 		if slices.Contains(reserved, cmd) {
 			a.startSync()
@@ -263,6 +263,8 @@ func (a *app) main(args []string) int {
 		err = a.setup(rest)
 	case "statusline":
 		err = a.statuslineCmd(rest)
+	case "hook":
+		err = a.hook(rest)
 	case "mcp":
 		err = a.mcp(rest)
 	case "upgrade", "update":

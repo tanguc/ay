@@ -18,6 +18,7 @@ import (
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/launch"
 	"github.com/tanguc/ay/internal/statusline"
+	"github.com/tanguc/ay/internal/talk"
 	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/ui"
 )
@@ -429,6 +430,9 @@ func (a *app) addSession(plan *launch.Plan) {
 			plan.Argv, _ = withLine(plan.Argv, config.ShellQuote(self)+" statusline")
 		}
 	}
+	if plan.Reminder != "" {
+		plan.Argv = withHooks(plan.Argv, config.ShellQuote(self)+" hook "+plan.Reminder)
+	}
 	var add []string
 	if c.MCPOn() && !launch.HasFlag(args, "--strict-mcp-config") {
 		env := map[string]string{}
@@ -445,12 +449,43 @@ func (a *app) addSession(plan *launch.Plan) {
 	plan.Argv = slices.Insert(plan.Argv, 1, add...)
 }
 
-// withLine adds a status line to the --settings of argv, or that option.
-// Claude Code takes one, so JSON that is there is extended. A file is left
-// alone, its content could be private and argv is not; so is a line of
-// the user's own.
+// withLine adds a status line to the --settings of argv, or that option. A
+// line of the user's own stays.
 func withLine(argv []string, command string) ([]string, bool) {
-	line := compact(map[string]any{"type": "command", "command": command})
+	return withSettings(argv, func(s map[string]json.RawMessage) bool {
+		if s["statusLine"] != nil {
+			return false
+		}
+		s["statusLine"] = json.RawMessage(compact(map[string]any{"type": "command", "command": command}))
+		return true
+	})
+}
+
+// withHooks adds the hooks that keep a model talking, after those that are in
+// --settings already.
+func withHooks(argv []string, command string) []string {
+	argv, _ = withSettings(argv, func(s map[string]json.RawMessage) bool {
+		hooks := map[string][]json.RawMessage{}
+		if raw := s["hooks"]; raw != nil && json.Unmarshal(raw, &hooks) != nil {
+			return false
+		}
+		if hooks == nil { // "hooks": null
+			hooks = map[string][]json.RawMessage{}
+		}
+		one := json.RawMessage(compact(map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 5}}}))
+		for _, e := range talk.Events {
+			hooks[e] = append(hooks[e], one)
+		}
+		s["hooks"] = json.RawMessage(compact(hooks))
+		return true
+	})
+	return argv
+}
+
+// withSettings changes the --settings of argv, or adds that option. Claude
+// Code takes one, so JSON that is there is extended. A file is left alone, its
+// content could be private and argv is not.
+func withSettings(argv []string, change func(map[string]json.RawMessage) bool) ([]string, bool) {
 	at, prefix := -1, ""
 	for i := range launch.OpenArgs(argv) {
 		if argv[i] == "--settings" && i+1 < len(argv) {
@@ -459,14 +494,13 @@ func withLine(argv []string, command string) ([]string, bool) {
 			at, prefix = i, "--settings="
 		}
 	}
-	if at < 0 {
-		return slices.Insert(slices.Clone(argv), 1, `--settings={"statusLine":`+line+"}"), true
-	}
-	var s map[string]json.RawMessage
-	if json.Unmarshal([]byte(strings.TrimPrefix(argv[at], prefix)), &s) != nil || s == nil || s["statusLine"] != nil {
+	s := map[string]json.RawMessage{}
+	if at >= 0 && (json.Unmarshal([]byte(strings.TrimPrefix(argv[at], prefix)), &s) != nil || s == nil) || !change(s) {
 		return argv, false
 	}
-	s["statusLine"] = json.RawMessage(line)
+	if at < 0 {
+		return slices.Insert(slices.Clone(argv), 1, "--settings="+compact(s)), true
+	}
 	argv = slices.Clone(argv)
 	argv[at] = prefix + compact(s)
 	return argv, true

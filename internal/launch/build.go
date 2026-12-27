@@ -57,6 +57,9 @@ type Plan struct {
 	Config *config.Config
 	Args   []string
 
+	// Reminder is the reminder of the catalog for the model, empty for none
+	Reminder string
+
 	// MinClaude is the oldest Claude Code version this plan may start
 	MinClaude string
 }
@@ -378,6 +381,7 @@ func Build(in Input) (*Plan, error) {
 	plan.Env = child
 	args := c.ExpandArgs(in.Args)
 	plan.Argv = argv(c, p, startEffort(c, p, args, child, in.Home), child, args)
+	plan.Reminder = Reminds(c, p, child, OpenArgs(append(append([]string{}, p.ClaudeArgs...), args...)))
 	plan.Pre = append(append([]config.Command{}, c.Pre...), p.Pre...)
 	plan.GatewayURL = url
 	if p.Banner != "" {
@@ -488,6 +492,9 @@ func setNames(c *config.Config, profile string, p *config.Profile, models config
 				id = c.ClaudeModels.ID(t)
 			}
 			name = fmt.Sprintf("%s (%s)", config.PrettyName(strings.TrimSuffix(id, "[1m]")), label)
+		case p.Label != "" && c.ClaudeModels.ID(t) != "" && strings.TrimSuffix(id, "[1m]") == c.ClaudeModels.ID(t):
+			// several accounts behind one key: the label alone would be on every row
+			name = fmt.Sprintf("%s (%s)", config.PrettyName(strings.TrimSuffix(id, "[1m]")), p.Label)
 		}
 		if n, ok := p.Names[t]; ok {
 			if n.Name != "" {

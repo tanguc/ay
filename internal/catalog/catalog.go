@@ -24,9 +24,19 @@ var source []byte
 const Claude = "Claude"
 
 type Catalog struct {
-	Texts    map[string]string `yaml:"texts"`
-	Default  []string          `yaml:"default"`
-	Families []*Family         `yaml:"families"`
+	Texts map[string]string `yaml:"texts"`
+	// Reminders has the same keys as Texts, for some of them
+	Reminders map[string]Reminder `yaml:"reminders"`
+	Default   []string            `yaml:"default"`
+	Families  []*Family           `yaml:"families"`
+}
+
+// Reminder is for a text that a model forgets while it works.
+type Reminder struct {
+	// Remind goes with each message of the user
+	Remind string `yaml:"remind"`
+	// Hold is the answer to a command that is held back
+	Hold string `yaml:"hold"`
 }
 
 type Family struct {
@@ -58,6 +68,13 @@ func parse(data []byte) (*Catalog, error) {
 		if c.Texts[k] = strings.TrimSpace(t); c.Texts[k] == "" {
 			return nil, fmt.Errorf("texts.%s: empty", k)
 		}
+	}
+	for k, r := range c.Reminders {
+		r.Remind, r.Hold = strings.TrimSpace(r.Remind), strings.TrimSpace(r.Hold)
+		if c.Texts[k] == "" || r.Remind == "" || r.Hold == "" {
+			return nil, fmt.Errorf("reminders.%s: needs remind, hold and a text of the same name", k)
+		}
+		c.Reminders[k] = r
 	}
 	if err := c.checkKeys(c.Default); err != nil {
 		return nil, fmt.Errorf("default: %w", err)
@@ -135,4 +152,15 @@ func (c *Catalog) Text(id string) string {
 		out = append(out, c.Texts[k])
 	}
 	return strings.Join(out, "\n\n")
+}
+
+// Reminds is the first instruction for a model id that has a reminder, "" for
+// none.
+func (c *Catalog) Reminds(id string) string {
+	for _, k := range c.Keys(id) {
+		if _, ok := c.Reminders[k]; ok {
+			return k
+		}
+	}
+	return ""
 }

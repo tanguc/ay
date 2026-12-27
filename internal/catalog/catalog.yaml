@@ -1,6 +1,9 @@
 # What ay adds to the system prompt of a session, by model family.
 #
 # texts: every instruction once, under the key that families name.
+# reminders: for a text that the model forgets while it works. remind goes with
+#   each message of the user, hold is the answer to a command of the second step
+#   in a row without a word, which then does not run.
 # default: the keys for a model that no family matches.
 # families: the first entry with a matching glob wins, so the order counts.
 #   match looks at the model id in lower case, without what is before the last
@@ -20,6 +23,21 @@ texts:
     what you are about to do and why. When a result changes your plan, say so.
     The user can't see tool output, only your text, so a tool call without text
     before it looks like you are stuck.
+
+# tried on copies of a long, silent session, for the next step only. DeepSeek: a
+# word 0 of 6 times with the text above alone, 5 of 6 after hold. Five uncensored
+# builds of DeepSeek, GLM and Qwen, two points each: 0 of 10 and 8 of 10
+reminders:
+  progress:
+    remind: >-
+      The user sees only your text, not tool output. Write one short sentence of
+      plain text before every tool call: what you just found and what you do
+      next.
+    hold: >-
+      Held back, not run yet: you called this tool without telling the user
+      anything. They see only your text. Write one short sentence first (what you
+      found, what this command is for), then make the same call again in the same
+      reply.
 
 default: [progress]
 

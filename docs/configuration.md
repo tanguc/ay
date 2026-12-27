@@ -82,10 +82,12 @@ profiles:
 
 Claude models say what they do between commands. Many others run one command after another without a word, and the session looks stuck. So `ay` adds a short instruction to the system prompt when a session starts on a model that isn't Claude: say what you will do, then what you found and what comes next. `ay` has a catalog of model families with the instructions each one gets. [`ay catalog`](commands.md#the-model-catalog) shows it, and `ay env <profile>` shows what a profile gets.
 
+In a long session a model forgets the instruction, so `ay` also adds two hooks to the session. One repeats it with each message you send. The other holds a command back when it is the second one in a row without a word: the model reads why, writes a sentence and runs it again. When that has not helped twice, commands are no longer held back. Subagents are left alone. The hooks run `ay hook progress` and read only the end of the session's transcript on your computer. Your own hooks stay.
+
 `model_instructions` changes this, at the top level or on one profile. The profile wins:
 
 ```yaml
-model_instructions: true       # the catalog; this is the default
+model_instructions: true       # the catalog and the hooks; this is the default
 
 profiles:
   glm:
@@ -96,7 +98,7 @@ profiles:
     model_instructions: "Tell me in one sentence what you do next."   # this instead of the catalog
 ```
 
-The model that counts is the one the session starts on: `main` of the profile, or `--model` when you pass it. A change with `/model` later doesn't change the instruction. A session that starts on a Claude model gets nothing, not even a text of your own; use `append_system_prompt` for that. `-p` with `--output-format json` or `stream-json` gets nothing either, because a script reads the answer.
+The model that counts is the one the session starts on: `main` of the profile, or `--model` when you pass it. A change with `/model` later doesn't change the instruction. A session that starts on a Claude model gets nothing, not even a text of your own; use `append_system_prompt` for that. The hooks come only with the catalog's text, not with one of your own, and not when `--settings` is a file. `-p` with `--output-format json` or `stream-json` gets nothing either, because a script reads the answer.
 
 The instruction goes before the profile's `append_system_prompt`, with a blank line between them. When you pass `--append-system-prompt` yourself, your text comes last and the other two stay. With `--append-system-prompt-file`, Claude Code puts the file first. It doesn't take both in a session with `--remote-control`, so there `ay` leaves its instruction out.
 

@@ -136,6 +136,17 @@ func instructions(c *config.Config, p *config.Profile, env map[string]string, ar
 	return all.Text(id)
 }
 
+// Reminds is the reminder of the catalog for a session with these options, ""
+// for none. A text of the user's own has none.
+func Reminds(c *config.Config, p *config.Profile, env map[string]string, args []string) string {
+	want := c.InstructionsFor(p)
+	id := startModel(args, env)
+	if want.Off || want.Text != "" || id == "" {
+		return ""
+	}
+	return catalog.Load().Reminds(id)
+}
+
 // startModel is the model id a session starts with, "" when Claude Code
 // decides: --model wins over the profile, and a slot name stands for the
 // model in that slot.
