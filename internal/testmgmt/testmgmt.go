@@ -100,6 +100,13 @@ func New(t *testing.T, key, config string) *Server {
 	return s
 }
 
+// SetBeforeWrite sets BeforeWrite while another process talks to the server.
+func (s *Server) SetBeforeWrite(f func(*Server)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.BeforeWrite = f
+}
+
 // Asked returns the logged calls and forgets them.
 func (s *Server) Asked() []string {
 	s.mu.Lock()
@@ -350,8 +357,11 @@ func (s *Server) configRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if s.BeforeWrite != nil {
-		s.BeforeWrite(s)
+	s.mu.Lock()
+	before := s.BeforeWrite
+	s.mu.Unlock()
+	if before != nil {
+		before(s)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

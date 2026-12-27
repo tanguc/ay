@@ -12,11 +12,14 @@
 # the rest.
 
 texts:
+  # measured on a small repair task, 11 pairs of runs on DeepSeek, GLM and Qwen:
+  # text before 59% of the steps, 44% with a wording that asked for a sentence
+  # after each group of commands
   progress: >-
-    Before you start, say in one sentence what you will do. After each group of
-    commands, say in one or two sentences what you found and what comes next,
-    before you run the next one. Keep doing this through the whole session, also
-    in long tasks: the user only sees your text, not the output of the commands.
+    Always write one short sentence of plain text right before each tool call:
+    what you are about to do and why. When a result changes your plan, say so.
+    The user can't see tool output, only your text, so a tool call without text
+    before it looks like you are stuck.
 
 default: [progress]
 
@@ -62,7 +65,7 @@ families:
   - name: GPT
     match: ["gpt-*", "chatgpt-*", "openai-gpt-*", "openai.gpt-*", "codex-*", "o[134]", "o[134]-*"]
     instructions: [progress]
-    notes: OpenAI, Codex included.
+    notes: OpenAI, Codex included. gpt-6-luna stayed silent in every test, with the text too.
   - name: Gemma
     match: ["*gemma*"]
     instructions: [progress]
@@ -70,11 +73,11 @@ families:
   - name: Gemini
     match: ["*gemini*"]
     instructions: [progress]
-    notes: Google.
+    notes: Google. Speaks before almost every step when asked to.
   - name: DeepSeek
     match: ["*deepseek*"]
     instructions: [progress]
-    notes: Often runs command after command without a word.
+    notes: Often runs command after command without a word. The thinking builds are silent without the text.
   - name: GLM
     match: ["*glm*"]
     instructions: [progress]

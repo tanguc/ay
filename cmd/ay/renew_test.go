@@ -274,7 +274,7 @@ func (p *pinHarness) one1(t *testing.T, bin, what string) {
 func TestInterruptedSignInThenAgain(t *testing.T) {
 	again := func(t *testing.T, p *pinHarness) {
 		t.Helper()
-		p.gw.BeforeWrite = nil
+		p.gw.SetBeforeWrite(nil)
 		p.syncGateway(t)
 		p.fakeGateway(t, fileOne, orgOne)
 		p.ok(t, false, "", "login", "--provider", "claude", "--yes")
@@ -322,8 +322,13 @@ func TestInterruptedSignInThenAgain(t *testing.T) {
 		p.fakeGateway(t, fileOne, orgOne)
 		cmd := p.start(t, "login", "--provider", "claude", "--yes")
 		// the write goes through, ay does not live to see it
-		p.gw.BeforeWrite = func(*testmgmt.Server) { cmd.Process.Kill() }
-		cmd.Run()
+		started := make(chan struct{})
+		p.gw.SetBeforeWrite(func(*testmgmt.Server) { <-started; cmd.Process.Kill() })
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		close(started)
+		cmd.Wait()
 		for end := time.Now().Add(2 * time.Second); len(p.pins(t)) == 0 && time.Now().Before(end); {
 			time.Sleep(5 * time.Millisecond)
 		}
