@@ -17,6 +17,7 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 | `ay shell-init [zsh\|bash]` | optional: prints one shell function per profile, `<prefix><name>() { ay run <name> "$@"; }` |
 | `ay env <name> [claude args...]` | resolves `<name>` like `ay <name>`, then prints what `run` would change in the environment (env:, `AY_*` included), the argv with macros expanded and the pre commands, secrets redacted; runs nothing, except the `pick` of a chooser profile |
 | `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | runs the gateway's login flow; for an account not in the config, asks the provider, names the account from the credential's email and writes it to the config; checks a declared account's credential belongs to it; applies its aliases, then sets up its pin key, pin, `<provider>-<name>` profile and command |
+| `ay catalog [model]` | the built-in model families with their instructions, or the family and text of one model; reads no config |
 | `ay models [account] [--<slot> model] [--main slot]` | shows the models of an account's profile, or changes them on the screen or with flags |
 | `ay logout <account>` | removes the account's pin key, pin, profile, command and aliases; the credential and the account entry stay |
 | `ay key add <name> --accounts a,b`, `ay key list`, `ay key remove <name>` | client keys for apps and people: a pin over the named accounts that no profile uses; the key alone goes to stdout, once |
@@ -140,6 +141,7 @@ profiles:
     window_min: 100000
     claude_args: [--no-chrome]
     append_system_prompt: "..."
+    model_instructions: false  # true (default): the catalog's text for models that are not Claude; a string: that text instead. Also at the top level
     plugin_dirs: [~/path/plugin]
     mcp_config: ~/path/mcp.json
     disallowed_tools: [WebSearch]
@@ -165,6 +167,7 @@ Ported from the zsh wrappers, each covered by a test.
 7. **Scrubbing.** The child env drops `ANTHROPIC_API_KEY`, `AY_ACCOUNT`, inherited `X-Api-Key` lines in `ANTHROPIC_CUSTOM_HEADERS` (other header lines stay), `ANTHROPIC_SMALL_FAST_MODEL` unless the profile sets `small_fast`, `CLAUDE_CODE_OAUTH_TOKEN`/`AY_LOGIN_UNTIL` unless this run sets them, inherited `AY_PROFILE`/`AY_LABEL`, and every inherited `ANTHROPIC_DEFAULT_<SLOT>_MODEL` (with `_NAME`, `_DESCRIPTION`) for a slot the profile does not set (fable without a model, or a slot ay does not know). The account always comes from the profile, never the environment. Then `env:` is applied, top level and profile merged (profile wins, `null` deletes). `env:` may not name a variable ay sets or drops here (`ANTHROPIC_CUSTOM_HEADERS` and any `AY_*` included): the config does not load. `AY_PROFILE` is the profile name after `alias_of`, `AY_LABEL` its label when set.
 8. **Account login token.** When the profile names an account with `login_token: true` and `AY_ACCOUNT_LOGIN` is not `0`: find the credential, read `access_token` and `expired` (RFC 3339). Valid and in the future: set `CLAUDE_CODE_OAUTH_TOKEN`, `AY_LOGIN_UNTIL` (epoch), put the gateway key in `ANTHROPIC_CUSTOM_HEADERS` as `X-Api-Key: <key>`, and unset `ANTHROPIC_AUTH_TOKEN`; print `<account> account login, claude.ai features until HH:MM` to stderr. Missing or expired: warn and fall back. Fallback and no-account: `ANTHROPIC_AUTH_TOKEN=<key>`.
 9. **Args.** `[--dangerously-skip-permissions] [--effort high] [--plugin-dir d]... [--mcp-config f] [--disallowedTools=t1,t2] [--append-system-prompt p] [claude_args...] [user args...]`. A user arg equal to an `arg_macros` name (which must start with `-`) is replaced by its expansion; no re-expansion, no partial match, nothing after a bare `--`, `claude_args` untouched. `--effort high` is for claude accounts only, and left out when the user chose an effort: in the args, `claude_args`, `CLAUDE_CODE_EFFORT_LEVEL` or a settings file of Claude Code.
+   `p` is the catalog text for the start model, then `append_system_prompt`, with a blank line between. The start model is `--model` when given (a slot name means the model in that slot), else `ANTHROPIC_MODEL`. No catalog text for the Claude family, a model Claude Code picks (`--model default`), `model_instructions: false`, `--output-format json` or `stream-json`, or a claude subcommand. Claude Code keeps only the last `--append-system-prompt`, so when `claude_args` or the user have one, ay adds none and puts all the texts in that one, theirs last. Next to `--append-system-prompt-file` Claude Code uses both since 2.1.283; with `--remote-control`, where it refuses them together, or an older `min_claude_version`, the catalog text is left out.
    Then, unless the args have `-p`/`--print` or start with a claude subcommand, ay adds its own two:
    - `--settings={"statusLine":...}` when `statusline.enabled` is not false and either no settings scope (managed, local, project, user; `CLAUDE_CONFIG_DIR` honoured) has a `statusLine`, or `statusline.replace` is true and the one found is not managed. A settings file that does not read or parse: not added. Claude Code takes one `--settings`: JSON already in the args is extended when it has no `statusLine`, a file is left alone.
    - `--mcp-config={"mcpServers":{"ay":...}}` unless `mcp: false` or `--strict-mcp-config`. Claude Code adds up every `--mcp-config`, and a server from one replaces a user-scope server of the same name (checked with 2.1.357).
@@ -261,6 +264,7 @@ A gateway knows which client keys belong to a person, and gives them to that per
 ```
 cmd/ay/            main, subcommand dispatch
 internal/config/      load, validate, defaults, path expansion
+internal/catalog/     model families and their instructions (catalog.yaml, embedded)
 internal/launch/      env + argv building (pure), exec
 internal/accounts/    credential lookup, token, alias rewrite, login
 internal/gateway/     key reading, /v1/models probe, management API client

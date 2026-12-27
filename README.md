@@ -82,6 +82,7 @@ Run `ay links` once, and `ay-glm` starts it. The settings people change most:
 | `profiles.<name>.model` | one model for every slot of that profile |
 | `profiles.<name>.label` | the name shown in Claude Code's `/model` menu |
 | `skip_permissions` | `true` starts Claude Code with `--dangerously-skip-permissions`, so it runs commands and edits files without asking. The installer writes `true` into a new config; without the key, Claude Code uses its own permission mode |
+| `model_instructions` | models other than Claude often work without a word, so `ay` asks them to say what they do. `false` turns that off, a text of your own replaces it. See [docs/configuration.md](docs/configuration.md#instructions-for-other-models) |
 | `statusline` | the line at the bottom of Claude Code: account, model and context. If you have your own, `ay` asks before it uses this one. See [docs/statusline.md](docs/statusline.md) |
 | `env`, `pre` | environment variables, and commands to run before Claude Code starts |
 
