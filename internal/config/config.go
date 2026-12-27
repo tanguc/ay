@@ -51,6 +51,9 @@ type Config struct {
 	// MinClaudeVersion replaces DefaultMinClaude when set
 	MinClaudeVersion string `yaml:"min_claude_version"`
 
+	// ModelInstructions is for every profile without its own
+	ModelInstructions *ModelInstructions `yaml:"model_instructions"`
+
 	Statusline Statusline `yaml:"statusline"`
 	// MCP false keeps the ay mcp server out of sessions
 	MCP *bool `yaml:"mcp"`
@@ -226,6 +229,9 @@ type Profile struct {
 	DisallowedTools    []string `yaml:"disallowed_tools"`
 	RequireFiles       []string `yaml:"require_files"`
 	Banner             string   `yaml:"banner"`
+
+	// ModelInstructions wins over the top-level one
+	ModelInstructions *ModelInstructions `yaml:"model_instructions"`
 
 	Env Env       `yaml:"env"`
 	Pre []Command `yaml:"pre"`

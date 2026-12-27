@@ -165,7 +165,7 @@ func TestArgMacros(t *testing.T) {
 	}
 	// claude_args from the profile are not macros
 	p = f.build(t, "glm", nil)
-	if got := strings.Join(p.Argv, " "); got != "claude --no-mem" {
+	if got := p.Argv[len(p.Argv)-1]; got != "--no-mem" {
 		t.Errorf("argv %q", got)
 	}
 	for _, src := range []string{

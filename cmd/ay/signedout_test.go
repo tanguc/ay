@@ -90,7 +90,7 @@ func TestSkipPermissionsOnlyWhenTheConfigSaysSo(t *testing.T) {
 		"skip_permissions: false\n": "claude",
 		"skip_permissions: true\n":  "claude --dangerously-skip-permissions",
 	} {
-		h := newHarness(t, cfg+extra)
+		h := newHarness(t, cfg+"model_instructions: false\n"+extra)
 		if code := h.app.main([]string{"glm"}); code != 0 {
 			t.Fatalf("%q: exit %d: %s", extra, code, h.errOut.String())
 		}

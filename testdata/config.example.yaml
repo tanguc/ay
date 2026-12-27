@@ -11,6 +11,8 @@ claude_models:
   haiku: claude-haiku-5-5
   fable: claude-fable-5-2
 
+model_instructions: true   # tell models other than Claude to say what they do; this is the default
+
 env:                       # every profile; a profile's env wins, null unsets
   DISABLE_TELEMETRY: "1"
   NODE_OPTIONS: null
@@ -96,6 +98,7 @@ profiles:
     window_min: 100000
     claude_args: [--no-chrome]
     append_system_prompt: "Keep answers short."
+    model_instructions: "Say what you do next."   # instead of the catalog's text; false for none
     plugin_dirs: [~/path/plugin]
     mcp_config: ~/path/mcp.json
     disallowed_tools: [WebSearch]

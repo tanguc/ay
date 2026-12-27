@@ -341,3 +341,45 @@ func TestPickProfileRules(t *testing.T) {
 		}
 	}
 }
+
+func TestModelInstructions(t *testing.T) {
+	src := func(top, own string) string {
+		return "version: 1\n" + top + "\ngateways: {main: {url: u, key_env: K}}\nprofiles:\n  glm:\n    model: glm-5.2\n    " + own + "\n"
+	}
+	for _, tc := range []struct {
+		top, own string
+		want     ModelInstructions
+	}{
+		{"", "", ModelInstructions{}},
+		{"model_instructions: true", "", ModelInstructions{}},
+		{"model_instructions: false", "", ModelInstructions{Off: true}},
+		{"model_instructions: off", "", ModelInstructions{Off: true}},
+		{"model_instructions: false", "model_instructions: true", ModelInstructions{}},
+		{"model_instructions: say more", "", ModelInstructions{Text: "say more"}},
+		{"model_instructions: say more", "model_instructions: false", ModelInstructions{Off: true}},
+		{"", `model_instructions: "  say more\n"`, ModelInstructions{Text: "say more"}},
+	} {
+		c, err := Parse([]byte(src(tc.top, tc.own)), "/home/test")
+		if err != nil {
+			t.Errorf("%q %q: %v", tc.top, tc.own, err)
+			continue
+		}
+		if got := c.InstructionsFor(c.Profiles["glm"]); got != tc.want {
+			t.Errorf("%q %q: %+v, want %+v", tc.top, tc.own, got, tc.want)
+		}
+	}
+	for own, want := range map[string]string{
+		"model_instructions: 3":        "line 7: model_instructions is true, false or a text",
+		"model_instructions: [a]":      "model_instructions is true, false or a text",
+		"model_instructions: {glm: a}": "model_instructions is true, false or a text",
+		`model_instructions: " "`:      "model_instructions is empty; use false to add nothing",
+		"model_instruction: say more":  "field model_instruction not found",
+	} {
+		if _, err := Parse([]byte(src("", own)), "/home/test"); err == nil || !IsUsage(err) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", own, err, want)
+		}
+	}
+	if _, err := Parse([]byte(src("", "")+"  old: {alias_of: glm, model_instructions: false}\n"), "/home/test"); err == nil || !strings.Contains(err.Error(), "alias_of cannot be combined") {
+		t.Errorf("on an alias: %v", err)
+	}
+}

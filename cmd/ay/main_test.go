@@ -97,7 +97,7 @@ func TestShellInit(t *testing.T) {
 }
 
 func TestRunAliasOf(t *testing.T) {
-	h := newHarness(t, cfg)
+	h := newHarness(t, cfg+"model_instructions: false\n")
 	if code := h.app.main([]string{"run", "old-name", "-p", "hi"}); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.errOut.String())
 	}

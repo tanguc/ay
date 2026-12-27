@@ -170,7 +170,7 @@ func TestDispatchThroughSymlink(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && echo 2.1.354 && exit\necho \"profile=$AY_PROFILE model=$ANTHROPIC_MODEL args=$*\"\n"), 0o755)
 	cfgPath := filepath.Join(dir, "config.yaml")
-	os.WriteFile(cfgPath, []byte(strings.ReplaceAll(linksCfg, "DIR", dir)), 0o600)
+	os.WriteFile(cfgPath, []byte(strings.ReplaceAll(linksCfg+"model_instructions: false\n", "DIR", dir)), 0o600)
 	os.WriteFile(filepath.Join(dir, "gw.yaml"), []byte("api-keys: [sk-test]\n"), 0o600)
 	env := append(os.Environ(), "HOME="+dir, "XDG_CACHE_HOME="+dir, "AY_CONFIG="+cfgPath, "PATH="+dir+":/usr/bin:/bin")
 

@@ -82,6 +82,38 @@ func (e Env) validate() error {
 	return nil
 }
 
+// ModelInstructions says what a model outside the Claude family is told on
+// top of its system prompt: the text of the catalog, nothing, or Text.
+type ModelInstructions struct {
+	Off  bool
+	Text string
+}
+
+func (m *ModelInstructions) UnmarshalYAML(n *yaml.Node) error {
+	var on bool
+	if n.Decode(&on) == nil { // also yes, no, on and off, as for the other switches
+		m.Off = !on
+		return nil
+	}
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
+		return fmt.Errorf("line %d: model_instructions is true, false or a text", n.Line)
+	}
+	if m.Text = strings.TrimSpace(n.Value); m.Text == "" {
+		return fmt.Errorf("line %d: model_instructions is empty; use false to add nothing", n.Line)
+	}
+	return nil
+}
+
+// InstructionsFor is model_instructions of a profile, else the top-level one.
+func (c *Config) InstructionsFor(p *Profile) ModelInstructions {
+	for _, m := range []*ModelInstructions{p.ModelInstructions, c.ModelInstructions} {
+		if m != nil {
+			return *m
+		}
+	}
+	return ModelInstructions{}
+}
+
 // MergeEnv is the top-level env with the profile's on top.
 func MergeEnv(top, profile Env) Env {
 	out := Env{}

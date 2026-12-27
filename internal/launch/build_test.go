@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tanguc/ay/internal/catalog"
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/gateway"
 )
@@ -444,7 +445,7 @@ func TestArgs(t *testing.T) {
 		"--plugin-dir", filepath.Join(f.dir, "plugin"),
 		"--mcp-config", filepath.Join(f.dir, "mcp.json"),
 		"--disallowedTools=WebSearch,WebFetch",
-		"--append-system-prompt", "be brief",
+		"--append-system-prompt", catalog.Load().Text("openrouter/free") + "\n\nbe brief",
 		"--no-chrome",
 		"--resume", "abc",
 	}
@@ -452,7 +453,7 @@ func TestArgs(t *testing.T) {
 		t.Errorf("argv\n%q\nwant\n%q", p.Argv, want)
 	}
 	p = f.build(t, "glm", nil, "-p", "hi")
-	if want := []string{"claude", "--dangerously-skip-permissions", "-p", "hi"}; !reflect.DeepEqual(p.Argv, want) {
+	if want := []string{"claude", "--dangerously-skip-permissions", "--append-system-prompt", catalog.Load().Text("glm"), "-p", "hi"}; !reflect.DeepEqual(p.Argv, want) {
 		t.Errorf("argv %q", p.Argv)
 	}
 	if !hasNotice(f.build(t, "free", nil), "free router") {

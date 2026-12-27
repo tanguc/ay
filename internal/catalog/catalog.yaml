@@ -1,0 +1,194 @@
+# What ay adds to the system prompt of a session, by model family.
+#
+# texts: every instruction once, under the key that families name.
+# default: the keys for a model that no family matches.
+# families: the first entry with a matching glob wins, so the order counts.
+#   match looks at the model id in lower case, without what is before the last
+#   "/" and without a trailing [1m]. instructions: [] adds nothing.
+#
+# A model made from another one belongs to the family of its base model: the
+# weights of deepseek-r1-distill-llama are Llama's. So the families that are
+# themselves built on Llama, Qwen or Mistral come first, then those three, then
+# the rest.
+
+texts:
+  progress: >-
+    Before you start, say in one sentence what you will do. After each group of
+    commands, say in one or two sentences what you found and what comes next,
+    before you run the next one. Keep doing this through the whole session, also
+    in long tasks: the user only sees your text, not the output of the commands.
+
+default: [progress]
+
+families:
+  # first, because an account name can follow a Claude id: claude-opus-5-6-hermes.
+  # The other globs are gateway aliases such as iterm-opus. They match only at the
+  # end, to leave qwen3-claude-opus-distill to Qwen
+  - name: Claude
+    match: ["claude*", "*anthropic.claude*", "*-opus", "*-sonnet", "*-haiku", "*-fable"]
+    instructions: []
+    notes: Anthropic. Says what it does on its own.
+
+  - name: Hermes
+    match: ["*hermes*"]
+    instructions: [progress]
+    notes: Nous Research, built on Llama, Qwen, Mistral and others.
+  - name: Dolphin
+    match: ["*dolphin*"]
+    instructions: [progress]
+    notes: Cognitive Computations, built on Mistral, Llama and Qwen.
+  - name: Nemotron
+    match: ["*nemotron*"]
+    instructions: [progress]
+    notes: NVIDIA, some of them built on Llama, Mistral or Qwen.
+
+  - name: Llama
+    match: ["*llama*"]
+    instructions: [progress]
+    notes: Meta, up to Llama 4.
+  - name: Qwen
+    match: ["*qwen*", "*qwq*", "*qvq*"]
+    instructions: [progress]
+    notes: Alibaba, Qwen3-Coder included.
+  - name: Mistral
+    match: ["*stral*", "*xtral*"]
+    instructions: [progress]
+    notes: Mistral AI, with Devstral, Codestral, Magistral, Ministral and Mixtral.
+
+  - name: gpt-oss
+    match: ["*gpt-oss*"]
+    instructions: [progress]
+    notes: OpenAI's open weights.
+  - name: GPT
+    match: ["gpt-*", "chatgpt-*", "openai-gpt-*", "openai.gpt-*", "codex-*", "o[134]", "o[134]-*"]
+    instructions: [progress]
+    notes: OpenAI, Codex included.
+  - name: Gemma
+    match: ["*gemma*"]
+    instructions: [progress]
+    notes: Google's open weights.
+  - name: Gemini
+    match: ["*gemini*"]
+    instructions: [progress]
+    notes: Google.
+  - name: DeepSeek
+    match: ["*deepseek*"]
+    instructions: [progress]
+    notes: Often runs command after command without a word.
+  - name: GLM
+    match: ["*glm*"]
+    instructions: [progress]
+    notes: Z.ai. Often runs command after command without a word.
+  - name: Kimi
+    match: ["*kimi*", "moonshot-*"]
+    instructions: [progress]
+    notes: Moonshot AI.
+  - name: MiniMax
+    match: ["*minimax*"]
+    instructions: [progress]
+    notes: MiniMax.
+  - name: Grok
+    match: ["*grok*"]
+    instructions: [progress]
+    notes: xAI.
+  - name: Cohere
+    match: ["command-*", "*c4ai-*", "aya-*"]
+    instructions: [progress]
+    notes: Command A, Command R and Aya.
+
+  - name: MiMo
+    match: ["*mimo-*"]
+    instructions: [progress]
+    notes: Xiaomi.
+  - name: Step
+    match: ["step-*", "step[0-9]*"]
+    instructions: [progress]
+    notes: StepFun.
+  - name: Seed
+    match: ["seed-*", "*doubao*"]
+    instructions: [progress]
+    notes: ByteDance, Doubao included.
+  - name: Hunyuan
+    match: ["*hunyuan*", "hy[0-9]*", "hy-*"]
+    instructions: [progress]
+    notes: Tencent.
+  - name: ERNIE
+    match: ["*ernie-*"]
+    instructions: [progress]
+    notes: Baidu.
+  - name: Ling
+    match: ["ling-*", "ring-*"]
+    instructions: [progress]
+    notes: inclusionAI, with Ring.
+  - name: LongCat
+    match: ["*longcat*"]
+    instructions: [progress]
+    notes: Meituan.
+  - name: KAT
+    match: ["kat-*"]
+    instructions: [progress]
+    notes: Kwaipilot, KAT-Coder.
+  - name: Muse
+    match: ["muse-*"]
+    instructions: [progress]
+    notes: Meta, after Llama.
+  - name: Nova
+    match: ["nova-*", "*amazon.nova-*"]
+    instructions: [progress]
+    notes: Amazon.
+  - name: Phi
+    match: ["phi-*", "phi[0-9]*"]
+    instructions: [progress]
+    notes: Microsoft.
+  - name: Granite
+    match: ["*granite*"]
+    instructions: [progress]
+    notes: IBM.
+  - name: LFM
+    match: ["lfm*"]
+    instructions: [progress]
+    notes: Liquid AI.
+  - name: OLMo
+    match: ["*olmo*"]
+    instructions: [progress]
+    notes: Ai2.
+  - name: EXAONE
+    match: ["*exaone*"]
+    instructions: [progress]
+    notes: LG AI Research.
+  - name: Solar
+    match: ["solar-*"]
+    instructions: [progress]
+    notes: Upstage.
+  - name: INTELLECT
+    match: ["intellect-*"]
+    instructions: [progress]
+    notes: Prime Intellect.
+  - name: Trinity
+    match: ["trinity-*"]
+    instructions: [progress]
+    notes: Arcee AI.
+  - name: Jamba
+    match: ["*jamba*"]
+    instructions: [progress]
+    notes: AI21.
+  - name: Inkling
+    match: ["inkling*"]
+    instructions: [progress]
+    notes: Thinking Machines.
+  - name: Fugu
+    match: ["fugu-*"]
+    instructions: [progress]
+    notes: Sakana AI.
+  - name: Reka
+    match: ["reka-*"]
+    instructions: [progress]
+    notes: Reka AI.
+  - name: Palmyra
+    match: ["palmyra-*"]
+    instructions: [progress]
+    notes: Writer.
+  - name: Aion
+    match: ["aion-*"]
+    instructions: [progress]
+    notes: AionLabs.

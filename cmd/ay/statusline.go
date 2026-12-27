@@ -293,32 +293,15 @@ func useOurs(s config.Statusline, theirs statusline.Theirs) bool {
 	return !theirs.Is() || !theirs.Managed() && s.Replace != nil && *s.Replace
 }
 
-// notSession are the first arguments that make claude do something else
-// than open a session.
-var notSession = []string{"agents", "auth", "config", "doctor", "install", "mcp", "migrate-installer", "plugin", "plugins", "setup-token", "update", "upgrade",
-	"-h", "--help", "-v", "--version"}
-
 var printFlag = regexp.MustCompile(`^-[a-zA-Z]*p[a-zA-Z]*$`)
-
-// openArgs are the options before a --, where the prompt starts.
-func openArgs(args []string) []string {
-	if i := slices.Index(args, "--"); i >= 0 {
-		return args[:i]
-	}
-	return args
-}
-
-func hasFlag(args []string, name string) bool {
-	return slices.ContainsFunc(args, func(s string) bool { return s == name || strings.HasPrefix(s, name+"=") })
-}
 
 // interactive reports a plan that opens a session somebody looks at.
 func interactive(plan *launch.Plan) bool {
-	args := openArgs(plan.Argv[1:])
-	if len(plan.Args) > 0 && slices.Contains(notSession, plan.Args[0]) {
+	args := launch.OpenArgs(plan.Argv[1:])
+	if !launch.OpensSession(plan.Args) {
 		return false
 	}
-	return !hasFlag(args, "--print") && !slices.ContainsFunc(args, printFlag.MatchString)
+	return !launch.HasFlag(args, "--print") && !slices.ContainsFunc(args, printFlag.MatchString)
 }
 
 // offerStatusline asks a user with a line of their own once whether ay
@@ -440,14 +423,14 @@ func (a *app) addSession(plan *launch.Plan) {
 	if self == "" || !interactive(plan) {
 		return
 	}
-	args := openArgs(plan.Argv[1:])
+	args := launch.OpenArgs(plan.Argv[1:])
 	if s := c.Statusline; s.On() {
 		if theirs, err := a.theirStatusline(); err == nil && useOurs(s, theirs) {
 			plan.Argv, _ = withLine(plan.Argv, config.ShellQuote(self)+" statusline")
 		}
 	}
 	var add []string
-	if c.MCPOn() && !hasFlag(args, "--strict-mcp-config") {
+	if c.MCPOn() && !launch.HasFlag(args, "--strict-mcp-config") {
 		env := map[string]string{}
 		for _, k := range []string{"AY_PROFILE", "AY_LABEL", "AY_CONFIG"} {
 			if v := plan.Env[k]; v != "" {
@@ -469,7 +452,7 @@ func (a *app) addSession(plan *launch.Plan) {
 func withLine(argv []string, command string) ([]string, bool) {
 	line := compact(map[string]any{"type": "command", "command": command})
 	at, prefix := -1, ""
-	for i := range openArgs(argv) {
+	for i := range launch.OpenArgs(argv) {
 		if argv[i] == "--settings" && i+1 < len(argv) {
 			at, prefix = i+1, ""
 		} else if strings.HasPrefix(argv[i], "--settings=") {

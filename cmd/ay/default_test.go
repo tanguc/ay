@@ -13,6 +13,7 @@ import (
 // onePinCfg has the bare claude profile and one account profile
 const oneAccountCfg = `# my config
 version: 1
+model_instructions: false
 claude_models: {opus: claude-opus-5-5, sonnet: claude-sonnet-5-5, haiku: claude-haiku-5-5}
 gateways:
   main: {url: "http://127.0.0.1:1", config: DIR/gw.yaml, auth_dirs: [DIR]}

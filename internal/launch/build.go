@@ -377,7 +377,7 @@ func Build(in Input) (*Plan, error) {
 
 	plan.Env = child
 	args := c.ExpandArgs(in.Args)
-	plan.Argv = argv(c, p, startEffort(c, p, args, child, in.Home), args)
+	plan.Argv = argv(c, p, startEffort(c, p, args, child, in.Home), child, args)
 	plan.Pre = append(append([]config.Command{}, c.Pre...), p.Pre...)
 	plan.GatewayURL = url
 	if p.Banner != "" {
@@ -506,7 +506,7 @@ func setNames(c *config.Config, profile string, p *config.Profile, models config
 	}
 }
 
-func argv(c *config.Config, p *config.Profile, effort string, user []string) []string {
+func argv(c *config.Config, p *config.Profile, effort string, env map[string]string, user []string) []string {
 	out := []string{"claude"}
 	skip := c.SkipPerms()
 	if p.SkipPermissions != nil {
@@ -528,11 +528,8 @@ func argv(c *config.Config, p *config.Profile, effort string, user []string) []s
 		// joined: the flag is variadic, so separate values would swallow a trailing prompt
 		out = append(out, "--disallowedTools="+strings.Join(p.DisallowedTools, ","))
 	}
-	if p.AppendSystemPrompt != "" {
-		out = append(out, "--append-system-prompt", p.AppendSystemPrompt)
-	}
-	out = append(out, p.ClaudeArgs...)
-	return append(out, user...)
+	add, rest := systemPrompt(c, p, env, user)
+	return append(append(out, add...), rest...)
 }
 
 // KeyFix says what to do about the key of a profile.

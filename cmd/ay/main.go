@@ -68,6 +68,8 @@ commands:
   models [account] [flags]        show which models an account uses, or change them
                                   Hardest (fable), Strong (opus), Everyday (sonnet), Fast (haiku)
                                   flags: --fable m, --opus m, --sonnet m, --haiku m, --main slot
+  catalog [model]                 show what ay adds to the system prompt per model family, or
+                                  the family and the text of one model
   logout <account>                remove the account's pin, key, profile, command and aliases
   key add <name> --accounts a,b   make a client key for an app or a person that reaches only
                                   these accounts, and print it once
@@ -210,7 +212,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "disconnect", "sync"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "disconnect", "sync", "catalog"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -228,7 +230,7 @@ func (a *app) main(args []string) int {
 	case "run", "list":
 		a.lookFirst()
 	case "login", "logout", "setup", "models": // at work on the accounts themselves; the next start looks
-	case "sync", "connect", "disconnect", "uninstall", "statusline", "mcp", "version", "help":
+	case "sync", "connect", "disconnect", "uninstall", "statusline", "mcp", "catalog", "version", "help":
 	default:
 		if slices.Contains(reserved, cmd) {
 			a.startSync()
@@ -269,6 +271,8 @@ func (a *app) main(args []string) int {
 		err = a.uninstallCmd(rest)
 	case "models":
 		err = a.models(rest)
+	case "catalog":
+		err = a.catalog(rest)
 	case "key":
 		err = a.key(rest)
 	case "connect":
