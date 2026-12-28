@@ -18,7 +18,7 @@ Sessions `ay` starts have a small MCP server, `ay mcp`, next to your own servers
 
 New models take effect at the next start of that account; open sessions keep theirs. `models_set`, `family_set`, `command_rename` and `default_set` return the setting before and after, so a change is easy to take back.
 
-The tools cannot sign in or out, install or upgrade anything, start, stop or configure the gateway, or change keys, permissions, automatic updates or error reports. Their answers hold no keys, no email addresses, no paths of credentials and no address of a company's GitHub.
+The tools cannot sign in or out, install or upgrade anything, start, stop or configure the gateway, or change keys, permissions, automatic updates or error reports. Their answers hold no keys, no email addresses, no paths of credentials and no address of a company's GitHub or of a gateway on another machine.
 
 ## In other sessions
 

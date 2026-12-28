@@ -207,6 +207,12 @@ func TestScrub(t *testing.T) {
 	if got != `"GET /auth-files/<email>: <email> <key> <path>: ~/x https://<host>/a, task-manager"` {
 		t.Error(got)
 	}
+	// a gateway on another machine, by its names and addresses
+	h = newHarness(t, strings.Replace(cfg, "gateways:\n", "gateways:\n  office: {url: \"https://ay.acme.example:8317\", remote: true}\n  short: {url: \"http://ay:8317\", remote: true}\n", 1))
+	got = h.app.scrub(`Get "https://AY.acme.example:8317/v8/x": dial tcp: lookup ay.acme.example on 10.0.0.1:53; http://ay:8317/ [fe80::1]:8317 127.0.0.1:8317 ay models 0.17.0`)
+	if got != `Get "https://<host>/v8/x": dial tcp: lookup <host> on <host>; http://<host>/ <host> 127.0.0.1:8317 ay models 0.17.0` {
+		t.Error(got)
+	}
 }
 
 const (

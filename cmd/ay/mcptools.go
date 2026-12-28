@@ -9,12 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/tanguc/ay/internal/config"
+	"github.com/tanguc/ay/internal/gateway"
 	"github.com/tanguc/ay/internal/links"
 	"github.com/tanguc/ay/internal/report"
 	"github.com/tanguc/ay/internal/texts"
@@ -382,19 +386,33 @@ func (a *app) silent() *app {
 var (
 	mailRe = regexp.MustCompile(`[A-Za-z0-9._+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`)
 	hostRe = regexp.MustCompile(`(?i)[a-z0-9-]+\.ghe\.com\b`)
+	addrRe = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b(?::\d+)?|\[[0-9a-fA-F:]+\]:\d+`)
 	keyRe  = regexp.MustCompile(`\b(?:sk-|gh[a-z]_|github_pat_|xox[a-z]-|AIza|eyJ)[A-Za-z0-9_.-]{6,}`)
 )
 
 // scrub takes out of a result what an agent has no use for: emails, keys,
-// where credentials are and the address of a company's GitHub.
+// where credentials are and the addresses of a company's GitHub and gateways.
 func (a *app) scrub(s string) string {
 	if c, err := a.load(); err == nil {
+		var hosts []string
 		for _, g := range c.Gateways {
+			if u, err := url.Parse(g.URL); err == nil && u.Hostname() != "" && !gateway.Loopback(u.Hostname()) {
+				hosts = append(hosts, u.Hostname())
+			}
 			for _, p := range append([]string{g.Config, g.ManagementKeyFile}, g.AuthDirs...) {
 				if len(p) > 1 {
 					s = regexp.MustCompile(regexp.QuoteMeta(p)+`[^\s"'\\,;:)]*`).ReplaceAllString(s, "<path>")
 				}
 			}
+		}
+		// ay.acme.example before ay
+		slices.SortFunc(hosts, func(x, y string) int { return len(y) - len(x) })
+		for _, h := range hosts {
+			before := `\b`
+			if !strings.Contains(h, ".") {
+				before = `://|\blookup ` // a host can be called ay or main
+			}
+			s = regexp.MustCompile(`(?i)(`+before+`)`+regexp.QuoteMeta(h)+`\b(?::\d+)?`).ReplaceAllString(s, "$1<host>")
 		}
 	}
 	if len(a.home) > 1 {
@@ -402,5 +420,11 @@ func (a *app) scrub(s string) string {
 	}
 	s = mailRe.ReplaceAllString(s, "<email>")
 	s = hostRe.ReplaceAllString(s, "<host>")
+	s = addrRe.ReplaceAllStringFunc(s, func(x string) string {
+		if host, _, err := net.SplitHostPort(x); gateway.Loopback(x) || err == nil && gateway.Loopback(host) {
+			return x
+		}
+		return "<host>"
+	})
 	return keyRe.ReplaceAllString(s, "<key>")
 }
