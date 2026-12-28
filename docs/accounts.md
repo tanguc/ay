@@ -129,25 +129,22 @@ A command per family of its models:
 
 In such a session `/model` shows the models of that family. `ay-copilot-work` stays as it is, and all of them use the key of the account.
 
-A family gets a command by itself when it has three models or more, one each for Strong, Everyday and Fast, and when at least one other family has that too. An account of one maker, such as Claude or ChatGPT, has only its own command. An account you had before gets the commands when you sign in to it again, or with `ay models copilot-work --families on`. An update of `ay` alone makes none.
+A family gets a command by itself when it has three models or more, one each for Strong, Everyday and Fast, and when at least one other family has that too. An account of one maker, such as Claude or ChatGPT, has only its own command. An account you had before gets the commands when you sign in to it again with `ay login copilot-work`. An update of `ay` alone makes none, and `ay logout` removes them with the account. For a family with fewer models, such as Grok or Kimi, write [one of your own](#families-of-your-own).
 
 Hardest is never empty here: Claude Code would show a Fable row there that the provider refuses. Without a model of its own it repeats Strong.
 
 ### Changing a family
 
-`ay models copilot-work` lists the commands of the account and changes the one you choose: its models, its name, or whether it is there. With flags:
+`ay models copilot-work` lists the commands of the account and changes the one you choose: its models or its name. With flags:
 
 ```sh
 ay models copilot-work-gpt --opus copilot/gpt-6-sol     # another model for Strong
 ay models copilot-work-gpt --opus default               # back to what ay chooses
 ay models copilot-work-gpt --extra copilot/gpt-5.3-codex   # one more row in /model
 ay models copilot-work-gpt --name gpt                   # the command is ay-gpt now
-ay models copilot-work-gemini --off
-ay models copilot-work-grok --on                        # also for a family with one or two models
-ay models copilot-work --families off                   # none at all
 ```
 
-A slot you did not change moves to new versions: `ay` looks at the account's list once a day while you use it, and right away with `ay sync`. What you changed stays, whatever a sign-in, a look or an update brings. A family you switched off stays off. One whose models all leave the account's list has no command until they are back.
+A slot you did not change moves to new versions: `ay` looks at the account's list once a day while you use it, and right away with `ay sync`. What you changed stays, whatever a sign-in, a look or an update brings. A family whose models all leave the account's list has no command until they are back.
 
 Models that have no row in `/model` still work. `ay models copilot-work-gpt` lists them, and `ay-copilot-work-gpt --model copilot/gpt-6-sol` starts one.
 
@@ -161,14 +158,15 @@ accounts:
     provider: copilot
     gateway: main
     user: octo-cat
-    families:              # false for no family commands
+    families:
       gpt:
         name: gpt          # ay-gpt
         models:
           opus: copilot/gpt-6-sol
           main: opus       # the slot it starts on
           extra: copilot/gpt-5.3-codex
-      gemini: false        # off; true: on, however few models it has
+      claude:
+        name: opus
 ```
 
 What `ay` chose is in `families.yaml` next to it. A family command takes everything else from the profile of the account: the key, `label`, `env`, `claude_args` and the rest.
@@ -177,11 +175,13 @@ What `ay` chose is in `families.yaml` next to it. A family command takes everyth
 
 ```yaml
 families:
+  - name: grok
+    match: ["grok-*"]
   - name: small
     match: ["*-haiku-*", "*-luna", "*-flash*"]
 ```
 
-`match` takes model IDs in any case, without what is before the last `/`; `*` stands for any text. These families are checked before those of the catalog, in this order, and a model is in the first one that matches. With the name of a family of the catalog, yours takes its place. Each account with such a model gets a command for it (`ay-copilot-work-small`), at the next sign-in or with `ay models copilot-work --families on`.
+`match` takes model IDs in any case, without what is before the last `/`; `*` stands for any text. These families are checked before those of the catalog, in this order, and a model is in the first one that matches. With the name of a family of the catalog, yours takes its place. Each account with such a model gets a command for it (`ay-copilot-work-small`), however few models it has: at the next sign-in, or with `ay sync` when the account has family commands already. Take it out of the config, and the command goes with the next `ay sync` or daily look.
 
 ### Models that Copilot refuses
 

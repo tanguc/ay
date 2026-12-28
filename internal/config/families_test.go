@@ -38,8 +38,8 @@ func workModels() *AccountModels {
 		m.Models = append(m.Models, x)
 	}
 	m.Families = []*FoundFamily{
-		{"claude", "Claude", true, Models{Opus: "copilot/claude-opus-5.5", Sonnet: "copilot/claude-sonnet-5.5", Haiku: "copilot/claude-haiku-5.5", Main: "sonnet"}},
-		{"gpt", "GPT", true, Models{Opus: "copilot/gpt-6.2-sol", Sonnet: "copilot/gpt-6.1-terra", Haiku: "copilot/gpt-6-luna", Fable: "copilot/gpt-6.2-astra", Main: "sonnet"}},
+		{"claude", "Claude", true, Models{Opus: "copilot/claude-opus-5.5", Sonnet: "copilot/claude-sonnet-5.5", Haiku: "copilot/claude-haiku-5.5", Main: "sonnet"}, false},
+		{"gpt", "GPT", true, Models{Opus: "copilot/gpt-6.2-sol", Sonnet: "copilot/gpt-6.1-terra", Haiku: "copilot/gpt-6-luna", Fable: "copilot/gpt-6.2-astra", Main: "sonnet"}, false},
 	}
 	return m
 }
@@ -110,10 +110,10 @@ func TestFamilyChoices(t *testing.T) {
 	at := func(s string) string {
 		return strings.Replace(mixedCfg, "gateway: main # the only one\n", "gateway: main # the only one\n    families: "+s+"\n", 1)
 	}
-	_, load := mixed(t, at("{GPT: {name: ay-gpt, models: {opus: gpt-5.3-codex, main: opus, extra: copilot/gpt-6.2-sol}}, claude: false}"))
+	_, load := mixed(t, at("{GPT: {name: ay-gpt, models: {opus: gpt-5.3-codex, main: opus, extra: copilot/gpt-6.2-sol}}}"))
 	c := load()
 	p := c.Profiles["gpt"]
-	if p == nil || c.Profiles["copilot-work-claude"] != nil || c.Profiles["copilot-work-gpt"] != nil {
+	if p == nil || c.Profiles["copilot-work-gpt"] != nil {
 		t.Fatalf("profiles %v", c.ProfileNames())
 	}
 	if p.Models.Opus != "copilot/gpt-5.3-codex" || p.Models.Main != p.Models.Opus || p.Models.Sonnet != "copilot/gpt-6.1-terra" || p.Family.Extra != "copilot/gpt-6.2-sol" || p.Window != 120000 {
@@ -124,17 +124,20 @@ func TestFamilyChoices(t *testing.T) {
 	if f := load().Profiles["copilot-work-gpt"].Family; f.Main != "opus" || f.Models.Fable != "copilot/gpt-9" {
 		t.Errorf("%+v", f)
 	}
-	_, load = mixed(t, at("false"))
-	if c := load(); len(c.Profiles) != 1 || len(c.NoFamily) != 0 {
-		t.Errorf("profiles %v", c.ProfileNames())
+	// 0.25.0 could switch families off, which does nothing any more
+	for _, old := range []string{"false", "off", "true", "{gpt: false, claude: no}", "{gpt: true, claude: {enabled: false}}"} {
+		_, load = mixed(t, at(old))
+		if c := load(); strings.Join(c.ProfileNames(), " ") != "copilot-work copilot-work-claude copilot-work-gpt" || len(c.Accounts["copilot-work"].Families) != 0 {
+			t.Errorf("%s: profiles %v", old, c.ProfileNames())
+		}
 	}
 
 	for what, bad := range map[string]string{
 		"{gpt: {models: {opsu: x}}}":  "unknown key opsu",
 		"{gpt: {nmae: x}}":            "unknown key nmae",
 		"{gpt: {name: \"a b\"}}":      "invalid name",
-		"true":                        "families is false, or",
-		"{\"a/b\": false}":            "not the name of a family",
+		"none":                        "cannot unmarshal",
+		"{\"a/b\": {name: x}}":        "not the name of a family",
 		"false\nfamilies: [{name: x}": "",
 	} {
 		if _, err := Parse([]byte(at(what)), home); err == nil || !strings.Contains(err.Error(), bad) {
@@ -182,7 +185,7 @@ func TestSetFamily(t *testing.T) {
 		for i := 0; i < len(kv); i += 2 {
 			m[kv[i]] = kv[i+1]
 		}
-		if err := SetFamily(path, home, "copilot-work", id, m, []string{"claude", "gpt"}); err != nil {
+		if err := SetFamily(path, home, "copilot-work", id, m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -202,22 +205,15 @@ func TestSetFamily(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	set("gpt", "enabled", "false")
-	has("\n      gpt: false")
 	set("gpt", "models.opus", "copilot/gpt-6-luna", "name", "gpt")
-	has("\n      gpt:\n        enabled: false\n        models:\n          opus: copilot/gpt-6-luna\n        name: gpt")
-	set("gpt", "enabled", "", "models.opus", "")
-	has("\n      gpt:\n        name: gpt")
+	has("\n      gpt:\n        models:\n          opus: copilot/gpt-6-luna\n        name: gpt")
+	set("claude", "name", "opus")
+	set("gpt", "models.opus", "")
+	has("\n      gpt:\n        name: gpt\n      claude:\n        name: opus")
+	set("claude", "name", "")
 	set("gpt", "name", "")
 	has("")
-	if err := SetFamilies(path, home, "copilot-work", false); err != nil {
-		t.Fatal(err)
-	}
-	has(" false")
-	// one on again: the others were off too
-	set("gpt", "enabled", "true")
-	has("\n      claude: false\n      gpt: true")
-	if err := SetFamily(path, home, "nobody", "gpt", map[string]string{"name": "x"}, nil); err == nil {
+	if err := SetFamily(path, home, "nobody", "gpt", map[string]string{"name": "x"}); err == nil {
 		t.Error("an account that is not there")
 	}
 }
@@ -229,26 +225,25 @@ func TestSetFamilyByHand(t *testing.T) {
 		set          map[string]string
 		want         string
 	}{
-		"all off in another word": {"    families: off # none, thanks\n", "gpt", map[string]string{"enabled": "true"},
-			"    families: # none, thanks\n      claude: false\n      gpt: true\n"},
-		"one off in another word": {"    families:\n      gpt: no # not now\n      # why\n      claude: off\n", "gpt", map[string]string{"name": "x"},
-			"    families:\n      gpt: # not now\n        enabled: false\n        name: x\n      # why\n      claude: off\n"},
-		"short again": {"    families:\n      gpt: # not now\n        enabled: false\n        name: x\n", "gpt", map[string]string{"name": ""},
-			"    families:\n      gpt: false # not now\n"},
-		"nothing yet": {"    families:\n", "gpt", map[string]string{"enabled": "false"},
-			"    families:\n      gpt: false\n"},
-		"an alias of all": {"    families: *all\n", "gemini", map[string]string{"enabled": "false"},
-			"    families:\n      gpt:\n        name: x\n        models:\n          opus: copilot/gpt-6-sol\n      claude: false\n      gemini: false\n"},
+		"all off in 0.25.0": {"    families: off # none, thanks\n", "gpt", map[string]string{"name": "x"},
+			"    families: # none, thanks\n      gpt:\n        name: x\n"},
+		"some off in 0.25.0": {"    families:\n      gpt: no # not now\n      # why\n      claude:\n        enabled: false\n        name: y # short\n      gemini: {enabled: true}\n", "gpt", map[string]string{"name": "x"},
+			"    families:\n      # why\n      claude:\n        name: y # short\n      gpt:\n        name: x\n"},
+		"one off in 0.25.0, and nothing else": {"    families:\n      gpt: false\n", "gpt", map[string]string{"name": ""}, ""},
+		"nothing yet": {"    families:\n", "gpt", map[string]string{"name": "x"},
+			"    families:\n      gpt:\n        name: x\n"},
+		"an alias of all": {"    families: *all\n", "gemini", map[string]string{"name": "y"},
+			"    families:\n      gpt:\n        name: x\n        models:\n          opus: copilot/gpt-6-sol\n      claude:\n        name: z\n      gemini:\n        name: y\n"},
 		"an alias of one": {"    families:\n      gpt: *one\n", "gpt", map[string]string{"models.haiku": "copilot/gpt-6-luna"},
 			"    families:\n      gpt:\n        name: x\n        models:\n          opus: copilot/gpt-6-sol\n          haiku: copilot/gpt-6-luna\n"},
 		"an alias of its models": {"    families:\n      gpt:\n        models: *models\n", "gpt", map[string]string{"models.haiku": "copilot/gpt-6-luna"},
 			"    families:\n      gpt:\n        models:\n          opus: copilot/gpt-6-sol\n          haiku: copilot/gpt-6-luna\n"},
-		"merged into one": {"    families:\n      gpt:\n        <<: *one\n        enabled: false\n", "gpt", map[string]string{"name": "", "enabled": ""},
+		"merged into one": {"    families:\n      gpt:\n        <<: *one\n        name: y\n", "gpt", map[string]string{"name": ""},
 			"    families:\n      gpt:\n        models:\n          opus: copilot/gpt-6-sol\n"},
-		"merged into the account": {"    <<: *base\n", "claude", map[string]string{"enabled": ""},
+		"merged into the account": {"    <<: *base\n", "claude", map[string]string{"name": ""},
 			"    <<: *base\n    families:\n      gpt:\n        name: x\n        models:\n          opus: copilot/gpt-6-sol\n"},
-		"nothing left of a merge": {"    <<: *off\n", "gpt", map[string]string{"enabled": ""},
-			"    <<: *off\n    families: {}\n"},
+		"nothing left of a merge": {"    <<: *small\n", "gpt", map[string]string{"name": ""},
+			"    <<: *small\n    families: {}\n"},
 	} {
 		others := `  # shared
   copilot-acme: &base
@@ -260,17 +255,19 @@ func TestSetFamilyByHand(t *testing.T) {
         name: x
         models: &models
           opus: copilot/gpt-6-sol
-      claude: false
-  copilot-off: &off
+      claude:
+        name: z
+  copilot-small: &small
     provider: copilot
     gateway: main
-    user: off
+    user: small
     families:
-      gpt: false
+      gpt:
+        name: s
 `
 		src := strings.Replace(mixedCfg, "  copilot-work:\n", others+"  copilot-work:\n", 1)
 		path, load := mixed(t, strings.Replace(src, "gateway: main # the only one\n", "gateway: main # the only one\n    user: octo-cat\n"+tc.families, 1))
-		if err := SetFamily(path, home, "copilot-work", tc.id, tc.set, []string{"claude", "gpt"}); err != nil {
+		if err := SetFamily(path, home, "copilot-work", tc.id, tc.set); err != nil {
 			t.Errorf("%s: %v", what, err)
 			continue
 		}
@@ -283,7 +280,7 @@ func TestSetFamilyByHand(t *testing.T) {
 			t.Errorf("%s:\n%swant:\n%s", what, got, tc.want)
 		}
 		if what == "nothing left of a merge" && load().Profiles["copilot-work-gpt"] == nil {
-			t.Errorf("%s: still off", what)
+			t.Errorf("%s: still renamed", what)
 		}
 	}
 }
@@ -292,7 +289,7 @@ func TestSetFamilyByHand(t *testing.T) {
 func TestPutFamiliesKeepsCommands(t *testing.T) {
 	path, load := mixed(t, mixedCfg)
 	old := workModels()
-	old.Families[1].On = false // read before somebody switched GPT on
+	old.Families[1].On = false // read before a sign-in made GPT's
 	if err := load().PutFamilies("copilot-work", old); err != nil {
 		t.Fatal(err)
 	}

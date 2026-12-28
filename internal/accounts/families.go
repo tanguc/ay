@@ -23,16 +23,21 @@ func Mixed(c *config.Config, provider string) bool {
 
 // Families sorts the models of an account by family and chooses for each one
 // what its command runs on. was is the last look, nil for none. With fresh, at
-// a sign-in or when the user asks, families can get a command they did not
+// a sign-in, families can get a command they did not
 // have; otherwise only the ones that have one keep it. A family of the user's own
-// always has one.
+// always gets one, but no account gets its first commands from a look.
 func Families(c *config.Config, provider string, models []config.ListedModel, refused []string, was *config.AccountModels, fresh bool) *config.AccountModels {
 	cat := catalog.Load().With(ownFamilies(c))
 	mine := map[string]bool{}
 	for _, f := range c.Families {
 		mine[config.FamilyID(f.Name)] = true
 	}
-	had := was.Had()
+	had, own := was.Had(), map[string]bool{}
+	if was != nil {
+		for _, f := range was.Families {
+			own[f.ID] = f.Own
+		}
+	}
 	out := &config.AccountModels{}
 	ids, names, makers := map[string][]string{}, map[string]string{}, 0
 	for _, m := range models {
@@ -56,8 +61,10 @@ func Families(c *config.Config, provider string, models []config.ListedModel, re
 	}
 	for id, list := range ids {
 		out.Families = append(out.Families, &config.FoundFamily{
-			ID: id, Name: names[id], Models: pickFamily(provider, list),
-			On: mine[id] || slices.Contains(had, id) || fresh && makers > 1 && len(list) >= FamilyMin,
+			ID: id, Name: names[id], Models: pickFamily(provider, list), Own: mine[id],
+			On: mine[id] && (fresh || len(had) > 0) ||
+				slices.Contains(had, id) && (!own[id] || len(list) >= FamilyMin) || // a small one goes with its definition
+				fresh && makers > 1 && len(list) >= FamilyMin,
 		})
 	}
 	slices.SortFunc(out.Families, func(a, b *config.FoundFamily) int { return strings.Compare(a.ID, b.ID) })
@@ -72,19 +79,10 @@ func ownFamilies(c *config.Config) []*catalog.Family {
 	return out
 }
 
-// Worth reports whether the families of an account are something to show: one
-// has a command, the user changed one, or there are several to choose from.
-func Worth(c *config.Config, account string) bool {
-	n := 0
-	for _, f := range c.FamiliesOf(account) {
-		if f.On || f.Choice != nil {
-			return true
-		}
-		if len(f.List) >= FamilyMin {
-			n++
-		}
-	}
-	return n > 1
+// Large are the families of an account that ay makes a command for by itself,
+// where there are two of them.
+func Large(c *config.Config, account string) []*config.Family {
+	return slices.DeleteFunc(c.FamiliesOf(account), func(f *config.Family) bool { return len(f.List) < FamilyMin })
 }
 
 // line is a model id without its version: the models of one line replace each

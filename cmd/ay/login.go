@@ -466,7 +466,7 @@ func (a *app) loginSummary(key, ident string) {
 		if err != nil {
 			return
 		}
-		a.showFamilies(full, key, false)
+		a.showFamilies(full, key)
 	}
 }
 

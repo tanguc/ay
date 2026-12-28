@@ -24,9 +24,9 @@ func familyTools(schema func(map[string]any, ...string) map[string]any, reads, s
 	return []mcpTool{
 		{Name: "families_list", Description: "Commands per model family (Claude, GPT, Gemini) of accounts with models of several makers.",
 			InputSchema: schema(map[string]any{"account": text}), Annotations: reads, clean: true, run: (*app).mcpFamilies},
-		{Name: "family_set", Description: "Change a model family's command: models, name, on or off. Slots as in models_set, extra is one more row in /model; default: ay chooses the newest.",
+		{Name: "family_set", Description: "Change a model family's command: models or name. Slots as in models_set, extra is one more row in /model; default: ay chooses the newest.",
 			InputSchema: schema(map[string]any{
-				"account": text, "family": text, "enabled": map[string]any{"type": "boolean"}, "name": text,
+				"account": text, "family": text, "name": text,
 				"opus": text, "sonnet": text, "haiku": text, "fable": text, "extra": text, "main": map[string]any{"enum": config.Tiers},
 			}, "account", "family"), Annotations: sets, clean: true, slow: true, run: (*app).mcpFamily},
 		{Name: "command_rename", Description: "Rename the command of a model family. Other commands keep their name.",
@@ -38,8 +38,7 @@ func familyTools(schema func(map[string]any, ...string) map[string]any, reads, s
 
 type mcpFamily struct {
 	Family  string       `json:"family"`
-	Command string       `json:"command"`
-	On      bool         `json:"enabled"`
+	Command string       `json:"command,omitempty"`
 	Models  *mcpModelSet `json:"models"`
 	Extra   string       `json:"extra,omitempty"`
 	// Chosen are the slots the user filled, the others follow ay's choice
@@ -49,7 +48,7 @@ type mcpFamily struct {
 }
 
 func (a *app) mcpFamilyOf(c *config.Config, f *config.Family) *mcpFamily {
-	x := &mcpFamily{Family: f.ID, Command: a.familyCommand(c, f), On: f.On, Extra: f.Extra, More: unslotted(f),
+	x := &mcpFamily{Family: f.ID, Why: a.noCommand(c, f), Extra: f.Extra, More: unslotted(f),
 		Models: &mcpModelSet{f.Models.Opus, f.Models.Sonnet, f.Models.Haiku, f.Models.Fable, f.Models.Main, f.Window}}
 	if f.Choice != nil {
 		for _, t := range append(slices.Clone(slots), config.ExtraSlot) {
@@ -58,10 +57,8 @@ func (a *app) mcpFamilyOf(c *config.Config, f *config.Family) *mcpFamily {
 			}
 		}
 	}
-	for _, no := range c.NoFamily {
-		if no.Account == f.Account && no.ID == f.ID {
-			x.Why, x.Command = no.Why, links.Command(f.Name)
-		}
+	if x.Why == "" {
+		x.Command = a.familyCommand(c, f)
 	}
 	return x
 }
@@ -107,7 +104,7 @@ func (a *app) mcpFamilies(raw json.RawMessage) (any, error) {
 			if in.Account == "" {
 				continue
 			}
-			x.Note = "ay has not looked for families in this account; it does at the next sign-in, or when the user runs ay models " + c.AccountProfile(key) + " --families on"
+			x.Note = "ay has not looked for families in this account; it does at the next sign-in, which the user starts with ay login " + c.AccountProfile(key)
 			if !accounts.Mixed(c, c.Accounts[key].Provider) {
 				x.Note = "This account has the models of one maker, so its own command covers them."
 			}
@@ -124,7 +121,6 @@ func (a *app) mcpFamily(raw json.RawMessage) (any, error) {
 	var in struct {
 		Account string  `json:"account"`
 		Family  string  `json:"family"`
-		On      *bool   `json:"enabled"`
 		Name    *string `json:"name"`
 		Opus    *string `json:"opus"`
 		Sonnet  *string `json:"sonnet"`
@@ -136,7 +132,7 @@ func (a *app) mcpFamily(raw json.RawMessage) (any, error) {
 	if err := strict(raw, &in); err != nil {
 		return nil, err
 	}
-	o := modelsOpts{set: map[string]string{}, on: in.On}
+	o := modelsOpts{set: map[string]string{}}
 	for slot, v := range map[string]*string{"opus": in.Opus, "sonnet": in.Sonnet, "haiku": in.Haiku, "fable": in.Fable, config.ExtraSlot: in.Extra, "main": in.Main} {
 		if v != nil {
 			o.set[slot] = *v
@@ -147,8 +143,8 @@ func (a *app) mcpFamily(raw json.RawMessage) (any, error) {
 			return nil, errors.New("the name is empty")
 		}
 	}
-	if o.on == nil && o.rename == "" && len(o.set) == 0 {
-		return nil, errors.New("nothing to change: give enabled, name, opus, sonnet, haiku, fable, extra or main")
+	if o.rename == "" && len(o.set) == 0 {
+		return nil, errors.New("nothing to change: give name, opus, sonnet, haiku, fable, extra or main")
 	}
 	c, err := a.loadOwn()
 	if err != nil {

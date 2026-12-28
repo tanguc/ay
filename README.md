@@ -34,7 +34,7 @@ ay-codex-work -c   # on the ChatGPT account; anything after the name goes to cla
 ay                 # your default account, the first one you added
 ```
 
-A Copilot account sells models of several makers, so it gets a command per family too: `ay-copilot-work-claude`, `ay-copilot-work-gpt` and `ay-copilot-work-gemini`, each with the models of that family in `/model`. `ay models copilot-work` changes, renames or switches them off.
+A Copilot account sells models of several makers, so it gets a command per family too: `ay-copilot-work-claude`, `ay-copilot-work-gpt` and `ay-copilot-work-gemini`, each with the models of that family in `/model`. `ay models copilot-work` changes or renames them.
 
 Every command names its account. `ay codex-work` does the same as `ay-codex-work`, and `ay work` is enough while only one account is called work.
 

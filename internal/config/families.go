@@ -5,7 +5,6 @@ package config
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -41,8 +39,8 @@ var ErrFamiliesNotOurs = errors.New("families.yaml was not written by ay, so ay 
 var ErrFamiliesNewer = errors.New("families.yaml comes from a newer ay")
 
 // ErrFamiliesDamaged is a families.yaml of ay's that cannot be read any more.
-// The next look writes it anew.
-var ErrFamiliesDamaged = errors.New("families.yaml is damaged; ay models <account> --families on writes it again")
+// The next sign-in writes it anew.
+var ErrFamiliesDamaged = errors.New("families.yaml is damaged; ay login <account> writes it again")
 
 // FamilyFile is families.yaml.
 type FamilyFile struct {
@@ -77,11 +75,13 @@ func (m *AccountModels) Had() []string {
 }
 
 // keep takes over the families that got a command from another ay since m was
-// looked up, and those whose models are gone.
-func (m *AccountModels) keep(had []string) {
-	for _, id := range had {
-		if i := slices.IndexFunc(m.Families, func(f *FoundFamily) bool { return f.ID == id }); i >= 0 {
-			m.Families[i].On = true
+// looked up, and those whose models are gone. A family of the user's own can be
+// without a command in m because they took it out of config.yaml.
+func (m *AccountModels) keep(old *AccountModels) {
+	for _, id := range old.Had() {
+		same := func(f *FoundFamily) bool { return f.ID == id }
+		if i := slices.IndexFunc(m.Families, same); i >= 0 {
+			m.Families[i].On = m.Families[i].On || !slices.ContainsFunc(old.Families, func(f *FoundFamily) bool { return same(f) && f.Own })
 		} else if !slices.Contains(m.Away, id) {
 			m.Away = append(m.Away, id)
 		}
@@ -104,6 +104,8 @@ type FoundFamily struct {
 	Name   string `yaml:"name"`
 	On     bool   `yaml:"enabled"`
 	Models Models `yaml:"models"`
+	// Own is a family that the user defined when ay chose
+	Own bool `yaml:"own,omitempty"`
 }
 
 // OwnFamily is a family the user defines, checked before those of ay.
@@ -112,17 +114,12 @@ type OwnFamily struct {
 	Match []string `yaml:"match"`
 }
 
-// FamilySet is families of an account: false for none, or what the user
-// changed per family.
-type FamilySet struct {
-	Off bool
-	Of  map[string]*FamilyChoice
-}
+// FamilySet is what the user changed of the families of an account.
+type FamilySet map[string]*FamilyChoice
 
 // FamilyChoice is what the user changed of one family. What is unset follows
 // ay's choice.
 type FamilyChoice struct {
-	On     *bool        `yaml:"enabled"`
 	Name   string       `yaml:"name"`
 	Models FamilyModels `yaml:"models"`
 }
@@ -171,31 +168,26 @@ func FamilyID(name string) string {
 }
 
 func (s *FamilySet) UnmarshalYAML(n *yaml.Node) error {
-	var on bool
-	if n.Decode(&on) == nil {
-		if on {
-			return fmt.Errorf("line %d: families is false, or a list of the families you changed", n.Line)
-		}
-		s.Off = true
-		return nil
+	if _, old := boolOf(n); old {
+		return nil // from 0.25.0, see FamilyChoice
 	}
 	of := map[string]*FamilyChoice{}
 	if err := n.Decode(&of); err != nil {
 		return err
 	}
-	s.Of = map[string]*FamilyChoice{}
+	*s = FamilySet{}
 	for id, ch := range of {
-		if ch != nil {
-			s.Of[FamilyID(id)] = ch
+		if ch != nil && *ch != (FamilyChoice{}) {
+			(*s)[FamilyID(id)] = ch
 		}
 	}
 	return nil
 }
 
 func (f *FamilyChoice) UnmarshalYAML(n *yaml.Node) error {
-	var on bool
-	if n.Decode(&on) == nil {
-		f.On = &on
+	// 0.25.0 could switch families off, with false or enabled. That counts as
+	// not written, and goes at the next change
+	if _, old := boolOf(n); old {
 		return nil
 	}
 	if err := onlyKeys(n, "enabled", "name", "models"); err != nil {
@@ -247,11 +239,11 @@ func (c *Config) validateFamilies() error {
 }
 
 func (s FamilySet) validate() error {
-	for _, id := range sortedKeys(s.Of) {
+	for _, id := range sortedKeys(s) {
 		if !familyRe.MatchString(id) {
 			return fmt.Errorf("families.%s: not the name of a family", id)
 		}
-		if n := s.Of[id].Name; n != "" && !nameRe.MatchString(CommandName(n)) {
+		if n := s[id].Name; n != "" && !nameRe.MatchString(CommandName(n)) {
 			return fmt.Errorf("families.%s: invalid name %q", id, n)
 		}
 	}
@@ -315,7 +307,7 @@ func (c *Config) PutFamilies(account string, m *AccountModels) error {
 	if m == nil {
 		delete(f.Accounts, account)
 	} else {
-		m.keep(f.Accounts[account].Had())
+		m.keep(f.Accounts[account])
 		f.Accounts[account] = m
 	}
 	maps.DeleteFunc(f.Accounts, func(n string, _ *AccountModels) bool { return c.Accounts[n] == nil })
@@ -366,9 +358,8 @@ func (c *Config) FamiliesOf(account string) []*Family {
 }
 
 func (c *Config) family(account string, p *Profile, m *AccountModels, f *FoundFamily) *Family {
-	set := c.Accounts[account].Families
 	x := &Family{Account: account, ID: f.ID, Title: f.Name, Name: c.FamilyName(account, f.ID),
-		Choice: set.Of[f.ID], On: f.On && !set.Off, Pick: f.Models}
+		Choice: c.Accounts[account].Families[f.ID], On: f.On, Pick: f.Models}
 	for _, l := range m.Models {
 		if l.Family == f.ID {
 			x.List = append(x.List, l)
@@ -387,9 +378,6 @@ func (c *Config) family(account string, p *Profile, m *AccountModels, f *FoundFa
 	ch := FamilyModels{}
 	if x.Choice != nil {
 		ch = x.Choice.Models
-		if x.Choice.On != nil {
-			x.On = *x.Choice.On
-		}
 		if n := CommandName(x.Choice.Name); n != "" {
 			x.Name = n
 		}
@@ -536,25 +524,19 @@ func (c *Config) FamilyNamed(name string) *Family {
 }
 
 // SetFamily changes accounts.<account>.families.<id> in the config file at
-// path: enabled ("true", "false"), name, and models.<slot>. "" takes a setting
-// away, so that ay's own choice counts again. others are switched off where
-// families was false until now, because that was true for them as well.
-func SetFamily(path, home, account, id string, set map[string]string, others []string) error {
+// path: name, and models.<slot>. "" takes a setting away, so that ay's own
+// choice counts again.
+func SetFamily(path, home, account, id string, set map[string]string) error {
 	return editFile(path, home, func(root *yaml.Node) error {
 		a := mapValue(mapValue(root, "accounts", false), account, false)
 		if a == nil || a.Kind != yaml.MappingNode {
 			return fmt.Errorf("account %s not found", account)
 		}
 		key, fams, from := familiesNode(a)
-		if on, ok := boolOf(fams); fams.Kind != yaml.MappingNode {
+		if fams.Kind != yaml.MappingNode {
 			longForm(key, fams)
-			for _, o := range others {
-				if ok && !on && o != id {
-					setBool(fams, o, "false")
-				}
-			}
 		}
-		// a short entry becomes a long one, and short again below
+		dropSwitches(fams)
 		at := -1
 		for i := 0; i+1 < len(fams.Content); i += 2 {
 			if FamilyID(fams.Content[i].Value) == id {
@@ -566,36 +548,24 @@ func SetFamily(path, home, account, id string, set map[string]string, others []s
 			at = len(fams.Content) - 2
 		}
 		f := fams.Content[at+1]
-		flat(f)
-		if on, ok := boolOf(f); f.Kind != yaml.MappingNode {
+		if flat(f); f.Kind != yaml.MappingNode {
 			longForm(fams.Content[at], f)
-			if ok {
-				setBool(f, "enabled", strconv.FormatBool(on))
-			}
 		}
 		if m := mapValue(f, "models", false); m != nil {
 			flat(m)
 		}
 		for _, k := range slices.Sorted(maps.Keys(set)) {
-			switch slot, model := strings.CutPrefix(k, "models."); {
-			case model:
+			if slot, model := strings.CutPrefix(k, "models."); model {
 				setScalar(mapValue(f, "models", true), slot, set[k])
-			case k == "enabled":
-				setBool(f, k, set[k])
-			default:
+			} else {
 				setScalar(f, k, set[k])
 			}
 		}
 		if m := mapValue(f, "models", false); m != nil && len(m.Content) == 0 {
 			setScalar(f, "models", "")
 		}
-		switch on := mapValue(f, "enabled", false); {
-		case len(f.Content) == 0:
+		if len(f.Content) == 0 {
 			fams.Content = slices.Delete(fams.Content, at, at+2)
-		case len(f.Content) == 2 && on != nil:
-			k := fams.Content[at]
-			on.LineComment = cmp.Or(on.LineComment, k.LineComment, f.LineComment)
-			k.LineComment, *f = "", *on
 		}
 		if len(fams.Content) == 0 && !from {
 			setScalar(a, "families", "")
@@ -604,28 +574,21 @@ func SetFamily(path, home, account, id string, set map[string]string, others []s
 	})
 }
 
-// SetFamilies switches all family commands of an account off, or takes that
-// back.
-func SetFamilies(path, home, account string, on bool) error {
-	return editFile(path, home, func(root *yaml.Node) error {
-		a := mapValue(mapValue(root, "accounts", false), account, false)
-		if a == nil || a.Kind != yaml.MappingNode {
-			return fmt.Errorf("account %s not found", account)
+// dropSwitches takes out what 0.25.0 wrote to switch a family on or off.
+func dropSwitches(fams *yaml.Node) {
+	for i := 0; i+1 < len(fams.Content); {
+		f := fams.Content[i+1]
+		_, old := boolOf(f)
+		if f.Kind == yaml.MappingNode {
+			setScalar(f, "enabled", "")
+			old = len(f.Content) == 0
 		}
-		if !on {
-			setBool(a, "families", "false")
-			return nil
+		if old {
+			fams.Content = slices.Delete(fams.Content, i, i+2)
+		} else {
+			i += 2
 		}
-		key, fams, from := familiesNode(a)
-		switch {
-		case fams.Kind == yaml.MappingNode && len(fams.Content) > 0:
-		case from:
-			longForm(key, fams)
-		default:
-			setScalar(a, "families", "")
-		}
-		return nil
-	})
+	}
 }
 
 // familiesNode is families of an account and its key, made when there is none,
@@ -712,12 +675,4 @@ func longForm(key, v *yaml.Node) {
 		key.LineComment = v.LineComment
 	}
 	*v = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-}
-
-// setBool is setScalar for true and false.
-func setBool(m *yaml.Node, key, v string) {
-	setScalar(m, key, v)
-	if v != "" {
-		mapValue(m, key, false).Tag = "!!bool"
-	}
 }

@@ -349,19 +349,16 @@ func (b *gatewayLogin) Models(provider, host, name string) *ui.Models {
 }
 
 const modelsUsage = `usage: ay models [account] [--opus model] [--sonnet model] [--haiku model] [--fable model|none] [--main opus|sonnet|haiku|fable]
-       ay models <account> --families on|off     a command per family of its models, or none
-       ay models <family command> [--opus model|default] ... [--extra model|none] [--main slot] [--name new] [--on|--off]`
+       ay models <family command> [--opus model|default] ... [--extra model|none] [--main slot] [--name new]`
 
 type modelsOpts struct {
-	name     string            // what was asked for
-	set      map[string]string // models per slot
-	families string            // on or off, for an account
-	rename   string            // these two for a family
-	on       *bool
+	name   string            // what was asked for
+	set    map[string]string // models per slot
+	rename string            // for a family
 }
 
 func (o modelsOpts) family() bool {
-	return o.rename != "" || o.on != nil || o.set[config.ExtraSlot] != ""
+	return o.rename != "" || o.set[config.ExtraSlot] != ""
 }
 
 func parseModelsArgs(args []string) (modelsOpts, error) {
@@ -376,15 +373,7 @@ func parseModelsArgs(args []string) (modelsOpts, error) {
 			continue
 		}
 		key, val, ok := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		if (key == "on" || key == "off") && !ok {
-			on := key == "on"
-			if o.on != nil && *o.on != on {
-				return o, config.Usagef("--on or --off, not both\n%s", modelsUsage)
-			}
-			o.on = &on
-			continue
-		}
-		if !slices.Contains(slots, key) && key != config.ExtraSlot && key != "families" && key != "name" {
+		if !slices.Contains(slots, key) && key != config.ExtraSlot && key != "name" {
 			return o, config.Usagef("unknown flag %s\n%s", arg, modelsUsage)
 		}
 		if !ok {
@@ -396,19 +385,11 @@ func parseModelsArgs(args []string) (modelsOpts, error) {
 		if val == "" {
 			return o, config.Usagef("%s needs a value\n%s", arg, modelsUsage)
 		}
-		switch key {
-		case "families":
-			if o.families = val; val != "on" && val != "off" {
-				return o, config.Usagef("--families is on or off\n%s", modelsUsage)
-			}
-		case "name":
+		if key == "name" {
 			o.rename = val
-		default:
+		} else {
 			o.set[key] = val
 		}
-	}
-	if o.families != "" && (o.family() || len(o.set) > 0) {
-		return o, config.Usagef("--families goes alone\n%s", modelsUsage)
 	}
 	return o, nil
 }
@@ -425,9 +406,6 @@ func (a *app) models(args []string) error {
 		return err
 	}
 	if key, id := familyOf(c, name); key != "" {
-		if o.families != "" {
-			return config.Usagef("--families is for an account: ay models %s --families %s", c.AccountProfile(key), o.families)
-		}
 		return a.familyModels(c, key, id, o)
 	}
 	if name != "" {
@@ -440,10 +418,7 @@ func (a *app) models(args []string) error {
 		return err
 	}
 	if o.family() {
-		return config.Usagef("--name, --on, --off and --extra are for the command of a family, such as %s-gpt; ay models %s lists them", c.AccountProfile(key), c.AccountProfile(key))
-	}
-	if o.families != "" {
-		return a.allFamilies(c, key, o.families == "on")
+		return config.Usagef("--name and --extra are for the command of a family, such as %s-gpt; ay models %s lists them", c.AccountProfile(key), c.AccountProfile(key))
 	}
 	acct, pname := c.Accounts[key], c.AccountProfile(key)
 	prof := c.Profiles[pname]
@@ -484,7 +459,7 @@ func (a *app) models(args []string) error {
 	menu.Command = newCommand(acct.Provider, config.AccountName(key, acct.Provider))
 	if len(set) == 0 {
 		a.tryFamilies(c, key, list, cred)
-		if tty != nil && accounts.Worth(c, key) {
+		if tty != nil && len(familiesOn(c, key)) > 0 {
 			switch id, err := a.whichCommand(tty, c, key); {
 			case err != nil:
 				return err
@@ -665,7 +640,7 @@ func (a *app) showModels(c *config.Config, key string, list []gateway.Model) {
 				skip = accounts.AliasesOf(cred)
 			}
 		}
-		a.showFamilies(c, key, true)
+		a.showFamilies(c, key)
 		ids := slices.DeleteFunc(accounts.Usable(modelIDs(list)), func(id string) bool { return skip[id] != "" })
 		fmt.Fprintf(w, "\nModels to choose from: %s\n%s\n", strings.Join(ids, ", "), fmt.Sprintf(texts.ModelsChange, c.AccountProfile(key)))
 	}

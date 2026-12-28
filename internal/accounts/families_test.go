@@ -129,6 +129,15 @@ func TestOwnFamilies(t *testing.T) {
 			t.Errorf("%s is in %s", x.ID, x.Family)
 		}
 	}
+	// later it comes to an account that has commands, and gives no account its first
+	was := Families(&config.Config{}, "copilot", listed(business...), nil, nil, true)
+	if got := on(Families(c, "copilot", listed(business...), nil, was, false)); got != "claude fast gemini gpt (grok) (kimi)" {
+		t.Error(got)
+	}
+	was = Families(&config.Config{}, "copilot", listed(business...), nil, nil, false)
+	if got := on(Families(c, "copilot", listed(business...), nil, was, false)); got != "(claude) (fast) (gemini) (gpt) (grok) (kimi)" {
+		t.Error(got)
+	}
 	// on an account of one maker only the own one gets a command
 	c.Families = c.Families[:1]
 	if m = Families(c, "claude", listed("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"), nil, nil, true); on(m) != "(claude) fast" {

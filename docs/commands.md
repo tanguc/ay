@@ -14,8 +14,7 @@
 | `ay env <name> [claude args...]` | the environment and argv `ay <name>` would use, secrets redacted |
 | `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | sign in, name the account from its email and write it to the config, then a pin key, a `<provider>-<name>` profile and its command (see [Signing in](#signing-in)) |
 | `ay models [account] [--fable m] [--opus m] [--sonnet m] [--haiku m] [--main slot]` | show which models an account uses, or change them (see [Changing models](#changing-models)) |
-| `ay models <account> --families on\|off` | make a command per family of the account's models, such as `ay-copilot-work-gpt`, or remove them (see [Commands per model family](#commands-per-model-family)) |
-| `ay models <family command> [--opus m] ... [--extra m] [--name n] [--on] [--off]` | change the command of one family |
+| `ay models <family command> [--opus m] ... [--extra m] [--name n]` | change the command of one model family, such as `ay-copilot-work-gpt` (see [Commands per model family](#commands-per-model-family)) |
 | `ay catalog [model]` | show the model families `ay` knows and what it adds to the system prompt for each, or the family and the text for one model (see [The model catalog](#the-model-catalog)) |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays); for an [account bound by a scope](accounts.md#accounts-bound-by-a-scope), only its login |
 | `ay key add <name> --accounts a,b [--gateway g]` | make a client key that reaches only these accounts, and print it once (see [Client keys](#client-keys)) |
@@ -75,7 +74,7 @@ An account with models of several makers has a command for each family next to i
 ```sh
 ay models copilot-work                    # the account and its families
 ay models copilot-work-gpt                # one family: its models, and the ones without a row
-ay models copilot-work --families on      # make them for an account you had before
+ay login copilot-work                     # make them for an account you had before
 ```
 
 | Flag | Does |
@@ -84,9 +83,8 @@ ay models copilot-work --families on      # make them for an account you had bef
 | `--extra m` | one more row in `/model`; `none` removes it |
 | `--main slot` | the slot it starts on |
 | `--name n` | another name for the command, with or without `ay-` |
-| `--off`, `--on` | remove the command, or bring it back. `--on` also works for a family that is too small to get one by itself |
 
-`copilot-work-gpt` works for a family that is off or has another name too, and so does `work-gpt` while only one account is called work.
+`copilot-work-gpt` works for a family that has another name or no command too, and so does `work-gpt` while only one account is called work.
 
 ## The model catalog
 

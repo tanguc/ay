@@ -68,9 +68,9 @@ commands:
   models [account] [flags]        show which models an account uses, or change them
                                   Hardest (fable), Strong (opus), Everyday (sonnet), Fast (haiku)
                                   flags: --fable m, --opus m, --sonnet m, --haiku m, --main slot
-  models <account> --families on  a command per family of its models, such as ay-copilot-work-gpt; off
-                                  removes them. ay models <that command> changes one
-                                  flags: those above, --extra m, --name n, --on, --off
+  models <family command> [flags] the same for the command of one model family, such as
+                                  ay-copilot-work-gpt
+                                  flags: those above, --extra m, --name n
   catalog [model]                 show what ay adds to the system prompt per model family, or
                                   the family and the text of one model
   logout <account>                remove the account's pin, key, profile, command and aliases

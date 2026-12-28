@@ -124,15 +124,18 @@ func TestOneFamilyMakesNoCommand(t *testing.T) {
 	if p.read(t, "families.yaml") != "" || strings.Contains(p.ok(t, false, "", "models", "amy"), "family") {
 		t.Error("families for an account of one maker")
 	}
-	want(t, p.ok(t, false, "", "models", "amy", "--families", "on"), "so its own command is enough", "GPT        1 model(s); to have a command for it all the same: ay models copilot-amy-gpt --on")
+	want(t, p.ok(t, false, "", "models", "copilot-amy-gpt"), "ay-copilot-amy-gpt (no command: ay makes one from 3 models on; for fewer, add a family of your own to config.yaml)\n")
+	want(t, p.ok(t, false, "", "models", "copilot-amy-claude"), "ay-copilot-amy-claude (no command: ")
 	p.hasCommands(t, "codex-acme copilot-amy")
 	// the user can have it anyway
-	p.ok(t, false, "", "models", "copilot-amy-gpt", "--on")
+	p.edit(t, "profiles:\n", "families:\n  - {name: GPT, match: [\"gpt-*\"]}\nprofiles:\n")
+	want(t, p.ok(t, false, "", "models", "copilot-amy-gpt"), "ay-copilot-amy-gpt (no command: ay login copilot-amy makes it)\n")
+	p.hasCommands(t, "codex-acme copilot-amy")
+	p.ok(t, false, "", "login", "copilot-amy")
 	p.hasCommands(t, "codex-acme copilot-amy copilot-amy-gpt")
-	want(t, p.configText(t), "families:\n      gpt: true\n")
 }
 
-// an update brings no command, a sign-in or a question does
+// an update brings no command, nor does a look, a sign-in does
 func TestFamiliesOfAnOlderAccount(t *testing.T) {
 	p := newMixed(t)
 	for _, n := range []string{"claude", "gemini", "gpt"} {
@@ -146,24 +149,21 @@ func TestFamiliesOfAnOlderAccount(t *testing.T) {
 	p.app.cache = t.TempDir()
 	p.app.backgroundSync(context.Background())
 	p.hasCommands(t, "copilot-amy")
-	want(t, p.ok(t, false, "", "models", "amy"), "It has models of several makers: Claude, Gemini, GPT. For a command per family, type: ay models copilot-amy --families on")
+	want(t, p.ok(t, false, "", "models", "amy"), "It has models of several makers: Claude, Gemini, GPT. For a command per family, sign in again: ay login copilot-amy\n")
 	p.hasCommands(t, "copilot-amy")
-	p.refused(t, 2, "no models of the family qwen, only of: claude, gemini, gpt, grok", "models", "amy-qwen", "--on")
+	p.refused(t, 2, "no models of the family qwen, only of: claude, gemini, gpt, grok", "models", "amy-qwen", "--name", "x")
 
-	// one of them
-	p.ok(t, false, "", "models", "amy-gpt", "--on")
-	p.hasCommands(t, "copilot-amy copilot-amy-gpt")
-	p.ok(t, false, "", "sync")
-	p.hasCommands(t, "copilot-amy copilot-amy-gpt")
-	want(t, p.ok(t, false, "", "models", "amy", "--families", "on"), "ay-copilot-amy-claude")
-	p.hasCommands(t, mixedCommands)
-
-	// the next sign-in brings them too
-	os.Remove(filepath.Join(p.dir, "families.yaml"))
-	p.ok(t, false, "", "links")
+	// what somebody chooses for one before counts then
+	want(t, p.ok(t, false, "", "models", "amy-gpt"), "ay-copilot-amy-gpt (no command: ay login copilot-amy makes it)\n")
+	p.ok(t, false, "", "models", "amy-gpt", "--name", "gpt6")
+	p.refused(t, 1, "does not hand out keys to computers", "sync")
+	p.app.now = func() time.Time { return time.Now().Add(48 * time.Hour) }
+	p.app.backgroundSync(context.Background())
+	p.app.now = time.Now
+	p.hasCommands(t, "copilot-amy")
 	before := p.configText(t)
 	p.ok(t, false, "", "login", "copilot-amy")
-	p.hasCommands(t, mixedCommands)
+	p.hasCommands(t, "copilot-amy copilot-amy-claude copilot-amy-gemini gpt6")
 	if p.configText(t) != before {
 		t.Errorf("config changed:\n%s", p.configText(t))
 	}
@@ -176,10 +176,9 @@ func TestFamilyChangesStay(t *testing.T) {
 	out := p.ok(t, false, "", "models", "amy-gpt", "--opus", "gpt-6-sol", "--extra", "gpt-5.3-codex", "--main", "opus", "--name", "ay-gpt6")
 	want(t, out, "command ay-copilot-amy-gpt removed", "command ay-gpt6 linked", "Strong (opus)       GPT-6 Sol (copilot/gpt-6-sol, your choice)", "Starts on           GPT-6 Sol",
 		"Extra               GPT-5.3 Codex", "More GPT models: copilot/gpt-6.2-sol\nTo start one: ay-gpt6 --model copilot/gpt-6.2-sol", "Saved.")
-	p.ok(t, false, "", "models", "copilot-amy-gemini", "--off")
-	p.hasCommands(t, "copilot-amy copilot-amy-claude gpt6")
+	p.hasCommands(t, "copilot-amy copilot-amy-claude copilot-amy-gemini gpt6")
 	cfg := p.configText(t)
-	want(t, cfg, "    families:\n      gpt:\n        models:\n          extra: copilot/gpt-5.3-codex\n          main: opus\n          opus: copilot/gpt-6-sol\n        name: gpt6\n      gemini: false\n")
+	want(t, cfg, "    families:\n      gpt:\n        models:\n          extra: copilot/gpt-5.3-codex\n          main: opus\n          opus: copilot/gpt-6-sol\n        name: gpt6\n")
 
 	e := p.env(t, "ay-gpt6")
 	if e["ANTHROPIC_MODEL"] != "copilot/gpt-6-sol[1m]" || e["ANTHROPIC_CUSTOM_MODEL_OPTION"] != "copilot/gpt-5.3-codex[1m]" || e["ANTHROPIC_CUSTOM_MODEL_OPTION_NAME"] != "GPT-5.3 Codex (amy)" {
@@ -201,7 +200,7 @@ func TestFamilyChangesStay(t *testing.T) {
 	want(t, p.ok(t, false, "", "sync"), "nothing has changed")
 	p.ok(t, false, "", "login", "copilot-amy")
 	p.ok(t, false, "", "links")
-	p.hasCommands(t, "copilot-amy copilot-amy-claude gpt6")
+	p.hasCommands(t, "copilot-amy copilot-amy-claude copilot-amy-gemini gpt6")
 	if p.configText(t) != cfg {
 		t.Errorf("config changed:\n%s", p.configText(t))
 	}
@@ -211,12 +210,11 @@ func TestFamilyChangesStay(t *testing.T) {
 
 	// and back
 	p.ok(t, false, "", "models", "gpt6", "--opus", "default", "--main", "sonnet", "--extra", "none", "--name", "copilot-amy-gpt")
-	p.ok(t, false, "", "models", "copilot-amy-gemini", "--on")
 	p.hasCommands(t, mixedCommands)
 	if strings.Contains(p.configText(t), "families") {
 		t.Errorf("left in the config:\n%s", p.configText(t))
 	}
-	want(t, p.ok(t, false, "", "models", "amy-gpt", "--on"), "Nothing was changed.")
+	want(t, p.ok(t, false, "", "models", "amy-gpt", "--name", "copilot-amy-gpt"), "Nothing was changed.")
 	if e := p.env(t, "ay-copilot-amy-gpt"); e["ANTHROPIC_DEFAULT_OPUS_MODEL"] != "copilot/gpt-7-sol[1m]" {
 		t.Errorf("opus is %s", e["ANTHROPIC_DEFAULT_OPUS_MODEL"])
 	}
@@ -225,7 +223,7 @@ func TestFamilyChangesStay(t *testing.T) {
 // what somebody writes by hand counts at once, comments and all
 func TestFamiliesByHand(t *testing.T) {
 	p := newMixed(t)
-	p.edit(t, "    user: amy\n", "    user: amy\n    families:\n      # luna is enough\n      GPT: {models: {opus: gpt-6-luna, sonnet: copilot/gpt-6-luna}}\n      claude: no\n")
+	p.edit(t, "    user: amy\n", "    user: amy\n    families:\n      # luna is enough\n      GPT: {models: {opus: gpt-6-luna, sonnet: copilot/gpt-6-luna}}\n      claude: {name: opus} # short\n")
 	p.edit(t, "profiles:\n", "families:\n  - {name: Small, match: [\"*-haiku-*\", \"*-luna\"]}\nprofiles:\n")
 	if e := p.env(t, "ay-copilot-amy-gpt"); e["ANTHROPIC_MODEL"] != "copilot/gpt-6-luna[1m]" || e["ANTHROPIC_DEFAULT_FABLE_MODEL"] != "copilot/gpt-6.2-astra[1m]" {
 		t.Errorf("env %v", e)
@@ -233,7 +231,7 @@ func TestFamiliesByHand(t *testing.T) {
 	cfg := p.configText(t)
 	p.ok(t, false, "", "sync") // a family of one's own needs the list
 	p.ok(t, false, "", "links")
-	p.hasCommands(t, "copilot-amy copilot-amy-gemini copilot-amy-gpt copilot-amy-small")
+	p.hasCommands(t, "copilot-amy copilot-amy-gemini copilot-amy-gpt copilot-amy-small opus")
 	if e := p.env(t, "ay-copilot-amy-small"); e["ANTHROPIC_DEFAULT_OPUS_MODEL"] != "copilot/gpt-6-luna[1m]" || e["ANTHROPIC_DEFAULT_HAIKU_MODEL"] != "copilot/claude-haiku-5.5[1m]" {
 		t.Errorf("env %v", e)
 	}
@@ -242,11 +240,19 @@ func TestFamiliesByHand(t *testing.T) {
 		t.Errorf("config changed:\n%s", p.configText(t))
 	}
 	p.ok(t, false, "", "models", "amy-gpt", "--haiku", "gpt-6-sol")
-	want(t, p.configText(t), "      # luna is enough\n      GPT:")
-	p.edit(t, "claude: no", "claud: no")
+	want(t, p.configText(t), "      # luna is enough\n      GPT:", "      claude: {name: opus} # short\n")
+	// without its definition it goes at the next look, also one that ay knows by itself
+	p.edit(t, "  - {name: Small, match: [\"*-haiku-*\", \"*-luna\"]}\n", "  - {name: Grok, match: [\"grok-*\"]}\n")
+	want(t, p.ok(t, false, "", "sync"), "gone     ay-copilot-amy-small", "new      ay-copilot-amy-grok: ")
+	p.hasCommands(t, "copilot-amy copilot-amy-gemini copilot-amy-gpt copilot-amy-grok opus")
+	p.edit(t, "families:\n  - {name: Grok, match: [\"grok-*\"]}\n", "")
+	want(t, p.ok(t, false, "", "sync"), "gone     ay-copilot-amy-grok")
+	p.hasCommands(t, "copilot-amy copilot-amy-gemini copilot-amy-gpt opus")
+	want(t, p.ok(t, false, "", "sync"), "nothing has changed")
+	p.edit(t, "claude: {name: opus}", "claud: {name: opus}")
 	p.run(t, false, "", "doctor")
-	want(t, p.out.String(), "note accounts.copilot-amy.families.claud: copilot-amy has no models of such a family, only of: claude, gemini, gpt, grok, small")
-	p.edit(t, "claud: no", "claude: [no]")
+	want(t, p.out.String(), "note accounts.copilot-amy.families.claud: copilot-amy has no models of such a family, only of: claude, gemini, gpt, grok")
+	p.edit(t, "claud: {name: opus}", "claude: [no]")
 	p.refused(t, 2, "config:", "list")
 }
 
@@ -297,7 +303,6 @@ func TestFamilyNamesInUse(t *testing.T) {
 func TestLogoutTakesTheFamilies(t *testing.T) {
 	p := newMixed(t)
 	p.ok(t, false, "", "models", "amy-gpt", "--name", "gpt6")
-	p.ok(t, false, "", "models", "amy-gemini", "--off")
 	p.ok(t, false, "", "default", "gpt6")
 	if p.config(t).Default != "copilot-amy" { // an older ay would not know it
 		t.Errorf("default %s", p.config(t).Default)
@@ -318,9 +323,9 @@ func TestLogoutTakesTheFamilies(t *testing.T) {
 	if s := p.out.String(); strings.Contains(s, "gpt-6 ") || strings.Contains(s, "stale") {
 		t.Errorf("doctor:\n%s", s)
 	}
-	// the next sign-in has the name and the switch again
+	// the next sign-in has the name again
 	p.ok(t, false, "", "login", "copilot-amy")
-	p.hasCommands(t, "copilot-amy copilot-amy-claude gpt-6")
+	p.hasCommands(t, "copilot-amy copilot-amy-claude copilot-amy-gemini gpt-6")
 }
 
 // a profile with keys of the user's own outlives a logout, its families do not
@@ -362,8 +367,8 @@ func TestFamiliesWithoutAList(t *testing.T) {
 	os.Rename(key, key+".away")
 	p.refused(t, 1, "its commands stay as they are", "sync")
 	want(t, p.ok(t, false, "", "models", "amy-gpt"), "The gateway did not say what this account has now (management key: ", "Strong (opus)       GPT-6.2 Sol")
-	p.ok(t, false, "", "models", "amy-gpt", "--off") // needs no list
-	p.ok(t, false, "", "models", "amy-gpt", "--on")
+	p.ok(t, false, "", "models", "amy-gpt", "--name", "x") // needs no list
+	p.ok(t, false, "", "models", "x", "--name", "copilot-amy-gpt")
 	os.Rename(key+".away", key)
 	p.hasCommands(t, mixedCommands)
 	if p.read(t, "families.yaml") != file {
@@ -407,27 +412,30 @@ func TestFamiliesWithoutAList(t *testing.T) {
 	p.hasCommands(t, "copilot-amy copilot-amy-claude copilot-amy-gemini")
 }
 
-func TestAllFamiliesOff(t *testing.T) {
+// 0.25.0 could switch them off, in the config and with flags
+func TestFamiliesSwitchedOffBefore(t *testing.T) {
+	for old, cmds := range map[string]string{
+		"families: false": mixedCommands,
+		"families: off":   mixedCommands,
+		"families: {gpt: false, gemini: {enabled: false, name: gem}}": "copilot-amy copilot-amy-claude copilot-amy-gpt gem",
+	} {
+		p := newMixed(t)
+		p.edit(t, "    user: amy\n", "    user: amy\n    "+old+"\n")
+		p.ok(t, false, "", "copilot-amy")
+		p.ok(t, false, "", "login", "copilot-amy")
+		p.ok(t, false, "", "links")
+		p.hasCommands(t, cmds)
+		p.ok(t, false, "", "models", "amy-gpt", "--name", "gpt6")
+		if s := p.configText(t); strings.Contains(s, "false") || strings.Contains(s, "off") || !strings.Contains(s, "gpt6") {
+			t.Errorf("%s: config:\n%s", old, s)
+		}
+	}
 	p := newMixed(t)
-	want(t, p.ok(t, false, "", "models", "amy", "--families", "off"), "has no commands per model family now")
-	want(t, p.configText(t), "    families: false\n")
-	p.hasCommands(t, "copilot-amy")
-	p.ok(t, false, "", "login", "copilot-amy")
-	p.hasCommands(t, "copilot-amy")
-	p.ok(t, false, "", "models", "amy", "--families", "on")
-	p.hasCommands(t, mixedCommands)
-
-	// a name stays for when they are on again
-	p.ok(t, false, "", "models", "amy-gpt", "--name", "gpt6")
-	p.ok(t, false, "", "models", "amy", "--families", "off")
-	p.hasCommands(t, "copilot-amy")
-	p.ok(t, false, "", "models", "amy", "--families=on")
-	p.hasCommands(t, "copilot-amy copilot-amy-claude copilot-amy-gemini gpt6")
-
-	p.refused(t, 2, "--families is for an account", "models", "gpt6", "--families", "on")
-	p.refused(t, 2, "are for the command of a family", "models", "amy", "--off")
-	p.refused(t, 2, "--on or --off, not both", "models", "gpt6", "--off", "--on")
-	p.refused(t, 2, "--families is on or off", "models", "amy", "--families", "maybe")
+	for _, flag := range []string{"--families=on", "--families=off", "--on", "--off"} {
+		p.refused(t, 2, "unknown flag "+flag, "models", "copilot-amy", flag)
+		p.refused(t, 2, "unknown flag "+flag, "models", "copilot-amy-gpt", flag)
+	}
+	p.refused(t, 2, "are for the command of a family", "models", "amy", "--name", "x")
 }
 
 // new models come by themselves too, once a day at most
@@ -484,13 +492,16 @@ func TestFamilyScreens(t *testing.T) {
 	s.keys("n")
 	out := s.end(0)
 	wantLines(t, out, "Open a new terminal and type one of:", "  ay-copilot-foobar", "  ay-copilot-foobar-claude", "  ay-copilot-foobar-gemini", "  ay-copilot-foobar-gpt")
-	want(t, strings.Join(strings.Fields(out), " "), "ay-copilot-foobar has models of several makers, so each family has a command too. To change, rename or switch off one: ay models copilot-foobar")
+	want(t, strings.Join(strings.Fields(out), " "), "ay-copilot-foobar has models of several makers, so each family has a command too. To change or rename one: ay models copilot-foobar")
 	t.Logf("a sign-in ends with:\n%s", out)
 	p.syncGateway(t)
 
 	s = p.terminal(t, nil, "models")
 	s.see("Which command do you want to change?")
-	s.see("ay-copilot-foobar-grok    no command yet, grok-4.7")
+	s.see("ay-copilot-foobar-gpt ")
+	if strings.Contains(s.screen(), "grok") {
+		t.Errorf("a family without a command:\n%s", s.screen())
+	}
 	t.Logf("ay models:\n%s", s.screen())
 	s.keys(kDown, kDown, kDown, kEnter)
 	s.see("What do you want to do with ay-copilot-foobar-gpt?")
@@ -520,12 +531,11 @@ func TestFamilyScreens(t *testing.T) {
 	want(t, s.end(0), "command ay-copilot-gpt linked", "Saved.")
 	s = p.terminal(t, nil, "models", "copilot-gpt")
 	s.see("What do you want to do with")
-	s.keys(kDown, kDown, kEnter)
-	want(t, s.end(0), "ay-copilot-gpt (off;")
-	s = p.terminal(t, nil, "models", "copilot-gpt")
-	s.see("Switch it on")
 	s.keys(kEsc)
 	wantLines(t, s.end(0), "Nothing was changed.")
+	// one without a command has nothing to choose
+	s = p.terminal(t, nil, "models", "copilot-foobar-grok")
+	want(t, s.end(0), "ay-copilot-foobar-grok (no command: ")
 
 	// the account's own row is the screen from before
 	s = p.terminal(t, nil, "models", "copilot-foobar")
@@ -544,11 +554,6 @@ func TestAShownFamilyIsTheOneThatStarts(t *testing.T) {
 	if e := p.env(t, "ay-copilot-amy-gpt"); e["ANTHROPIC_DEFAULT_OPUS_MODEL"] != "copilot/gpt-7-sol[1m]" {
 		t.Errorf("opus is %s", e["ANTHROPIC_DEFAULT_OPUS_MODEL"])
 	}
-	// families written by hand, for an account ay never looked at
-	p.edit(t, "    user: amy\n", "    user: amy\n    families: {gpt: {name: x}}\n")
-	os.Remove(filepath.Join(p.dir, "families.yaml"))
-	p.ok(t, false, "", "models", "amy", "--families", "off")
-	want(t, p.configText(t), "enabled: false")
 }
 
 // the short name that ay knows a family by can be its command
@@ -558,20 +563,20 @@ func TestShortFamilyNames(t *testing.T) {
 	p.hasCommands(t, "amy-gpt copilot-amy copilot-amy-claude copilot-amy-gemini")
 	// a profile of the user's own with such a name is none
 	p.edit(t, "profiles:\n", "profiles:\n  amy-claude: {gateway: main, model: mine}\n")
-	p.refused(t, 2, "unknown account", "models", "amy-claude", "--off")
+	p.refused(t, 2, "unknown account", "models", "amy-claude", "--name", "x")
 	p.edit(t, "  amy-claude: {gateway: main, model: mine}\n", "")
 
 	// two accounts called amy: ay does not guess
 	p.googleClient()
 	p.signIn(t, geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, []string{"gemini-4-hydrogen-xhigh", "gemini-3.8-flash-tiered", "gemini-3.5-flash-lite", "claude-opus-5-5-high", "claude-sonnet-5-5-high", "claude-haiku-5-5"})
 	p.ok(t, false, "", "login", "--provider", "gemini", "--name", "amy")
-	p.refused(t, 2, "unknown account", "models", "amy-claude", "--off")
-	p.ok(t, false, "", "models", "gemini-amy-claude", "--off")
-	p.hasCommands(t, "amy-gpt copilot-amy copilot-amy-claude copilot-amy-gemini gemini-amy gemini-amy-gemini")
+	p.refused(t, 2, "unknown account", "models", "amy-claude", "--name", "x")
+	p.ok(t, false, "", "models", "gemini-amy-claude", "--name", "opus")
+	p.hasCommands(t, "amy-gpt copilot-amy copilot-amy-claude copilot-amy-gemini gemini-amy gemini-amy-gemini opus")
 
 	// two families of one name: the one with the command
 	p.edit(t, "    user: amy\n    families:\n      gpt:\n        name: amy-gpt\n", "    user: amy\n    families: {gemini: {name: both}}\n")
-	p.edit(t, "claude: false", "gemini: {name: both}")
+	p.edit(t, "      claude:\n        name: opus\n", "      gemini: {name: both}\n")
 	want(t, p.ok(t, false, "", "models", "both"), "(copilot/gemini-4-carbon)")
 }
 
@@ -596,18 +601,17 @@ func TestFamilyComesBack(t *testing.T) {
 	}
 }
 
-// a look that began before somebody switched more families on
+// a look that began before a sign-in
 func TestAnOldLookTakesNoCommand(t *testing.T) {
 	p := newMixed(t)
 	os.Remove(filepath.Join(p.dir, "families.yaml"))
 	p.ok(t, false, "", "links")
-	p.ok(t, false, "", "models", "amy-gpt", "--on")
 	c, _ := p.app.loadOwn()
 	m, err := p.app.lookFamilies(c, "copilot-amy", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.ok(t, false, "", "models", "amy", "--families", "on")
+	p.ok(t, false, "", "login", "copilot-amy")
 	if err := p.app.takeFamilies(context.Background(), "copilot-amy", m); err != nil {
 		t.Fatal(err)
 	}
@@ -625,18 +629,6 @@ func TestAnOldLookTakesNoCommand(t *testing.T) {
 	p.hasCommands(t, "")
 }
 
-// one that the user switched on is there again after a sign-out, however small
-func TestSmallFamilyAfterASignOut(t *testing.T) {
-	p := newPinHarness(t, starterCfg)
-	p.signIn(t, copilotFile, amy, copilotSeat)
-	p.ok(t, false, "", "login", "--provider", "copilot")
-	p.ok(t, false, "", "models", "copilot-amy-gpt", "--on")
-	p.ok(t, false, "", "logout", "copilot-amy")
-	p.hasCommands(t, "")
-	p.ok(t, false, "", "login", "copilot-amy")
-	p.hasCommands(t, "copilot-amy copilot-amy-gpt")
-}
-
 // a families.yaml that ay cannot read costs the models, not the session
 func TestBrokenFamiliesFile(t *testing.T) {
 	p := newMixed(t)
@@ -649,13 +641,13 @@ func TestBrokenFamiliesFile(t *testing.T) {
 		if p.ok(t, false, ""); p.plan.Env["AY_PROFILE"] != "copilot-amy" {
 			t.Errorf("plain ay starts %s", p.plan.Env["AY_PROFILE"])
 		}
-		want(t, p.errOut.String(), "note: no models for "+name+": families.yaml is damaged; ay models <account> --families on writes it again. This is ay-copilot-amy")
+		want(t, p.errOut.String(), "note: no models for "+name+": families.yaml is damaged; ay login <account> writes it again. This is ay-copilot-amy")
 		p.refused(t, 1, "no models for "+name+": families.yaml is damaged", name)
 		p.errOut.Reset()
 		if code := p.app.dispatch("ay-"+name, nil); code != 1 || !strings.Contains(p.errOut.String(), "ay-copilot-amy starts without them") {
 			t.Errorf("exit %d: %s", code, p.errOut.String())
 		}
-		p.ok(t, false, "", "models", "amy", "--families", "on")
+		p.ok(t, false, "", "login", "copilot-amy")
 		if p.ok(t, false, ""); p.plan.Env["AY_PROFILE"] != name {
 			t.Errorf("plain ay starts %s", p.plan.Env["AY_PROFILE"])
 		}
