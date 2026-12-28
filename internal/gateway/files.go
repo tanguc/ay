@@ -23,21 +23,60 @@ type File struct {
 	ModTime time.Time `json:"modtime"`
 }
 
-// Files lists the gateway's credential files.
-func (m *Mgmt) Files() ([]File, error) {
+// credentials decodes the gateway's list of credentials into out.
+func (m *Mgmt) credentials(out any) error {
 	const p = "/v8/management/credentials"
 	resp, data, err := m.do(http.MethodGet, p, nil, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, statusErr(http.MethodGet, p, resp, data)
+		return statusErr(http.MethodGet, p, resp, data)
 	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("GET %s: %w", p, err)
+	}
+	return nil
+}
+
+// Refused lists the models that the provider of one credential turned down
+// when somebody asked for them. The gateway remembers each for some hours; an
+// older one remembers none.
+func (m *Mgmt) Refused(id string) ([]string, error) {
+	var list struct {
+		Files []struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			Cooldowns []struct {
+				Model  string `json:"model_key"`
+				Reason string `json:"reason"`
+			} `json:"cooldowns"`
+		} `json:"files"`
+	}
+	if err := m.credentials(&list); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range list.Files {
+		if f.ID != id && f.Name != id {
+			continue
+		}
+		for _, x := range f.Cooldowns {
+			if x.Reason == "model_not_supported" && x.Model != "" {
+				out = append(out, x.Model)
+			}
+		}
+	}
+	return out, nil
+}
+
+// Files lists the gateway's credential files.
+func (m *Mgmt) Files() ([]File, error) {
 	var list struct {
 		Files []File `json:"files"`
 	}
-	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, fmt.Errorf("GET %s: %w", p, err)
+	if err := m.credentials(&list); err != nil {
+		return nil, err
 	}
 	// the entries that are not files, such as API keys of the config, have
 	// another kind of name

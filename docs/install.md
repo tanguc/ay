@@ -71,6 +71,8 @@ To update, repeat the same steps. The binary is replaced in place; the config an
 | `~/.local/bin/ay-*` (next to the binary, or `links_dir`) | one symlink to `ay` per profile | `ay links`, `ay login` and each look for keys; `ay logout` and `ay links --remove` remove them |
 | `~/.zshrc` / `~/.bashrc` | the `PATH` line, and the optional `eval "$(ay shell-init ...)"` line | you, at install; `ay` never edits rc files |
 | `~/.config/ay/<gateway>.client-keys` | only for a gateway with `remote: true`: the client keys used here, mode 0600 | a start, `ay login` |
+| `families.yaml` next to `config.yaml` | the models each account lists and what `ay` chose for its [family commands](accounts.md#a-command-per-model-family), no key | `ay login`, `ay models`, `ay sync`, and a look once a day; a change by hand is lost |
+| `~/Library/Caches/ay/families.stamp` | when `ay` last looked for new models by itself | the look once a day; safe to delete |
 | `~/.config/ay/synced.yaml` | the profiles of the keys a [gateway gives this computer](commands.md#connecting-a-computer), with hashes and no key | each look for changes; a change by hand is lost |
 | `~/.config/ay/<gateway>.device-token`, `<gateway>.synced-keys` | the token of this computer and those keys, mode 0600, used only for the address they came from | `ay connect`, and each look; `ay disconnect` removes them |
 | `~/.config/ay/sync-state.json`, `sync-said.json`, `sync.lock`, `~/Library/Caches/ay/sync.stamp`, `sync.slow` | the last look, which commands it made, what a start has told you, and a lock. `.ay-sync-*.tmp` next to them is a copy in the making; the next look deletes one that a crash left | each look |

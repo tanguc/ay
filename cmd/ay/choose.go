@@ -57,15 +57,14 @@ type menuOf struct {
 	all      bool           // also a fable slot that has nothing to offer
 }
 
-// modelMenu fills the selection screen. gone are the names of the models in
-// cur the account lost; their slots hold a new proposal. nil when the
-// account lists no chat model.
-func modelMenu(c *config.Config, o menuOf) (menu *ui.Models, gone []string) {
-	listed, names := modelIDs(o.list), map[string]string{}
+// usableModels is what an account lists, what of that Claude Code can run, and
+// the names the gateway has for it.
+func usableModels(o menuOf) (listed, usable []string, names map[string]string) {
+	listed, names = modelIDs(o.list), map[string]string{}
 	for _, m := range o.list {
 		names[m.ID] = m.DisplayName
 	}
-	usable := listed
+	usable = listed
 	if o.provider == "claude" {
 		// ay's own aliases are the same models again. One that does not fork
 		// hides the model until ay login or fix-aliases repairs it
@@ -76,7 +75,14 @@ func modelMenu(c *config.Config, o menuOf) (menu *ui.Models, gone []string) {
 			}
 		}
 	}
-	usable = accounts.Usable(usable)
+	return listed, accounts.Usable(usable), names
+}
+
+// modelMenu fills the selection screen. gone are the names of the models in
+// cur the account lost; their slots hold a new proposal. nil when the
+// account lists no chat model.
+func modelMenu(c *config.Config, o menuOf) (menu *ui.Models, gone []string) {
+	listed, usable, names := usableModels(o)
 	pick, ok := accounts.PickModels(o.provider, usable)
 	if !ok {
 		return nil, nil
@@ -342,46 +348,87 @@ func (b *gatewayLogin) Models(provider, host, name string) *ui.Models {
 	return menu
 }
 
-const modelsUsage = "usage: ay models [account] [--opus model] [--sonnet model] [--haiku model] [--fable model|none] [--main opus|sonnet|haiku|fable]"
+const modelsUsage = `usage: ay models [account] [--opus model] [--sonnet model] [--haiku model] [--fable model|none] [--main opus|sonnet|haiku|fable]
+       ay models <account> --families on|off     a command per family of its models, or none
+       ay models <family command> [--opus model|default] ... [--extra model|none] [--main slot] [--name new] [--on|--off]`
 
-func parseModelsArgs(args []string) (account string, set map[string]string, err error) {
-	set = map[string]string{}
+type modelsOpts struct {
+	name     string            // what was asked for
+	set      map[string]string // models per slot
+	families string            // on or off, for an account
+	rename   string            // these two for a family
+	on       *bool
+}
+
+func (o modelsOpts) family() bool {
+	return o.rename != "" || o.on != nil || o.set[config.ExtraSlot] != ""
+}
+
+func parseModelsArgs(args []string) (modelsOpts, error) {
+	o := modelsOpts{set: map[string]string{}}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") {
-			if account != "" {
-				return "", nil, config.Usagef("%s", modelsUsage)
+			if o.name != "" {
+				return o, config.Usagef("%s", modelsUsage)
 			}
-			account = arg
+			o.name = arg
 			continue
 		}
 		key, val, ok := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		if !slices.Contains(slots, key) {
-			return "", nil, config.Usagef("unknown flag %s\n%s", arg, modelsUsage)
+		if (key == "on" || key == "off") && !ok {
+			on := key == "on"
+			if o.on != nil && *o.on != on {
+				return o, config.Usagef("--on or --off, not both\n%s", modelsUsage)
+			}
+			o.on = &on
+			continue
+		}
+		if !slices.Contains(slots, key) && key != config.ExtraSlot && key != "families" && key != "name" {
+			return o, config.Usagef("unknown flag %s\n%s", arg, modelsUsage)
 		}
 		if !ok {
 			if i++; i >= len(args) {
-				return "", nil, config.Usagef("%s needs a value\n%s", arg, modelsUsage)
+				return o, config.Usagef("%s needs a value\n%s", arg, modelsUsage)
 			}
 			val = args[i]
 		}
 		if val == "" {
-			return "", nil, config.Usagef("%s needs a value\n%s", arg, modelsUsage)
+			return o, config.Usagef("%s needs a value\n%s", arg, modelsUsage)
 		}
-		set[key] = val
+		switch key {
+		case "families":
+			if o.families = val; val != "on" && val != "off" {
+				return o, config.Usagef("--families is on or off\n%s", modelsUsage)
+			}
+		case "name":
+			o.rename = val
+		default:
+			o.set[key] = val
+		}
 	}
-	return account, set, nil
+	if o.families != "" && (o.family() || len(o.set) > 0) {
+		return o, config.Usagef("--families goes alone\n%s", modelsUsage)
+	}
+	return o, nil
 }
 
 // models is ay models: shows what an account runs on, and changes it.
 func (a *app) models(args []string) error {
-	name, set, err := parseModelsArgs(args)
+	o, err := parseModelsArgs(args)
 	if err != nil {
 		return err
 	}
+	name, set := o.name, o.set
 	c, err := a.loadOwn()
 	if err != nil {
 		return err
+	}
+	if key, id := familyOf(c, name); key != "" {
+		if o.families != "" {
+			return config.Usagef("--families is for an account: ay models %s --families %s", c.AccountProfile(key), o.families)
+		}
+		return a.familyModels(c, key, id, o)
 	}
 	if name != "" {
 		if err := a.givenProfile(name); err != nil {
@@ -391,6 +438,12 @@ func (a *app) models(args []string) error {
 	key, err := modelsAccount(c, name)
 	if err != nil {
 		return err
+	}
+	if o.family() {
+		return config.Usagef("--name, --on, --off and --extra are for the command of a family, such as %s-gpt; ay models %s lists them", c.AccountProfile(key), c.AccountProfile(key))
+	}
+	if o.families != "" {
+		return a.allFamilies(c, key, o.families == "on")
 	}
 	acct, pname := c.Accounts[key], c.AccountProfile(key)
 	prof := c.Profiles[pname]
@@ -429,6 +482,17 @@ func (a *app) models(args []string) error {
 		return fmt.Errorf("cannot offer other models: %w", err)
 	}
 	menu.Command = newCommand(acct.Provider, config.AccountName(key, acct.Provider))
+	if len(set) == 0 {
+		a.tryFamilies(c, key, list, cred)
+		if tty != nil && accounts.Worth(c, key) {
+			switch id, err := a.whichCommand(tty, c, key); {
+			case err != nil:
+				return err
+			case id != "":
+				return a.familyScreen(tty, c, key, id)
+			}
+		}
+	}
 
 	switch {
 	case len(set) > 0:
@@ -601,6 +665,7 @@ func (a *app) showModels(c *config.Config, key string, list []gateway.Model) {
 				skip = accounts.AliasesOf(cred)
 			}
 		}
+		a.showFamilies(c, key, true)
 		ids := slices.DeleteFunc(accounts.Usable(modelIDs(list)), func(id string) bool { return skip[id] != "" })
 		fmt.Fprintf(w, "\nModels to choose from: %s\n%s\n", strings.Join(ids, ", "), fmt.Sprintf(texts.ModelsChange, c.AccountProfile(key)))
 	}

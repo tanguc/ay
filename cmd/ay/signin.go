@@ -165,7 +165,7 @@ func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
 		gap()
 		ui.Note(w, tty, ui.Failed, fmt.Sprintf(texts.NotSaved, l.Unnamed, l.Err))
 	}
-	var cmds []string
+	var cmds, mixed []string
 	unfinished := l.Unnamed != ""
 	for _, x := range l.Accounts {
 		if x.Problem != "" || x.Command == "" {
@@ -174,10 +174,18 @@ func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
 			ui.Note(w, tty, ui.Attention, fmt.Sprintf(texts.NotReady, x.Identity, config.ProfileName(x.Provider, x.Name)))
 			continue
 		}
-		cmd := e.full(a, x.Command)
-		if !slices.Contains(cmds, cmd) {
-			cmds = append(cmds, cmd)
+		for _, cmd := range append([]string{x.Command}, x.More...) {
+			if cmd = e.full(a, cmd); !slices.Contains(cmds, cmd) {
+				cmds = append(cmds, cmd)
+			}
 		}
+		if len(x.More) > 0 && !slices.Contains(mixed, x.Command) {
+			mixed = append(mixed, x.Command)
+		}
+	}
+	for _, cmd := range mixed {
+		gap()
+		ui.Say(w, tty, fmt.Sprintf(texts.FamiliesNew, cmd, strings.TrimPrefix(cmd, links.Prefix)))
 	}
 	if len(cmds) == 0 && !unfinished && e.known != "" {
 		cmds = append(cmds, e.full(a, e.known))
@@ -343,6 +351,8 @@ func (b *gatewayLogin) Save(provider, host, name, ident string, models *ui.Model
 	if c, err := a.loadOwn(); err == nil {
 		acct.Command = a.accountCommand(c, key)
 		acct.Models = modelNames(c, c.Profiles[c.AccountProfile(key)])
+		more, names := a.familyCommands(key)
+		acct.More, acct.Families = more, strings.Join(names, ", ")
 	}
 	if acct.Command == "" {
 		// it says why there is no profile and what to write

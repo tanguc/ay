@@ -24,6 +24,8 @@ type Slot struct {
 	Models []Model
 	Sel    int
 	Was    string // the name of a model that is gone, which Sel replaces
+	// NoStart is a row that is no slot: a session cannot start on it
+	NoStart bool
 }
 
 // Chosen is the model in the slot, with an empty ID for none.
@@ -64,8 +66,11 @@ func (m *Models) starts() (slots []int, sel int) {
 	seen := map[string]int{}
 	for i, s := range m.Slots {
 		id := s.Chosen().ID
-		if id == "" {
+		if id == "" || s.NoStart {
 			continue
+		}
+		if strings.HasPrefix(id, "{") {
+			id = s.Chosen().Name // the defaults of two slots can be one model
 		}
 		at, ok := seen[id]
 		if !ok {
@@ -269,12 +274,7 @@ func (m *Models) viewList(width, height int) []string {
 		valueWide = max(valueWide, ansi.StringWidth(x.Name))
 	}
 	// a part of a long list, with the cursor in the middle
-	from, to := 0, len(list)
-	if room := max(height-len(out)-len(keys)-1, 3); to > room {
-		room = max(room-2, 1)
-		from = min(max(m.cur-room/2, 0), len(list)-room)
-		to = from + room
-	}
+	from, to := part(len(list), m.cur, height-len(out)-len(keys)-1)
 	if from > 0 {
 		out = append(out, "  "+Paint(Faint, fmt.Sprintf(texts.MoreAbove, from)))
 	}
@@ -343,16 +343,6 @@ func (c *chooser) View() tea.View {
 // Choose shows the selection until the user accepts it, which is true, or
 // leaves.
 func Choose(tty *os.File, m *Models) (bool, error) {
-	flushInput(int(tty.Fd()))
 	c := &chooser{m: m, width: 80, height: 24}
-	if _, err := tea.NewProgram(c, tea.WithInput(tty), tea.WithOutput(tty)).Run(); err != nil {
-		if err == tea.ErrInterrupted {
-			return false, ErrTerminated
-		}
-		return false, err
-	}
-	if !c.over {
-		return false, ErrTerminated
-	}
-	return c.ok, nil
+	return runOn(tty, c, &c.over, &c.ok)
 }

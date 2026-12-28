@@ -81,10 +81,12 @@ func (a *app) keep(key, gw, provider, host, name string, cred *accounts.Credenti
 	if err := a.files(c.Gateways[gw]).Finish(c, k.key, a.stdout); err != nil {
 		return k, err
 	}
+	a.lastList = nil
 	if err := a.setupAccount(c, k.key, models); err != nil {
 		return k, err
 	}
 	a.dropSuperseded(c, k.key, cred)
+	a.familiesAtLogin(k.key, cred)
 	return k, nil
 }
 

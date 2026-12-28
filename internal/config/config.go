@@ -38,6 +38,9 @@ type Config struct {
 	Accounts        map[string]*Account `yaml:"accounts"`
 	Profiles        map[string]*Profile `yaml:"profiles"`
 
+	// Families are model families of the user's own, checked before ay's
+	Families []OwnFamily `yaml:"families"`
+
 	// Env, Pre and ArgMacros apply to every profile; a profile's own env
 	// wins per variable and its pre commands run after these
 	Env       Env                 `yaml:"env"`
@@ -64,8 +67,15 @@ type Config struct {
 	// Synced is what AddSynced found
 	Synced Synced `yaml:"-"`
 
+	// NoFamily are the families that are on and got no command, with the reason
+	NoFamily []*Family `yaml:"-"`
+	// NoFamilies is why families.yaml was left out
+	NoFamilies error `yaml:"-"`
+
 	// accountOrder is the keys of Accounts as the file lists them
 	accountOrder []string
+	// found is families.yaml
+	found *FamilyFile
 }
 
 // DefaultMinClaude is the oldest Claude Code ay starts: the first release
@@ -168,6 +178,9 @@ type Account struct {
 	// sits in the scope of its extra_credentials, and the login stays in
 	// the default scope for unpinned keys too
 	Shared bool `yaml:"shared"`
+
+	// Families is what the user changed of the account's family commands
+	Families FamilySet `yaml:"families"`
 }
 
 // CopilotHost is the account's github host, github.com by default.
@@ -242,6 +255,22 @@ type Profile struct {
 
 	// Synced is set for a profile that a gateway gave this computer
 	Synced *SyncedKey `yaml:"-"`
+
+	// Family is set for the profile of a family of an account's models. Its
+	// key and settings are those of the account's own profile
+	Family *Family `yaml:"-"`
+}
+
+// ShownAs is how /model names the account of a profile: its label, else the
+// name of the pool or account.
+func (p *Profile) ShownAs(c *Config) string {
+	switch {
+	case p.Label != "":
+		return p.Label
+	case p.Pool != "":
+		return p.Pool
+	}
+	return AccountName(p.Account, c.Accounts[p.Account].Provider)
 }
 
 // UsageError marks bad usage or invalid config (exit code 2).
@@ -318,6 +347,7 @@ func Load(path, home string) (*Config, error) {
 		return nil, err
 	}
 	c.Path = path
+	c.found, c.NoFamilies = c.ReadFamilies()
 	return c, nil
 }
 
@@ -383,7 +413,7 @@ func (c *Config) DefaultProfile() (string, bool) {
 	only := ""
 	for _, n := range c.ProfileNames() {
 		p := c.Profiles[n]
-		if !strings.HasPrefix(n, "claude-") || p.Account == "" || p.AliasOf != "" {
+		if !strings.HasPrefix(n, "claude-") || p.Account == "" || p.AliasOf != "" || p.Family != nil {
 			continue
 		}
 		if only != "" {
@@ -495,6 +525,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("version must be 1, got %d", c.Version)
 	}
 	if err := c.Statusline.Validate(); err != nil {
+		return err
+	}
+	if err := c.validateFamilies(); err != nil {
 		return err
 	}
 	for _, name := range c.GatewayNames() {
@@ -643,7 +676,7 @@ func (c *Config) validateAccount(name string, a *Account) error {
 			return fmt.Errorf("pool %q: invalid name", p)
 		}
 	}
-	return nil
+	return a.Families.validate()
 }
 
 func (c *Config) validateProfile(name string, p *Profile) error {

@@ -31,7 +31,8 @@ The whole run is:
 3. Takes the models you chose, or the proposal (see [Choosing models](#choosing-models)).
 4. Makes a pin: a new random client key in the gateway's `access.api-keys`, and an ay-bulkhead pin named after the account that lets that key reach only the account's credential file. It enables `account-scope` and adds it to `plugins.require` if needed. All of that goes to the gateway in one management API call, guarded by the config's ETag, so a running gateway picks it up without a restart.
 5. Writes profile `<provider>-<name>` into your config, which runs Claude Code with the pin key. The first account's profile becomes the default. When there is no `default:` but plain `ay` was running the only Claude account profile, that one is written as the default, so it stays what plain `ay` runs. If the profile already exists for the account, only its `key_sha256` is set. A profile of that name you wrote for something else is left alone.
-6. Links the command (see [Profile commands](commands.md#profile-commands)); with an account of its provider there, plain `ay-claude`, `ay-codex` or `ay-copilot` goes away. An `ay-<name>` command an older version made for a Claude account is replaced by `ay-claude-<name>`.
+6. For an account with models of several makers, chooses the models of each family (see [A command per model family](#a-command-per-model-family)).
+7. Links the commands (see [Profile commands](commands.md#profile-commands)); with an account of its provider there, plain `ay-claude`, `ay-codex` or `ay-copilot` goes away. An `ay-<name>` command an older version made for a Claude account is replaced by `ay-claude-<name>`.
 
 It ends with a short summary: the account, who signed in and the command to run, `run: ay-codex-work` (`run: ay codex-work` when the command could not be made, with the reason above it). When the account is the default it adds that plain `ay` runs it too.
 
@@ -115,6 +116,77 @@ Copilot models have IDs that start with `copilot/`, and no aliases are needed fo
 
 A Copilot entry without `user:`, from an older version, stands for any user on its host; add `user:` before you sign in a second one.
 
+## A command per model family
+
+Some accounts sell models of several makers: Copilot has Claude, GPT and Gemini. `ay login` sorts such an account's models by family with its [model catalog](commands.md#the-model-catalog) and makes a command for each:
+
+```
+A command per family of its models:
+  ay-copilot-work-claude  Opus 5.6, Sonnet 5.6, Haiku 5.5
+  ay-copilot-work-gemini  Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen
+  ay-copilot-work-gpt     GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna
+```
+
+In such a session `/model` shows the models of that family. `ay-copilot-work` stays as it is, and all of them use the key of the account.
+
+A family gets a command by itself when it has three models or more, one each for Strong, Everyday and Fast, and when at least one other family has that too. An account of one maker, such as Claude or ChatGPT, has only its own command. An account you had before gets the commands when you sign in to it again, or with `ay models copilot-work --families on`. An update of `ay` alone makes none.
+
+Hardest is never empty here: Claude Code would show a Fable row there that the provider refuses. Without a model of its own it repeats Strong.
+
+### Changing a family
+
+`ay models copilot-work` lists the commands of the account and changes the one you choose: its models, its name, or whether it is there. With flags:
+
+```sh
+ay models copilot-work-gpt --opus copilot/gpt-6-sol     # another model for Strong
+ay models copilot-work-gpt --opus default               # back to what ay chooses
+ay models copilot-work-gpt --extra copilot/gpt-5.3-codex   # one more row in /model
+ay models copilot-work-gpt --name gpt                   # the command is ay-gpt now
+ay models copilot-work-gemini --off
+ay models copilot-work-grok --on                        # also for a family with one or two models
+ay models copilot-work --families off                   # none at all
+```
+
+A slot you did not change moves to new versions: `ay` looks at the account's list once a day while you use it, and right away with `ay sync`. What you changed stays, whatever a sign-in, a look or an update brings. A family you switched off stays off.
+
+Models that have no row in `/model` still work. `ay models copilot-work-gpt` lists them, and `ay-copilot-work-gpt --model copilot/gpt-6-sol` starts one.
+
+A name that is in use is never taken: a profile, an account or a program called like that stays, and `ay` says which family has no command and how to give it another name. To have a family set up your own way, write a profile with its name in `config.yaml`.
+
+Your changes are in `config.yaml`, under the account:
+
+```yaml
+accounts:
+  copilot-work:
+    provider: copilot
+    gateway: main
+    user: octo-cat
+    families:              # false for no family commands
+      gpt:
+        name: gpt          # ay-gpt
+        models:
+          opus: copilot/gpt-6-sol
+          main: opus       # the slot it starts on
+          extra: copilot/gpt-5.3-codex
+      gemini: false        # off; true: on, however few models it has
+```
+
+What `ay` chose is in `families.yaml` next to it. A family command takes everything else from the profile of the account: the key, `label`, `env`, `claude_args` and the rest.
+
+### Families of your own
+
+```yaml
+families:
+  - name: small
+    match: ["*-haiku-*", "*-luna", "*-flash*"]
+```
+
+`match` takes model IDs in any case, without what is before the last `/`; `*` stands for any text. These families are checked before those of the catalog, in this order, and a model is in the first one that matches. With the name of a family of the catalog, yours takes its place. Each account with such a model gets a command for it (`ay-copilot-work-small`), at the next sign-in or with `ay models copilot-work --families on`.
+
+### Models that Copilot refuses
+
+Copilot lists models that it then refuses for some plans, and the gateway's list does not say which. `ay` never asks a model to find out, because each question counts against your plan. Its own choice leaves out Fable and Gemini Argon, which Copilot listed and refused on the business plan we tried. When somebody used a model and Copilot turned it down, the gateway remembers that for some hours; `ay` takes the model out at its next look and keeps it out until you sign in again. You can always choose it yourself.
+
 ## Gemini
 
 The gateway signs in to Gemini through Google Antigravity with your own Google OAuth client, and none is included. Set `AY_ANTIGRAVITY_CLIENT_ID` and `AY_ANTIGRAVITY_CLIENT_SECRET` in the shell where you run `ay login`, and in the environment of the gateway service, which needs them to renew the sign-in. `ay login` then offers Gemini, and an account called work is `ay-gemini-work`. Without them it stops before opening the browser and says which one is missing.
@@ -137,7 +209,7 @@ Every account gets a pin, the first one too. Otherwise the first account's profi
 
 If ay-bulkhead does not come up with the new config (an ay-bulkhead release that predates pins-only configs), `ay login` puts the gateway config back the way it was and tells you to upgrade ay-bulkhead.
 
-`ay logout <account>` undoes steps 2 to 6: it removes the key, then the pin, then the profile, its command and the aliases. When no pin and no scope is left, it takes `account-scope` out of `plugins.require` and disables it, so the gateway does not refuse to start. It leaves the credential and the `accounts.<account>` entry; delete the credential file to sign the account out of the gateway. A profile with keys of your own (a label, for example) is kept, without its `key_sha256`.
+`ay logout <account>` undoes steps 2 to 7: it removes the key, then the pin, then the profile, its commands and the aliases. When no pin and no scope is left, it takes `account-scope` out of `plugins.require` and disables it, so the gateway does not refuse to start. It leaves the credential and the `accounts.<account>` entry; delete the credential file to sign the account out of the gateway. A profile with keys of your own (a label, for example) is kept, without its `key_sha256`; its family commands go all the same. What you changed about the families stays in `accounts.<account>` for the next sign-in.
 
 For a gateway with no local `config:` file (a remote gateway on `key_env`), the profile also gets `key_env: AY_KEY_<ACCOUNT>`: export the client key in the gateway's `access` block whose SHA-256 starts with the prefix `ay login` prints.
 

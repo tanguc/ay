@@ -799,7 +799,7 @@ func (a *app) startSync() {
 		return
 	}
 	c, err := a.load()
-	if err != nil || !slices.ContainsFunc(a.syncTargets(c, ""), func(l *syncLook) bool { return l.token != "" }) && !a.connectsSoon(c) {
+	if err != nil || !slices.ContainsFunc(a.syncTargets(c, ""), func(l *syncLook) bool { return l.token != "" }) && !a.connectsSoon(c) && !a.familiesDue(c) {
 		return
 	}
 	// without the stamp every call would start a process
@@ -826,6 +826,9 @@ func (a *app) backgroundSync(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, syncLimit)
 	defer cancel()
 	a.look(ctx, syncHow{nowait: true, fresh: syncFresh})
+	if c, err := a.load(); err == nil && a.familiesDue(c) && a.touch(a.familiesStamp(), a.now()) == nil {
+		a.silent().refreshFamilies(ctx)
+	}
 }
 
 // lookFirst looks for new keys before ay lists or starts something. It waits
@@ -849,7 +852,7 @@ func (a *app) lookFirst() {
 				a.touch(a.syncStamp(), now)
 				a.syncer()
 			}
-		} else if c, err := a.load(); err == nil && a.connectsSoon(c) {
+		} else if c, err := a.load(); err == nil && (a.connectsSoon(c) || a.familiesDue(c)) {
 			a.startSync()
 		} else if len(looks) > 0 && a.cache != "" {
 			a.touch(a.syncStamp(), now)

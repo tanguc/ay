@@ -21,7 +21,8 @@ import (
 // needs no change here; ">=6" leaves older versions out.
 type choice struct {
 	opus, sonnet, haiku []string
-	main                string // the tier claude code starts on
+	fable               []string // only for the command of a family
+	main                string   // the tier claude code starts on
 	window, pct         int
 	windows             map[string]int // models that take less than window
 }
@@ -43,11 +44,14 @@ var choices = map[string]choice{
 		window: 250000,
 		pct:    90,
 	},
-	// copilot caps prompts at 200K, 100K for haiku, whatever the model takes
+	// copilot caps prompts at 200K, 100K for haiku, whatever the model takes.
+	// It lists models it then refuses, Fable and Gemini Argon among them on a
+	// business plan, so these two are only there for who asks for them
 	"copilot": {
-		opus:    []string{"copilot/claude-opus-*", "copilot/gpt-*-sol"},
-		sonnet:  []string{"copilot/claude-sonnet-*", "copilot/gpt-*-terra", "copilot/gpt-*-luna"},
-		haiku:   []string{"copilot/claude-haiku-*", "copilot/gpt-*-luna"},
+		opus:    []string{"copilot/claude-opus-*", "copilot/gpt-*-sol", "copilot/gemini-*-carbon"},
+		sonnet:  []string{"copilot/claude-sonnet-*", "copilot/gpt-*-terra", "copilot/gpt-*-luna", "copilot/gemini-*-neon"},
+		haiku:   []string{"copilot/claude-haiku-*", "copilot/gpt-*-luna", "copilot/gemini-*-hydrogen"},
+		fable:   []string{"copilot/gpt-*-astra"},
 		main:    "sonnet",
 		window:  190000,
 		windows: map[string]int{"copilot/claude-haiku-*": 95000},

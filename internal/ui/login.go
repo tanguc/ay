@@ -28,6 +28,10 @@ type Account struct {
 	Command        string // what to type, empty when there is no command
 	Known          bool   // it was set up before
 	Models         string // what it runs on, empty when unknown
+	// Families are the model families that have a command of their own, and
+	// More these commands
+	Families string
+	More     []string
 	// Problem is what went wrong after the account was written: it is
 	// signed in and has its name, but may not start yet
 	Problem string
@@ -667,6 +671,9 @@ func (l *Login) result() []string {
 	}
 	if a.Models != "" {
 		out = append(out, answered(texts.Models, a.Models))
+	}
+	if a.Families != "" {
+		out = append(out, answered(texts.Families, a.Families))
 	}
 	if a.Problem != "" {
 		out = append(out, note(Failed, clean(a.Problem), l.width)...)

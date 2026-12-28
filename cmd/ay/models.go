@@ -20,7 +20,8 @@ import (
 // waits for one. m is nil for a gateway with no management key: the only
 // account of its provider then uses the gateway key, and whatever
 // /v1/models lists is what that key reaches.
-func (a *app) accountModels(m *gateway.Mgmt, gw *config.Gateway, provider, credID string) ([]gateway.Model, error) {
+func (a *app) accountModels(m *gateway.Mgmt, gw *config.Gateway, provider, credID string) (list []gateway.Model, err error) {
+	defer func() { a.lastList = &lookedUp{credID, list, err} }()
 	if x := a.looked; x != nil && x.cred == credID {
 		return x.list, x.err
 	}

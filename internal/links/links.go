@@ -81,7 +81,7 @@ func Renamed(c *config.Config, m Map) map[string][]string {
 	names := m.Names()
 	for _, n := range c.ProfileNames() {
 		x, ok := strings.CutPrefix(n, "claude-")
-		if ok && x != "" && c.Profiles[n].Account != "" && m.Cmd[n] != "" && !wanted(names, Command(x)) {
+		if ok && x != "" && c.Profiles[n].Account != "" && c.Profiles[n].Family == nil && m.Cmd[n] != "" && !wanted(names, Command(x)) {
 			out[Command(x)] = []string{m.Cmd[n]}
 		}
 	}

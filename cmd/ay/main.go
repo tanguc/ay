@@ -68,6 +68,9 @@ commands:
   models [account] [flags]        show which models an account uses, or change them
                                   Hardest (fable), Strong (opus), Everyday (sonnet), Fast (haiku)
                                   flags: --fable m, --opus m, --sonnet m, --haiku m, --main slot
+  models <account> --families on  a command per family of its models, such as ay-copilot-work-gpt; off
+                                  removes them. ay models <that command> changes one
+                                  flags: those above, --extra m, --name n, --on, --off
   catalog [model]                 show what ay adds to the system prompt per model family, or
                                   the family and the text of one model
   logout <account>                remove the account's pin, key, profile, command and aliases
@@ -125,7 +128,8 @@ type app struct {
 
 	modelWait time.Duration // how long ay login waits for an account's model list, 0 = 30s
 
-	looked *lookedUp // the model list of this sign-in
+	looked   *lookedUp // the model list of this sign-in
+	lastList *lookedUp // the last one the gateway was asked for
 
 	cmd      string   // the command that runs, for error reports
 	problems []string // what doctor found
@@ -633,7 +637,7 @@ func (a *app) defaultCmd(args []string) error {
 // load a config.yaml that names one it does not know.
 func (a *app) setDefault(c *config.Config, profile string) error {
 	given := ""
-	if c.Profiles[profile].Synced != nil {
+	if c.Profiles[profile].Added() {
 		given = profile
 	}
 	if c.Synced.File == nil || c.Synced.File.Default == given {
@@ -755,7 +759,7 @@ func (a *app) writeList(c *config.Config) error {
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	for _, n := range a.syncNotes(c) {
+	for _, n := range append(a.syncNotes(c), familyNotes(c)...) {
 		fmt.Fprintf(a.stderr, "note: %s\n", n)
 	}
 	return nil
@@ -921,6 +925,9 @@ func (a *app) doctor(args []string) error {
 		report(true, "account %s: credential updated %s%s", n, cred.ModTime.Local().Format("2006-01-02 15:04"), note)
 	}
 	a.doctorPins(c, files, report)
+	for _, n := range append(familyNotes(c), strayFamilies(c)...) {
+		fmt.Fprintf(a.stdout, "note %s\n", n)
+	}
 	a.doctorSync(c, report)
 	a.doctorLinks(c)
 	if !a.quiet {

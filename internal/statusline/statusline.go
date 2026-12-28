@@ -220,6 +220,9 @@ func Segment(d *Data) string {
 		if p.Pool == "" && (p.KeySHA256 != "" || p.AccountModels) {
 			s += " " + printable(config.AccountName(p.Account, a.Provider))
 		}
+		if p.Family != nil {
+			s += " " + printable(p.Family.Title)
+		}
 		return s
 	}
 	if k := p.Synced; k != nil {

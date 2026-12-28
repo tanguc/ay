@@ -44,6 +44,10 @@ type Server struct {
 	Models  map[string][]string
 	Builtin map[string][]string
 	Limits  map[string]int
+	// Refusals are the models a provider turned down, per credential id, and
+	// Names what the gateway calls a model
+	Refusals map[string][]string
+	Names    map[string]string
 	// AuthDir holds the credential files. A claude one not in Models lists
 	// Claude's models with its model_aliases applied, as the gateway does
 	AuthDir string
@@ -232,10 +236,14 @@ func (s *Server) ClaudeModels(id string) []string {
 	return out
 }
 
-func modelList(ids []string) map[string]any {
+func (s *Server) modelList(ids []string) map[string]any {
 	list := []map[string]string{}
 	for _, id := range ids {
-		list = append(list, map[string]string{"id": id, "display_name": id})
+		name := s.Names[id]
+		if name == "" {
+			name = id
+		}
+		list = append(list, map[string]string{"id": id, "display_name": name})
 	}
 	return map[string]any{"models": list}
 }
@@ -321,10 +329,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if !ok && strings.HasPrefix(id, "claude-") {
 			ids = s.ClaudeModels(id)
 		}
-		reply(w, http.StatusOK, modelList(ids))
+		reply(w, http.StatusOK, s.modelList(ids))
 	case strings.HasPrefix(r.URL.Path, "/v8/management/routing/model-definitions/"):
 		p := strings.TrimPrefix(r.URL.Path, "/v8/management/routing/model-definitions/")
-		reply(w, http.StatusOK, modelList(s.Builtin[p]))
+		reply(w, http.StatusOK, s.modelList(s.Builtin[p]))
 	default:
 		http.NotFound(w, r)
 	}

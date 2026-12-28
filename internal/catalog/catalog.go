@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 
@@ -135,6 +136,30 @@ func (c *Catalog) Find(id string) *Family {
 		}
 	}
 	return nil
+}
+
+// With is c with families of somebody's own checked first. One with the name of
+// a family of c takes its place.
+func (c *Catalog) With(own []*Family) *Catalog {
+	if len(own) == 0 {
+		return c
+	}
+	out := *c
+	out.Families = nil
+	for _, f := range own {
+		x := *f
+		x.Match = nil
+		for _, g := range f.Match {
+			x.Match = append(x.Match, normalize(g))
+		}
+		out.Families = append(out.Families, &x)
+	}
+	for _, f := range c.Families {
+		if !slices.ContainsFunc(own, func(x *Family) bool { return strings.EqualFold(x.Name, f.Name) }) {
+			out.Families = append(out.Families, f)
+		}
+	}
+	return &out
 }
 
 // Keys are the instructions for a model id.

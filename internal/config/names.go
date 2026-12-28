@@ -123,13 +123,13 @@ func BareNames() []string { return slices.Clone(providerNames) }
 // that (foo for codex-foo). The error is a UsageError; when several accounts
 // could be meant it lists their commands.
 func (c *Config) ResolveProfile(name string) (string, error) {
-	if len(c.SyncedProfiles()) > 0 {
+	if own := c.withoutAdded(); len(own.Profiles) < len(c.Profiles) {
 		// what config.yaml calls that keeps its meaning
-		own, err := c.withoutSynced().ResolveProfile(name)
+		own, err := own.ResolveProfile(name)
 		if err == nil {
 			return own, nil
 		}
-		if c.Profiles[name] != nil && c.Profiles[name].Synced != nil {
+		if c.Profiles[name] != nil && c.Profiles[name].Added() {
 			return name, nil
 		}
 		if !errors.As(err, new(*UnknownError)) {

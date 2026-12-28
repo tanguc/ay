@@ -136,6 +136,8 @@ func NameTaken(c *config.Config, provider, name string) error {
 	}
 	if pn := config.ProfileName(provider, name); c.Profiles[pn] != nil {
 		return fmt.Errorf("profile %s already exists", pn)
+	} else if f := c.FamilyNamed(pn); f != nil {
+		return fmt.Errorf("ay-%s starts the %s models of %s already", pn, f.Title, c.AccountProfile(f.Account))
 	}
 	key := NewKey(c, provider, name)
 	if c.Accounts[key] != nil {

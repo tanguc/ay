@@ -40,6 +40,11 @@ func (s *Server) credentials(w http.ResponseWriter) {
 		if cred.Email != "" {
 			x["email"] = cred.Email
 		}
+		cooldowns := []map[string]any{}
+		for _, m := range s.Refusals[e.Name()] {
+			cooldowns = append(cooldowns, map[string]any{"scope": "model", "model_key": m, "reason": "model_not_supported"})
+		}
+		x["cooldowns"] = cooldowns
 		list = append(list, x)
 	}
 	reply(w, http.StatusOK, map[string]any{"files": list})

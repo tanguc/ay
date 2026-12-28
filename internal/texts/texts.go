@@ -120,11 +120,44 @@ const (
 	ModelsMissing = "the account does not list %s; choose others with ay models %s"
 )
 
+// the commands per family of models
+const (
+	Families       = "Families"
+	WhichCommand   = "Which command do you want to change?"
+	WhatToDo       = "What do you want to do with %s?"
+	MenuKeys       = "Up/Down, Enter to choose, Esc to leave it as it is"
+	FieldKeys      = "Enter to save, Esc to leave it as it is"
+	FamilyModels   = "Choose its models"
+	FamilyRename   = "Rename it"
+	FamilyNewName  = "What should %s be called?"
+	FamilyOff      = "Switch it off"
+	FamilyOffHint  = "removes the command, not the models"
+	FamilyOn       = "Switch it on"
+	FamilyIsOff    = "off"
+	FamilyNoneYet  = "no command yet"
+	FamilyAll      = "Make a command per family"
+	FamiliesHere   = "A command per family of its models:"
+	FamiliesOffer  = "It has models of several makers: %s. For a command per family, type: ay models %s --families on"
+	FamiliesChange = "To change, rename or switch off one, type: ay models %s"
+	SameAsStrong   = "the same as Strong"
+	HardestUse     = "the hardest problems"
+	FamiliesNew    = "%s has models of several makers, so each family has a command too. To change, rename or switch off one: ay models %s"
+	FamilyMore     = "More %s models: %s"
+	FamilyStart    = "To start one: %s --model %s"
+	FamilyExtra    = "To have one in /model too: ay models %s --extra %s"
+	CopilotRefuses = "Copilot lists models that it can refuse. ay leaves one out once somebody tried it and it was refused."
+	FamilyRefused  = "Refused by the provider when somebody used them: %s"
+	FamilySaved    = "Saved. A session that is running keeps what it started with."
+	FamilyAsWere   = "Nothing was changed."
+	FamilyNone     = "%s: no command for its %s models: %s. To give it another name, type: ay models %s --name <name>"
+	FamilyOld      = "The gateway did not say what this account has now (%s). This is the list from %s."
+)
+
 // SlotLabel, SlotUse and SlotWord name a slot of Claude Code: its row, what
 // it is for, and one word for it.
 var (
-	SlotLabel = map[string]string{"fable": "Hardest (fable)", "opus": "Strong (opus)", "sonnet": "Everyday (sonnet)", "haiku": "Fast (haiku)"}
-	SlotUse   = map[string]string{"fable": "optional", "opus": "hard problems", "sonnet": "most work", "haiku": "small tasks, background work"}
+	SlotLabel = map[string]string{"fable": "Hardest (fable)", "opus": "Strong (opus)", "sonnet": "Everyday (sonnet)", "haiku": "Fast (haiku)", "extra": "Extra"}
+	SlotUse   = map[string]string{"fable": "optional", "opus": "hard problems", "sonnet": "most work", "haiku": "small tasks, background work", "extra": "one more row in /model"}
 	SlotWord  = map[string]string{"fable": "hardest", "opus": "strong", "sonnet": "everyday", "haiku": "fast"}
 )
 

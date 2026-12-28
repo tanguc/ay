@@ -251,8 +251,29 @@ func (a *app) syncCommand(args []string) error {
 	if len(args) > 0 {
 		return config.Usagef("%s", syncUsage)
 	}
-	return a.syncNow("")
+	err := a.syncNow("")
+	ctx, cancel := context.WithTimeout(context.Background(), syncLimit)
+	defer cancel()
+	looked, failed := a.refreshFamilies(ctx)
+	// nothing is wrong where only the models are to look for
+	if no := new(noKeys); looked > 0 && errors.As(err, no) {
+		if err = nil; *no != notConnected {
+			fmt.Fprintf(a.stdout, "note: %s\n", *no)
+		}
+	}
+	if len(failed) > 0 {
+		err = errors.Join(err, errors.New(strings.Join(failed, "\n")))
+	}
+	return err
 }
+
+// noKeys is why no gateway gives keys to this computer, when that is no failure
+// of a look.
+type noKeys string
+
+func (e noKeys) Error() string { return string(e) }
+
+const notConnected noKeys = "this computer is not connected to a gateway; run ay connect"
 
 // syncNow looks right now, at every gateway or one, and says what it did.
 func (a *app) syncNow(only string) error {
@@ -263,11 +284,12 @@ func (a *app) syncNow(only string) error {
 		return err
 	}
 	var failed []string
-	seen := map[string]bool{}
+	seen, broken := map[string]bool{}, false
 	for _, l := range looks {
 		seen[l.name] = true
 		if l.err != nil {
 			failed = append(failed, syncProblem(l.name, l.st))
+			broken = broken || l.st.Problem != syncOld
 		} else if l.connected {
 			fmt.Fprintf(a.stdout, "gateway %s: this computer is connected now, as %s\n", l.name, l.st.Person.Shown())
 		} else {
@@ -291,14 +313,17 @@ func (a *app) syncNow(only string) error {
 	st := a.readSyncState()
 	for _, n := range slices.Sorted(maps.Keys(st.Gateways)) {
 		if g, x := st.Gateways[n], c.Gateways[n]; !seen[n] && (only == "" || n == only) && x != nil && config.SameURL(x.URL, g.URL) && g.Problem == syncEnded {
-			failed = append(failed, syncProblem(n, g))
+			failed, broken = append(failed, syncProblem(n, g)), true
 		}
+	}
+	if len(failed) > 0 && !broken {
+		return noKeys(strings.Join(failed, "\n"))
 	}
 	if len(failed) > 0 {
 		return errors.New(strings.Join(failed, "\n"))
 	}
 	if len(looks) == 0 {
-		return errors.New("this computer is not connected to a gateway; run ay connect")
+		return notConnected
 	}
 	return nil
 }

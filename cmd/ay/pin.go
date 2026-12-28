@@ -281,6 +281,10 @@ func (a *app) logout(args []string) error {
 	if prof != nil && prof.Account != name {
 		prof = nil
 	}
+	before, err := a.load()
+	if err != nil {
+		return err
+	}
 
 	pin, err := pins.PinName(name)
 	if err != nil {
@@ -359,6 +363,9 @@ func (a *app) logout(args []string) error {
 			fmt.Fprintf(a.stdout, "%s: profile %s has keys of your own, kept it without its pin key\n", name, pname)
 		}
 	}
+	if err := a.forgetFamilies(before, name); err != nil {
+		return err
+	}
 	changed, err := a.files(gw).ClearAliases(c, name)
 	switch {
 	case errors.Is(err, accounts.ErrNotFound):
@@ -383,7 +390,7 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 	lists := map[string]*gateway.Keys{}
 	for _, n := range c.ProfileNames() {
 		p := c.Profiles[n]
-		if p.KeySHA256 == "" && p.KeyEnv == "" || p.Synced != nil {
+		if p.KeySHA256 == "" && p.KeyEnv == "" || p.Added() { // a family has the key of its account
 			continue
 		}
 		gwName := c.GatewayFor(p)
@@ -409,7 +416,7 @@ func (a *app) doctorPins(c *config.Config, files map[string]accounts.Store, repo
 		var pinned []string
 		for _, n := range c.ProfileNames() {
 			p := c.Profiles[n]
-			if p.KeySHA256 != "" && p.Account != "" && c.GatewayFor(p) == gwName {
+			if p.KeySHA256 != "" && p.Account != "" && p.Family == nil && c.GatewayFor(p) == gwName {
 				pinned = append(pinned, n)
 			}
 		}
@@ -535,4 +542,5 @@ func (a *app) doctorModels(c *config.Config, m *gateway.Mgmt, n, id string, repo
 	default:
 		report(true, "profile %s: the gateway offers its models", n)
 	}
+	a.doctorFamilies(c, m, account, id, report)
 }

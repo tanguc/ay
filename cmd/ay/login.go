@@ -461,6 +461,13 @@ func (a *app) loginSummary(key, ident string) {
 		return
 	}
 	fmt.Fprintf(w, "\nrun: %s\n", run)
+	if cmds, _ := a.familyCommands(key); len(cmds) > 0 {
+		full, err := a.load()
+		if err != nil {
+			return
+		}
+		a.showFamilies(full, key, false)
+	}
 }
 
 // accountCommand makes the command of an account and returns it, or how to

@@ -80,6 +80,7 @@ var owned = []string{
 	"AY_PROFILE",
 	"AY_PICKED_FROM",
 	"AY_LABEL",
+	"AY_EXTRA_MODEL",
 	// TODO(remove after one release): pre-rename names, scrubbed so stale
 	// values from old shells never reach the child
 	"TOSUN_ACCOUNT",
@@ -89,6 +90,9 @@ var owned = []string{
 func tierVar(tier, suffix string) string {
 	return "ANTHROPIC_DEFAULT_" + strings.ToUpper(tier) + "_MODEL" + suffix
 }
+
+// extraVar is the row of /model besides the slots.
+const extraVar = "ANTHROPIC_CUSTOM_MODEL_OPTION"
 
 func init() {
 	for _, t := range config.Tiers {
@@ -265,6 +269,12 @@ func Build(in Input) (*Plan, error) {
 			delete(child, k)
 		}
 	}
+	// the extra row of the family this session was started from
+	if in.Env["AY_EXTRA_MODEL"] != "" {
+		for _, x := range []string{"", "_NAME", "_DESCRIPTION"} {
+			delete(child, extraVar+x)
+		}
+	}
 	// env: comes after the scrub; it cannot name a variable ay sets
 	for k, v := range config.MergeEnv(c.Env, p.Env) {
 		if v == nil {
@@ -335,6 +345,11 @@ func Build(in Input) (*Plan, error) {
 		} else {
 			child[tierVar(t, "")] = id
 		}
+	}
+	if f := p.Family; f != nil && f.Extra != "" {
+		child[extraVar], child["AY_EXTRA_MODEL"] = with1M(f.Extra, window), "1"
+		child[extraVar+"_NAME"] = c.Title(f.Account, f.Extra) + " (" + p.ShownAs(c) + ")"
+		delete(child, extraVar+"_DESCRIPTION")
 	}
 	if p.SmallFast != "" {
 		id, err := c.Expand(p.SmallFast)
@@ -480,13 +495,7 @@ func setNames(c *config.Config, profile string, p *config.Profile, models config
 		case p.Synced != nil:
 			name = fmt.Sprintf("%s (%s)", config.PrettyName(strings.TrimSuffix(id, "[1m]")), p.Synced.Label(profile))
 		case p.Account != "":
-			label := p.Label
-			if label == "" {
-				label = config.AccountName(p.Account, c.Accounts[p.Account].Provider)
-				if p.Pool != "" {
-					label = p.Pool
-				}
-			}
+			label := p.ShownAs(c)
 			if p.AccountModels {
 				// the resolved id carries the -<account> alias suffix
 				id = c.ClaudeModels.ID(t)

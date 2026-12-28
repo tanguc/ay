@@ -14,6 +14,8 @@
 | `ay env <name> [claude args...]` | the environment and argv `ay <name>` would use, secrets redacted |
 | `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | sign in, name the account from its email and write it to the config, then a pin key, a `<provider>-<name>` profile and its command (see [Signing in](#signing-in)) |
 | `ay models [account] [--fable m] [--opus m] [--sonnet m] [--haiku m] [--main slot]` | show which models an account uses, or change them (see [Changing models](#changing-models)) |
+| `ay models <account> --families on\|off` | make a command per family of the account's models, such as `ay-copilot-work-gpt`, or remove them (see [Commands per model family](#commands-per-model-family)) |
+| `ay models <family command> [--opus m] ... [--extra m] [--name n] [--on] [--off]` | change the command of one family |
 | `ay catalog [model]` | show the model families `ay` knows and what it adds to the system prompt for each, or the family and the text for one model (see [The model catalog](#the-model-catalog)) |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays); for an [account bound by a scope](accounts.md#accounts-bound-by-a-scope), only its login |
 | `ay key add <name> --accounts a,b [--gateway g]` | make a client key that reaches only these accounts, and print it once (see [Client keys](#client-keys)) |
@@ -23,7 +25,7 @@
 | `ay key renew <name> [--overlap 7d]` | give a client key a new value and print it once; the old one stops at once, after a question, or works that much longer |
 | `ay key limits <name> [--per-day n] [--per-month n] [--per-minute n] [--models a,b] [--expires day]` | change what a client key may do; without flags, show its rules and what it used today |
 | `ay connect [gateway] [--again] [--no-browser]` | connect this computer to a gateway, by its name in the config or its address (see [Connecting a computer](#connecting-a-computer)) |
-| `ay sync` | look for new, renewed, changed and gone keys right now, and say what changed; exits 1 when a gateway did not answer |
+| `ay sync` | look for new, renewed, changed and gone keys right now, and for new models of the [family commands](#commands-per-model-family), and say what changed; exits 1 when a gateway did not answer |
 | `ay sync --background on\|off` | also look every 2 minutes without a session; without `on` or `off`, say whether it is on |
 | `ay fix-aliases [account...]` | rewrite model aliases, priority and weight on credentials |
 | `ay statusline [show\|set\|preview\|on\|off\|replace\|keep-mine\|import]` | the line at the bottom of Claude Code (see [statusline.md](statusline.md)). Without an argument it prints the line, which is how Claude Code calls it |
@@ -65,6 +67,26 @@ ay models claude-work --opus default     # back to claude_models
 ```
 
 The flags are `--fable` for Hardest, `--opus` for Strong, `--sonnet` for Everyday and `--haiku` for Fast. `--main` names the slot Claude Code starts on, by the same words as the flags. A model the account does not have is refused with the list of those it has, and nothing is changed. Running sessions keep the models they started with.
+
+### Commands per model family
+
+An account with models of several makers has a command for each family next to its own: `ay-copilot-work-claude`, `ay-copilot-work-gpt`, `ay-copilot-work-gemini`. [accounts.md](accounts.md#a-command-per-model-family) says when `ay login` makes them. `ay models copilot-work` lists them first and asks which one to change; the row of the account opens the selection above.
+
+```sh
+ay models copilot-work                    # the account and its families
+ay models copilot-work-gpt                # one family: its models, and the ones without a row
+ay models copilot-work --families on      # make them for an account you had before
+```
+
+| Flag | Does |
+|---|---|
+| `--fable`, `--opus`, `--sonnet`, `--haiku` | the model of a slot; `default` goes back to what `ay` chooses, which moves to new versions |
+| `--extra m` | one more row in `/model`; `none` removes it |
+| `--main slot` | the slot it starts on |
+| `--name n` | another name for the command, with or without `ay-` |
+| `--off`, `--on` | remove the command, or bring it back. `--on` also works for a family that is too small to get one by itself |
+
+`copilot-work-gpt` works for a family that is off or has another name too, and so does `work-gpt`.
 
 ## The model catalog
 
@@ -260,6 +282,7 @@ Every profile can also be a command of its own: `ay links` puts one symlink per 
 |---|---|
 | `claude-work`, written by `ay login` | `ay-claude-work` |
 | `codex-work`, written by `ay login` | `ay-codex-work` |
+| `copilot-work-gpt`, made by `ay login` for [one family](#commands-per-model-family) of an account | `ay-copilot-work-gpt` |
 | `glm`, written by you | `ay-glm` |
 | `claude` (no account), written by the installer | `ay-claude`, only while there is no account yet |
 

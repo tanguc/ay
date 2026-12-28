@@ -30,7 +30,7 @@ func (a *app) dispatch(argv0 string, args []string) int {
 		return a.finish(err)
 	}
 	// ay-claude for a key that is called claude, whatever ay claude means
-	if p := c.Profiles[name]; p != nil && p.Synced != nil {
+	if p := c.Profiles[name]; p != nil && p.Added() {
 		return a.finish(a.runExact(c, name, args))
 	}
 	// a command of an older version: ay-claude is the only account's
@@ -253,6 +253,11 @@ func (a *app) unlinkGone(c *config.Config, account string) {
 			gone = append(gone, n)
 		}
 	}
+	a.unlink(d, gone, account)
+}
+
+// unlink removes commands of an account.
+func (a *app) unlink(d links.Dir, gone []string, account string) {
 	removed, skipped, err := d.Remove(gone)
 	for _, r := range removed {
 		if err == nil {

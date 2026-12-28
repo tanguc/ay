@@ -6,6 +6,8 @@ Profiles of keys that a [gateway gives this computer](commands.md#connecting-a-c
 
 Accounts and their `<provider>-<name>` profiles need no hand editing: `ay login` adds them and `ay logout` removes the profile.
 
+The [commands per model family](accounts.md#a-command-per-model-family) of an account are not in this file either: `ay` keeps what it chose in `families.yaml` next to it. Only what you change goes here, as `families` of the account, and it goes first. A top-level `families` list defines families of your own.
+
 - [Example](#example)
 - [Effort](#effort)
 - [Instructions for other models](#instructions-for-other-models)
@@ -210,4 +212,4 @@ The command may ask questions or probe something, ay does not care how it decide
 
 ## Picker names
 
-A profile with an `account` gets `/model` picker names built from each model id and the profile's `label` (else the account name): `Opus 5.6 (Acme)` for `claude-opus-5-6` with `label: Acme`, `GPT-6 Luna (work)` for an account called work. `names.<tier>` replaces one of them.
+A profile with an `account` gets `/model` picker names built from each model id and the profile's `label` (else the account name): `Opus 5.6 (Acme)` for `claude-opus-5-6` with `label: Acme`, `GPT-6 Luna (work)` for an account called work. `names.<tier>` replaces one of them, for the account's own command. The command of a family always shows the names of its models.

@@ -270,7 +270,7 @@ func TestDemoEnterAllTheWay(t *testing.T) {
 }
 
 func TestDemoGoingBackChangesAnswers(t *testing.T) {
-	s := demo(t, 80, 40, nil, "--claude", "old")
+	s := demo(t, 80, 60, nil, "--claude", "old")
 	s.see("Which account")
 	s.keys("3")
 	s.see("> 1. github.com")
@@ -309,7 +309,7 @@ func TestDemoGoingBackChangesAnswers(t *testing.T) {
 	s.keys(kEnter)
 	out := s.end(0)
 	wantLines(t, out, "! Claude Code   don't update it", "✓ Account       GitHub Copilot\n✓ GitHub        acme.ghe.com")
-	if !strings.HasSuffix(out, "\n\n1. Update Claude Code:\n\n   claude update\n\n2. Open a new terminal and type:\n\n   ay-copilot-work2") {
+	if !strings.HasSuffix(out, "\n\n1. Update Claude Code:\n\n   claude update\n\n2. Open a new terminal and type one of:\n\n   ay-copilot-work2\n   ay-copilot-work2-claude\n   ay-copilot-work2-gemini\n   ay-copilot-work2-gpt") {
 		t.Errorf("the end:\n%s", out)
 	}
 }

@@ -38,8 +38,8 @@ var ErrNewerFile = errors.New("synced.yaml comes from a newer ay")
 // this computer. It holds no key, only hashes.
 type SyncedFile struct {
 	Version int `yaml:"version"`
-	// Default is a profile from here that plain ay runs. In config.yaml it
-	// would be a name that an older ay does not know
+	// Default is a profile from here, or a family, that plain ay runs. In
+	// config.yaml it would be a name that an older ay does not know
 	Default  string                    `yaml:"default,omitempty"`
 	Gateways map[string]*SyncedGateway `yaml:"gateways,omitempty"`
 }
@@ -170,11 +170,13 @@ func DropTemps(dir string) {
 }
 
 // WriteOwn puts a file only the user may read in place in one step.
-func WriteOwn(path string, data []byte) error {
+func WriteOwn(path string, data []byte) error { return writeOwn(path, data, ownTemp) }
+
+func writeOwn(path string, data []byte, temp string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ownTemp) // 0600
+	tmp, err := os.CreateTemp(filepath.Dir(path), temp) // 0600
 	if err != nil {
 		return err
 	}
@@ -190,9 +192,9 @@ func WriteOwn(path string, data []byte) error {
 	return nil
 }
 
-// AddSynced adds the profiles of synced.yaml in dir. What the config has
-// already goes first, and nothing in that file can keep the config from
-// loading.
+// AddSynced adds the profiles that are not in config.yaml: those of synced.yaml
+// in dir, then those of the families. What the config has already goes first,
+// and nothing in these files can keep the config from loading.
 func (c *Config) AddSynced(dir string) {
 	f, err := ReadSynced(dir)
 	c.Synced = Synced{Dir: dir, Err: err, File: f, Hidden: map[[2]string]string{}}
@@ -230,6 +232,7 @@ func (c *Config) AddSynced(dir string) {
 			}
 		}
 	}
+	c.addFamilies()
 	if d := f.Default; d != "" {
 		if c.Profiles[d] != nil {
 			c.Default = d
@@ -286,7 +289,7 @@ func (c *Config) Runs(k *SyncedKey) bool {
 func (c *Config) Covers(name, sum string) string {
 	for _, n := range c.ProfileNames() {
 		switch p := c.Profiles[n]; {
-		case p.Synced != nil:
+		case p.Added():
 		case strings.EqualFold(n, name):
 			return "config.yaml has a profile " + n + ", which goes first"
 		case p.KeySHA256 == sum:
@@ -296,11 +299,15 @@ func (c *Config) Covers(name, sum string) string {
 	return ""
 }
 
-// withoutSynced is c as config.yaml alone has it, for looking up names.
-func (c *Config) withoutSynced() *Config {
+// Added reports a profile that is not in config.yaml: a gateway gave its key,
+// or it is a family of an account.
+func (p *Profile) Added() bool { return p.Synced != nil || p.Family != nil }
+
+// withoutAdded is c as config.yaml alone has it, for looking up names.
+func (c *Config) withoutAdded() *Config {
 	own := *c
 	own.Profiles = maps.Clone(c.Profiles)
-	maps.DeleteFunc(own.Profiles, func(_ string, p *Profile) bool { return p.Synced != nil })
+	maps.DeleteFunc(own.Profiles, func(_ string, p *Profile) bool { return p.Added() })
 	return &own
 }
 

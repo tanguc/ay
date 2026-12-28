@@ -102,9 +102,10 @@ type demoBackend struct {
 }
 
 var demoModels = map[string][]string{
-	"claude":  {"claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"},
-	"codex":   {"gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"},
-	"copilot": {"copilot/claude-opus-5.6", "copilot/claude-opus-5.5", "copilot/claude-sonnet-5.6", "copilot/claude-haiku-5.5", "copilot/gpt-6.2-sol", "copilot/gpt-6-luna"},
+	"claude": {"claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"},
+	"codex":  {"gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"},
+	"copilot": {"copilot/claude-opus-5.6", "copilot/claude-opus-5.5", "copilot/claude-sonnet-5.6", "copilot/claude-haiku-5.5", "copilot/gpt-6.2-sol", "copilot/gpt-6.1-terra", "copilot/gpt-6-luna",
+		"copilot/gemini-4-carbon", "copilot/gemini-4-neon", "copilot/gemini-4-hydrogen"},
 }
 
 const demoIdentity = "foobar@gmail.com"
@@ -186,5 +187,17 @@ func (d *demoBackend) Save(provider, host, name, _ string, models *ui.Models) (u
 	if !known {
 		d.c.Accounts[accounts.NewKey(d.c, provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity, Host: host}
 	}
-	return ui.Account{Provider: provider, Name: name, Identity: demoIdentity, Command: newCommand(provider, name), Known: known, Models: modelNames(d.c, &config.Profile{Models: chosenModels(models)})}, nil
+	out := ui.Account{Provider: provider, Name: name, Identity: demoIdentity, Command: newCommand(provider, name), Known: known, Models: modelNames(d.c, &config.Profile{Models: chosenModels(models)})}
+	var list []config.ListedModel
+	for _, id := range demoModels[provider] {
+		list = append(list, config.ListedModel{ID: id})
+	}
+	var families []string
+	for _, f := range accounts.Families(d.c, provider, list, nil, nil, true).Families {
+		if f.On {
+			families, out.More = append(families, f.Name), append(out.More, out.Command+"-"+f.ID)
+		}
+	}
+	out.Families = strings.Join(families, ", ")
+	return out, nil
 }

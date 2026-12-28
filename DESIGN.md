@@ -19,6 +19,7 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 | `ay login [account] [--provider p] [--host h] [--name n] [--gateway g] [--yes] [--no-browser] [--verbose]` | runs the gateway's login flow; for an account not in the config, asks the provider, names the account from the credential's email and writes it to the config; checks a declared account's credential belongs to it; applies its aliases, then sets up its pin key, pin, `<provider>-<name>` profile and command |
 | `ay catalog [model]` | the built-in model families with their instructions, or the family and text of one model; reads no config |
 | `ay models [account] [--<slot> model] [--main slot]` | shows the models of an account's profile, or changes them on the screen or with flags |
+| `ay models <account> --families on\|off`, `ay models <family command> [--<slot> model\|default] [--extra model\|none] [--name n] [--on\|--off]` | the commands per model family (see Families): all of an account, or one |
 | `ay logout <account>` | removes the account's pin key, pin, profile, command and aliases; the credential and the account entry stay |
 | `ay key add <name> --accounts a,b`, `ay key list`, `ay key remove <name>` | client keys for apps and people: a pin over the named accounts that no profile uses; the key alone goes to stdout, once |
 | `ay key pause\|resume\|renew\|limits <name>` | the rules of a client key, on gateways after 0.6 |
@@ -26,7 +27,7 @@ One static Go binary, macOS first. No runtime dependency besides `claude` on PAT
 | `ay sync`, `ay sync --background on\|off` | looks at the connected gateways now and says what changed; a LaunchAgent or systemd user timer that runs `ay __sync` every 2 minutes |
 | `ay fix-aliases [account...]` | rewrites model aliases, priority and weight on the accounts' credentials (all accounts when none given) |
 | `ay statusline [...]` | prints the status line from Claude Code's JSON on stdin; `--segment` only provider and account; the subcommands edit the `statusline` block |
-| `ay mcp` | MCP server on stdin and stdout: `statusline_get`, `statusline_set`, `statusline_preview`, `status`, `accounts_list`, `doctor`, `updates_check`, `models_set`, `default_set`. Slow ones are answered on the side. `install` and `uninstall` go through the `mcp add` and `mcp remove` of claude (user scope) and codex |
+| `ay mcp` | MCP server on stdin and stdout: `statusline_get`, `statusline_set`, `statusline_preview`, `status`, `accounts_list`, `doctor`, `updates_check`, `models_set`, `default_set`, `families_list`, `family_set`, `command_rename`, `sync`. Slow ones are answered on the side. `install` and `uninstall` go through the `mcp add` and `mcp remove` of claude (user scope) and codex |
 | `ay doctor` | config valid, `claude` found and not older than the minimum, each gateway answers `/v1/models` with its key, each account has a live credential, pins and pinned profiles agree |
 | `ay version` | version and commit |
 
@@ -104,6 +105,12 @@ accounts:                    # ay login writes provider, gateway and email; the 
     priority: -10
     aliases:                 # copilot: explicit list, name = copilot's own model id
       - {name: claude-sonnet-5.5, alias: client-sonnet, fork: true}
+    families:                # what the user changed of the commands per model family; false: none
+      gpt: {name: client-gpt, models: {opus: copilot/gpt-6-sol, main: opus, extra: copilot/gpt-5.3-codex}}
+      gemini: false          # also: {enabled: false, ...}, which keeps the rest
+
+families:                    # model families of the user's own, checked before the catalog, in this order
+  - {name: small, match: ["*-haiku-*", "*-luna"]}
 
 profiles:
   claude:                    # cc-claude
@@ -219,6 +226,17 @@ For a codex, copilot or antigravity account without a profile, login asks `GET /
 - **Claude accounts:** `{opus}` and the like follow `claude_models`; a plain ID is a choice for that account and gets a `<id>-<account>` alias too.
 - **Without a management key** (the only account of its provider): the same choice from `/v1/models`, which is what the gateway key reaches. Not for copilot, whose built-in list could not be told from the real one.
 - **Later logins** keep the profile. When the account does not list one of its models, a terminal gets the selection again with a new proposal there, anything else a note.
+
+## Families
+
+An account that sells models of several makers gets a profile and a command per model family. `internal/catalog` says which family a model is in, `internal/accounts/families.go` when a family gets a command and with which models, `internal/config/families.go` makes the profiles.
+
+- **Stored in two halves.** `families.yaml`, next to `config.yaml`, has what the account listed at the last look and what ay chose. `accounts.<name>.families` in `config.yaml` has only what the user changed. So nothing ay writes can overwrite a change, a slot without one follows new models, and an older `ay` still loads the config of somebody who changed nothing. The user's half is under the account and not the profile, because a logout removes the profile.
+- **Made at each load,** not written as profiles: `load` copies the profile of the account and puts the models, window and names of the family in. The key, `label`, `env` and all other settings come from there, so a renewed key, a logout or a changed setting needs nothing for them. `loadOwn` does not have them, like the profiles of a gateway, and everything that writes `config.yaml` uses that. The order is `config.yaml`, `synced.yaml`, families: whoever has a name keeps it (`UsedBy`), and `NoFamily` says why a family has none. New accounts do not get the name of a family command either.
+- **When:** `ay login` and `--families on` may switch families on: those with 3 models or more, when there are 2 such families, and those of the user's own. A later look (`ay sync`, `ay models`, once a day in `ay __sync`) keeps on what is on and only chooses models again. No answer or an empty list changes nothing. A family without a model left goes.
+- **Models:** the first entry of the provider's fixed order that the family has, as for an account; where that knows none, the newest of each line of the newest generation. Hardest is GPT Astra, else the same as Strong. All four slots are always set: an empty fable slot shows a row that the provider refuses. `extra` is `ANTHROPIC_CUSTOM_MODEL_OPTION`; `AY_EXTRA_MODEL` marks it as ay's, so that a session started from there drops it.
+- **Refused models:** the gateway drops Copilot models with `model_picker_enabled: false` or a `policy.state` other than `enabled`, and still lists some that Copilot turns down. ay sends no test question. It reads the `cooldowns` with the reason `model_not_supported` from `GET /v8/management/credentials`, keeps them as `refused`, and starts anew at the next sign-in.
+- **Default:** a family that is the default is written in `synced.yaml`, as a profile of a gateway is. It follows a new name and is dropped with the family.
 
 ## Pins
 
