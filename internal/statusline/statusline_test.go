@@ -68,9 +68,9 @@ func TestSegment(t *testing.T) {
 			t.Errorf("%s: %q, want %q", profile, got, want)
 		}
 	}
-	c.Profiles[config.Hybrid] = &config.Profile{Models: &config.Models{Opus: "{opus}"}, KeySHA256: strings.Repeat("a", 64)}
-	if got := Segment(&Data{Env: map[string]string{"AY_PROFILE": config.Hybrid}, Config: c}); got != "Claude hybrid" {
-		t.Errorf("several accounts: %q", got)
+	c.Profiles["claude-shop"] = &config.Profile{Models: &config.Models{Opus: "{opus}"}, KeySHA256: strings.Repeat("a", 64)}
+	if got := Segment(&Data{Env: map[string]string{"AY_PROFILE": "claude-shop"}, Config: c}); got != "Claude shop" {
+		t.Errorf("a key for several accounts: %q", got)
 	}
 	if got := Segment(&Data{Env: map[string]string{"AY_PROFILE": "codex-foobar"}}); got != "codex-foobar" {
 		t.Errorf("without a config: %q", got)

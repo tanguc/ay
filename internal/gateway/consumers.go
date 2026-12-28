@@ -35,36 +35,6 @@ type Rules struct {
 	RequestsPerMinute *int64     `json:"requests_per_minute"`
 }
 
-// FillFirst is the order that uses an account until it is at its limit or
-// refused, then the next of the list.
-const FillFirst = "fill-first"
-
-// Answers are the accounts of a consumer and how they take turns.
-type Answers struct {
-	Order    string `json:"order"`
-	Accounts []struct {
-		ID string `json:"id"`
-	} `json:"accounts"`
-}
-
-// IDs are the credential ids, in their order.
-func (a *Answers) IDs() []string {
-	var out []string
-	for _, x := range a.Accounts {
-		out = append(out, x.ID)
-	}
-	return out
-}
-
-// HasKey reports whether the key with this sha256 is one of the consumer's.
-func (c *Consumer) HasKey(sum string) bool {
-	return slices.ContainsFunc(c.Keys, func(k struct {
-		Fingerprint string `json:"fingerprint"`
-	}) bool {
-		return k.Fingerprint != "" && strings.HasPrefix(sum, k.Fingerprint)
-	})
-}
-
 // Used is what counts in one day or month. Cache reads do not.
 type Used struct {
 	Tokens     int64 `json:"tokens"`
@@ -75,11 +45,11 @@ type Used struct {
 type Consumer struct {
 	Name  string `json:"name"`
 	Rules *Rules `json:"rules"` // nil without any
-	// Answers says who answers it, nil on a gateway from before 0.13
-	Answers *Answers `json:"answers"`
-	Keys    []struct {
-		Fingerprint string `json:"fingerprint"` // the start of its sha256
-	} `json:"key_list"`
+	// Answers is there on a gateway whose keys have accounts in an order, from
+	// 0.13 on
+	Answers *struct {
+		Order string `json:"order"`
+	} `json:"answers"`
 	// Use counts from the first rule on
 	Use *struct {
 		Day    Used  `json:"day"`
@@ -183,13 +153,13 @@ func (m *Mgmt) Consumers() (list []*Consumer, accounts []string, err error) {
 	return out.Consumers, accounts, nil
 }
 
-// AddInOrder makes a client key for accounts, each of which answers when those
-// before it cannot.
+// AddInOrder makes a client key for several accounts: the next one of the list
+// answers when those before it are at their limit or refused.
 func (m *Mgmt) AddInOrder(name string, accounts []string) (key string, err error) {
 	var out struct {
 		Key string `json:"key"`
 	}
-	body := map[string]any{"name": name, "accounts": accounts, "order": FillFirst}
+	body := map[string]any{"name": name, "accounts": accounts, "order": "fill-first"}
 	for range 3 {
 		if err = m.consumer(http.MethodPost, "", body, &out); !errors.Is(err, ErrConflict) {
 			break
@@ -199,11 +169,6 @@ func (m *Mgmt) AddInOrder(name string, accounts []string) (key string, err error
 		err = errors.New("the gateway's answer has no key")
 	}
 	return out.Key, err
-}
-
-// SetInOrder gives a consumer other accounts, in this order.
-func (m *Mgmt) SetInOrder(name string, accounts []string) error {
-	return m.change(http.MethodPut, name, "/accounts", map[string]any{"accounts": accounts, "order": FillFirst}, nil)
 }
 
 // SetRules changes the rules named in set, nil takes one away.

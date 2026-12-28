@@ -233,29 +233,21 @@ plugins:
 
 An account whose login is in a scope, but whose profile has no key yet, gets no pin or key either: a pin of its own would not reach the login. Set `key_sha256` of its profile to a key of the scope.
 
-## Going on with another account
+## A key for two Claude accounts
 
-`ay-claude-hybrid` runs on several Claude accounts. The first one answers until it is at its limit or refused, then the next one does. When the limit is over, new sessions use the first one again; a running session can stay where it is.
-
-`ay login` asks about it once, on a terminal, when you add your second Claude account:
+`ay login` asks once, on a terminal, when you add your second Claude account:
 
 ```
 When Work is at its limit, go on with Home?
-  Yes  with one more command, ay-claude-hybrid
-> No   to do it later: ay hybrid work home
+  Yes  with a key for both, its command is ay-claude-hybrid
+> No   every command keeps to its own account
 ```
 
-```sh
-ay hybrid work home      # make it, or change the accounts and their order
-ay hybrid                # which accounts it uses
-ay hybrid --remove       # remove it; the accounts and their own commands stay
-```
+A yes makes the client key `claude-hybrid` with both accounts and a profile of that name. The first account answers until it is at its limit or refused, then the other one. When the limit is over, new sessions use the first one again; a running session can stay where it is. The other commands don't change.
 
-The other commands don't change: `ay-claude-work` still uses `work` and nothing else.
+It is a client key like those of `ay key add`: `ay key list` shows it, and its accounts and their order can be changed on the gateway. `ay key remove claude-hybrid` removes the key, the profile and the command. `ay logout` of one of the accounts doesn't change the key.
 
-It has a client key of its own on the gateway, `claude-hybrid`, and a profile of that name in your config. Which accounts it uses, and in what order, is only on the gateway. When somebody changes the order there, `ay hybrid` shows that. The profile starts with the models of the first account, and you can edit it like one of your own. `ay logout` takes an account out of it, and removes it when only one is left.
-
-This needs ay-gateway 0.13 or newer. The accounts have to be on the same gateway and answer to the usual model names, so not `fork: false`.
+`ay` doesn't ask on a gateway before 0.13, whose keys have no order.
 
 ## Pins for several accounts
 

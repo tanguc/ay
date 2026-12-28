@@ -185,18 +185,6 @@ func (s *Server) consumers(w http.ResponseWriter, r *http.Request) {
 		s.create(w, body)
 		return
 	}
-	if what == "accounts" {
-		if s.pin(path) == nil {
-			reply(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "no consumer has this name"})
-			return
-		}
-		if why := s.answer(path, body); why != "" {
-			refuse(why)
-			return
-		}
-		reply(w, http.StatusOK, map[string]any{"status": "ok", "consumer": s.consumer(path)})
-		return
-	}
 	pin := s.pin(path)
 	first := len(s.plain()) > 0 && slices.Contains(pin["client_keys_sha256"].([]any), any(sha(s.plain()[0].(string))))
 	entry := s.draft(path)

@@ -507,16 +507,21 @@ func (a *app) keyRemove(c *config.Config, o keyOpts) error {
 	if err != nil {
 		return err
 	}
+	// ay login made this one for the key alone
+	own := c.Profiles[o.name]
+	if own != nil && (own.Account != "" || own.KeySHA256 == "") {
+		own = nil
+	}
 	used := func(pin pins.Pin) error {
 		_, profile := a.pinUser(c, g.name, o.name, pin)
+		if own != nil && profile == o.name && len(a.keyProfiles(c, g.name, o.name, pin)) == 1 {
+			return nil
+		}
 		if profile == "" {
 			return nil
 		}
 		if acct := c.Profiles[profile].Account; acct != "" {
 			return fmt.Errorf("profile %s runs on this key; ay logout %s removes both", profile, c.AccountProfile(acct))
-		}
-		if c.IsHybrid(profile) {
-			return fmt.Errorf("profile %s runs on this key; ay hybrid --remove removes both", profile)
 		}
 		return fmt.Errorf("profile %s runs on this key; change the profile first", profile)
 	}
@@ -542,6 +547,15 @@ func (a *app) keyRemove(c *config.Config, o keyOpts) error {
 	}
 	fmt.Fprintf(a.stdout, "key %s removed from gateway %s\n", o.name, g.name)
 	a.noteFirstKey(c, g.name, r)
+	if own != nil && pin.Has(own.KeySHA256) {
+		if x := a.remote(c.Gateways[g.name], nil); x != nil {
+			x.Forget(own.KeySHA256)
+		}
+		if _, err := config.RemoveProfile(c.Path, a.home, o.name); err != nil {
+			return fmt.Errorf("remove profile %s: %w", o.name, err)
+		}
+		a.unlinkGone(c, o.name)
+	}
 	if r.Disabled {
 		fmt.Fprintln(a.stdout, "no pin left, account-scope disabled and no longer required")
 	}

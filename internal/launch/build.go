@@ -439,7 +439,7 @@ func ClientKey(c *config.Config, name string, p *config.Profile, gwName string, 
 		case key != "":
 			return key, r.State, nil
 		case p.KeySHA256 != "":
-			return "", nil, fmt.Errorf("profile %s: gateway %s has no client key with key_sha256 %s...; run %s", name, gwName, p.KeySHA256[:8], newKey(c, name, p))
+			return "", nil, fmt.Errorf("profile %s: gateway %s has no client key with key_sha256 %s...; %s", name, gwName, p.KeySHA256[:8], keyGone(name, p))
 		}
 		return "", nil, fmt.Errorf("gateway %s: no client key in its access.api-keys", gwName)
 	case p.KeySHA256 != "":
@@ -452,7 +452,7 @@ func ClientKey(c *config.Config, name string, p *config.Profile, gwName string, 
 		}
 		key, state := keys.Find(p.KeySHA256)
 		if key == "" {
-			return "", nil, fmt.Errorf("profile %s: no client key with key_sha256 %s... in %s; run %s", name, p.KeySHA256[:8], cfgPath, newKey(c, name, p))
+			return "", nil, fmt.Errorf("profile %s: no client key with key_sha256 %s... in %s; %s", name, p.KeySHA256[:8], cfgPath, keyGone(name, p))
 		}
 		return key, state, nil
 	}
@@ -548,12 +548,11 @@ func argv(c *config.Config, p *config.Profile, effort string, env map[string]str
 	return append(append(out, add...), rest...)
 }
 
-// newKey is the command that makes a key for a profile that lost its own.
-func newKey(c *config.Config, name string, p *config.Profile) string {
-	if c.IsHybrid(name) {
-		return "ay hybrid <first account> <second account>"
+func keyGone(name string, p *config.Profile) string {
+	if p.Account != "" {
+		return "run ay login " + p.Account
 	}
-	return "ay login " + p.Account
+	return "put the sha256 of another key in key_sha256 of profile " + name + ", or remove the profile"
 }
 
 // KeyFix says what to do about the key of a profile.

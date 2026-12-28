@@ -225,14 +225,15 @@ func Segment(d *Data) string {
 		}
 		return s
 	}
-	if d.Config.IsHybrid(name) {
-		return providers["claude"] + " " + config.AccountName(name, "claude")
-	}
 	if k := p.Synced; k != nil {
 		if s := providers[config.ProviderID(k.Provider)]; s != "" {
 			return s + " " + printable(k.Label(name))
 		}
 		return label
+	}
+	// a key of its own, with the accounts it has on the gateway
+	if of, key := config.SplitName(name); p.KeySHA256 != "" && providers[of] != "" {
+		return providers[of] + " " + printable(key)
 	}
 	// claude_models are Claude's, by the way the profile is written
 	if p.Models != nil && strings.HasPrefix(p.Models.Opus, "{") || strings.HasPrefix(p.Model, "{") {

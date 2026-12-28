@@ -115,7 +115,7 @@ func (a *app) signIn(tty *os.File, l *ui.Login, gw, key string, quiet, verbose b
 	}
 	end.notes = b.notes
 	if len(l.Accounts) > 0 {
-		more, err := a.hybridAfterLogin(tty, l.Accounts)
+		more, err := a.bothAfterLogin(tty, l.Accounts)
 		if err != nil {
 			return err
 		}

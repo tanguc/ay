@@ -16,8 +16,6 @@
 | `ay models [account] [--fable m] [--opus m] [--sonnet m] [--haiku m] [--main slot]` | show which models an account uses, or change them (see [Changing models](#changing-models)) |
 | `ay models <family command> [--opus m] ... [--extra m] [--name n]` | change the command of one model family, such as `ay-copilot-work-gpt` (see [Commands per model family](#commands-per-model-family)) |
 | `ay catalog [model]` | show the model families `ay` knows and what it adds to the system prompt for each, or the family and the text for one model (see [The model catalog](#the-model-catalog)) |
-| `ay hybrid [account account...]` | make `ay-claude-hybrid`, or change its accounts and their order; without accounts, show them (see [Going on with another account](accounts.md#going-on-with-another-account)) |
-| `ay hybrid --remove [--yes]` | remove `ay-claude-hybrid` and its key; asks first, `--yes` skips the question |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays); for an [account bound by a scope](accounts.md#accounts-bound-by-a-scope), only its login |
 | `ay key add <name> --accounts a,b [--gateway g]` | make a client key that reaches only these accounts, and print it once (see [Client keys](#client-keys)) |
 | `ay key list [--gateway g]` | the client keys, the accounts each one reaches and the start of its SHA-256 |
@@ -121,7 +119,7 @@ Accounts have the names of `ay login`: `work`, or `codex-work` when several are 
 
 `ay key list` shows the accounts each key reaches now. The pins `ay login` made are in a table of their own, with the profile that uses them. A pattern after the accounts comes from a pin you wrote yourself, or belongs to a sign-in that is gone. `ay` warns when ay-bulkhead is not active, because then nothing limits the keys.
 
-`ay key remove my-app` asks first. Whoever uses the key is refused from then on. It does not remove a key that one of your profiles runs on: use `ay logout` for those. Neither command takes the gateway's only client key, because a gateway without one lets everyone in: make another key first.
+`ay key remove my-app` asks first. Whoever uses the key is refused from then on. It does not remove a key that one of your profiles runs on: use `ay logout` for those. The key `ay login` made for [two accounts](accounts.md#a-key-for-two-claude-accounts) goes together with its profile and command. Neither command takes the gateway's only client key, because a gateway without one lets everyone in: make another key first.
 
 These commands need the gateway's [management key](configuration.md#management-key-file) and ay-bulkhead.
 

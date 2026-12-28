@@ -13,6 +13,7 @@ import (
 	"github.com/tanguc/ay/internal/accounts"
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/gateway"
+	"github.com/tanguc/ay/internal/links"
 	"github.com/tanguc/ay/internal/texts"
 	"github.com/tanguc/ay/internal/ui"
 )
@@ -79,12 +80,12 @@ func (a *app) setupDemo(o setupOpts) error {
 	}
 	if len(claude) > 1 {
 		fmt.Fprintln(w)
-		q := &ui.Login{AskOnly: true, Ask: hybridQuestion(claude)}
+		q := &ui.Login{AskOnly: true, Ask: bothQuestion(claude)}
 		if err := ui.Run(tty, q); err != nil {
 			return err
 		}
 		if q.Picked && q.Yes {
-			end.more = []string{hybridCommand}
+			end.more = []string{links.Command(bothKey)}
 		}
 	}
 	if rc != "" {

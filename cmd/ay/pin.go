@@ -315,9 +315,6 @@ func (a *app) logout(args []string) error {
 				return a.logoutScope(c, name, scope, yes)
 			}
 		}
-		if err := a.hybridWithout(name); err != nil {
-			return fmt.Errorf("take %s out of %s: %w", name, hybridCommand, err)
-		}
 		own := acct.ExtraCredentials
 		if cred, err := a.files(gw).Find(acct); err == nil {
 			own = append(slices.Clone(own), pins.Glob(cred.Path, gw.AuthDirs))

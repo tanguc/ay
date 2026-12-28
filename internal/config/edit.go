@@ -16,10 +16,11 @@ import (
 
 // AccountProfile is the profile ay login writes for an account, bound to
 // it by its pin key: bare claude model ids, or the ids picked for another
-// provider with their window.
+// provider with their window. The profile of a key for several accounts names
+// none, and its gateway instead.
 type AccountProfile struct {
 	Account        string  `yaml:"account,omitempty"`
-	Gateway        string  `yaml:"gateway,omitempty"` // of a profile without an account
+	Gateway        string  `yaml:"gateway,omitempty"`
 	Models         *Models `yaml:"models"`
 	Window         int     `yaml:"window,omitempty"`
 	AutocompactPct int     `yaml:"autocompact_pct,omitempty"`
@@ -52,7 +53,7 @@ func PutProfile(path, home, name string, p AccountProfile) error {
 		}
 		note := "written by ay login " + p.Account
 		if p.Account == "" {
-			note = "several accounts, the next one when the first is at its limit: ay hybrid changes it"
+			note = "written by ay login for a key of the same name; ay key remove " + name + " removes both"
 		}
 		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name, HeadComment: note}
 		profiles.Content = append(profiles.Content, key, &val)
@@ -182,8 +183,9 @@ var generated = map[string]bool{"account": true, "models": true, "window": true,
 
 // RemoveProfile deletes profiles.<name> when it holds only keys ay login
 // writes, and clears default when it named that profile. A profile with
-// other keys stays, without key_sha256 and key_env. It reports whether the
-// profile was deleted.
+// other keys stays, without key_sha256 and key_env, unless it names no account:
+// without its key it would reach every one. It reports whether the profile was
+// deleted.
 func RemoveProfile(path, home, name string) (deleted bool, err error) {
 	err = editFile(path, home, func(root *yaml.Node) error {
 		profiles := mapValue(root, "profiles", false)
@@ -196,7 +198,7 @@ func RemoveProfile(path, home, name string) (deleted bool, err error) {
 			}
 			p := profiles.Content[i+1]
 			for j := 0; j+1 < len(p.Content); j += 2 {
-				if k := p.Content[j].Value; !generated[k] && (k != "gateway" || mapValue(p, "account", false) != nil) {
+				if !generated[p.Content[j].Value] && mapValue(p, "account", false) != nil {
 					setScalar(p, "key_sha256", "")
 					setScalar(p, "key_env", "")
 					return nil
