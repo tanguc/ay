@@ -39,6 +39,9 @@ func (a *app) dispatch(argv0 string, args []string) int {
 		name = m.Profiles()[now[0]]
 	}
 	if _, err := c.ResolveProfile(name); errors.As(err, new(*config.UnknownError)) {
+		if err := missingFamily(c, name); err != nil {
+			return a.finish(err)
+		}
 		return a.finish(config.Usagef("%s: no profile %s (profiles: %s); ay links removes commands whose profile is gone",
 			filepath.Base(argv0), name, profileList(c)))
 	}

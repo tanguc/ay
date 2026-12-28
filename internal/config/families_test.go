@@ -222,6 +222,104 @@ func TestSetFamily(t *testing.T) {
 	}
 }
 
+// a change of one family leaves the others as somebody wrote them, whatever way
+func TestSetFamilyByHand(t *testing.T) {
+	for what, tc := range map[string]struct {
+		families, id string
+		set          map[string]string
+		want         string
+	}{
+		"all off in another word": {"    families: off # none, thanks\n", "gpt", map[string]string{"enabled": "true"},
+			"    families: # none, thanks\n      claude: false\n      gpt: true\n"},
+		"one off in another word": {"    families:\n      gpt: no # not now\n      # why\n      claude: off\n", "gpt", map[string]string{"name": "x"},
+			"    families:\n      gpt: # not now\n        enabled: false\n        name: x\n      # why\n      claude: off\n"},
+		"short again": {"    families:\n      gpt: # not now\n        enabled: false\n        name: x\n", "gpt", map[string]string{"name": ""},
+			"    families:\n      gpt: false # not now\n"},
+		"nothing yet": {"    families:\n", "gpt", map[string]string{"enabled": "false"},
+			"    families:\n      gpt: false\n"},
+		"an alias of all": {"    families: *all\n", "gemini", map[string]string{"enabled": "false"},
+			"    families:\n      gpt:\n        name: x\n        models:\n          opus: copilot/gpt-6-sol\n      claude: false\n      gemini: false\n"},
+		"an alias of one": {"    families:\n      gpt: *one\n", "gpt", map[string]string{"models.haiku": "copilot/gpt-6-luna"},
+			"    families:\n      gpt:\n        name: x\n        models:\n          opus: copilot/gpt-6-sol\n          haiku: copilot/gpt-6-luna\n"},
+		"an alias of its models": {"    families:\n      gpt:\n        models: *models\n", "gpt", map[string]string{"models.haiku": "copilot/gpt-6-luna"},
+			"    families:\n      gpt:\n        models:\n          opus: copilot/gpt-6-sol\n          haiku: copilot/gpt-6-luna\n"},
+		"merged into one": {"    families:\n      gpt:\n        <<: *one\n        enabled: false\n", "gpt", map[string]string{"name": "", "enabled": ""},
+			"    families:\n      gpt:\n        models:\n          opus: copilot/gpt-6-sol\n"},
+		"merged into the account": {"    <<: *base\n", "claude", map[string]string{"enabled": ""},
+			"    <<: *base\n    families:\n      gpt:\n        name: x\n        models:\n          opus: copilot/gpt-6-sol\n"},
+		"nothing left of a merge": {"    <<: *off\n", "gpt", map[string]string{"enabled": ""},
+			"    <<: *off\n    families: {}\n"},
+	} {
+		others := `  # shared
+  copilot-acme: &base
+    provider: copilot
+    gateway: main
+    user: acme
+    families: &all
+      gpt: &one
+        name: x
+        models: &models
+          opus: copilot/gpt-6-sol
+      claude: false
+  copilot-off: &off
+    provider: copilot
+    gateway: main
+    user: off
+    families:
+      gpt: false
+`
+		src := strings.Replace(mixedCfg, "  copilot-work:\n", others+"  copilot-work:\n", 1)
+		path, load := mixed(t, strings.Replace(src, "gateway: main # the only one\n", "gateway: main # the only one\n    user: octo-cat\n"+tc.families, 1))
+		if err := SetFamily(path, home, "copilot-work", tc.id, tc.set, []string{"claude", "gpt"}); err != nil {
+			t.Errorf("%s: %v", what, err)
+			continue
+		}
+		data, _ := os.ReadFile(path)
+		if !strings.Contains(string(data), others) {
+			t.Errorf("%s: another account changed:\n%s", what, data)
+		}
+		_, got, _ := strings.Cut(string(data), "    user: octo-cat\n")
+		if got, _, _ = strings.Cut(got, "profiles:"); got != tc.want {
+			t.Errorf("%s:\n%swant:\n%s", what, got, tc.want)
+		}
+		if what == "nothing left of a merge" && load().Profiles["copilot-work-gpt"] == nil {
+			t.Errorf("%s: still off", what)
+		}
+	}
+}
+
+// what another ay did since the list was read is not taken back
+func TestPutFamiliesKeepsCommands(t *testing.T) {
+	path, load := mixed(t, mixedCfg)
+	old := workModels()
+	old.Families[1].On = false // read before somebody switched GPT on
+	if err := load().PutFamilies("copilot-work", old); err != nil {
+		t.Fatal(err)
+	}
+	if c := load(); c.Profiles["copilot-work-gpt"] == nil {
+		t.Error("the command is gone")
+	}
+	// its models can be back at the next look
+	less := workModels()
+	less.Families = less.Families[:1]
+	if err := load().PutFamilies("copilot-work", less); err != nil {
+		t.Fatal(err)
+	}
+	if m := load().Listed("copilot-work"); len(m.Families) != 1 || strings.Join(m.Had(), " ") != "gpt claude" {
+		t.Errorf("had %v", m.Had())
+	}
+	if os.Geteuid() == 0 {
+		return // reads everything
+	}
+	// a file that cannot be read now is not empty
+	file := filepath.Join(filepath.Dir(path), "families.yaml")
+	os.Chmod(file, 0)
+	defer os.Chmod(file, 0o600)
+	if err := load().PutFamilies("copilot-work", workModels()); err == nil {
+		t.Error("written over a file that was not read")
+	}
+}
+
 func TestFamiliesFile(t *testing.T) {
 	path, load := mixed(t, mixedCfg)
 	file := filepath.Join(filepath.Dir(path), "families.yaml")

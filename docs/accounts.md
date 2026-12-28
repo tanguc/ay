@@ -147,7 +147,7 @@ ay models copilot-work-grok --on                        # also for a family with
 ay models copilot-work --families off                   # none at all
 ```
 
-A slot you did not change moves to new versions: `ay` looks at the account's list once a day while you use it, and right away with `ay sync`. What you changed stays, whatever a sign-in, a look or an update brings. A family you switched off stays off.
+A slot you did not change moves to new versions: `ay` looks at the account's list once a day while you use it, and right away with `ay sync`. What you changed stays, whatever a sign-in, a look or an update brings. A family you switched off stays off. One whose models all leave the account's list has no command until they are back.
 
 Models that have no row in `/model` still work. `ay models copilot-work-gpt` lists them, and `ay-copilot-work-gpt --model copilot/gpt-6-sol` starts one.
 

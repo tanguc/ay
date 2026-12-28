@@ -32,12 +32,7 @@ func Families(c *config.Config, provider string, models []config.ListedModel, re
 	for _, f := range c.Families {
 		mine[config.FamilyID(f.Name)] = true
 	}
-	had := map[string]bool{}
-	if was != nil {
-		for _, f := range was.Families {
-			had[f.ID] = f.On
-		}
-	}
+	had := was.Had()
 	out := &config.AccountModels{}
 	ids, names, makers := map[string][]string{}, map[string]string{}, 0
 	for _, m := range models {
@@ -62,7 +57,7 @@ func Families(c *config.Config, provider string, models []config.ListedModel, re
 	for id, list := range ids {
 		out.Families = append(out.Families, &config.FoundFamily{
 			ID: id, Name: names[id], Models: pickFamily(provider, list),
-			On: mine[id] || had[id] || fresh && makers > 1 && len(list) >= FamilyMin,
+			On: mine[id] || slices.Contains(had, id) || fresh && makers > 1 && len(list) >= FamilyMin,
 		})
 	}
 	slices.SortFunc(out.Families, func(a, b *config.FoundFamily) int { return strings.Compare(a.ID, b.ID) })

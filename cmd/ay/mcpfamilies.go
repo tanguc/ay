@@ -48,8 +48,8 @@ type mcpFamily struct {
 	Why    string   `json:"no_command_because,omitempty"`
 }
 
-func mcpFamilyOf(c *config.Config, f *config.Family) *mcpFamily {
-	x := &mcpFamily{Family: f.ID, Command: links.Command(f.Name), On: f.On, Extra: f.Extra, More: unslotted(f),
+func (a *app) mcpFamilyOf(c *config.Config, f *config.Family) *mcpFamily {
+	x := &mcpFamily{Family: f.ID, Command: a.familyCommand(c, f), On: f.On, Extra: f.Extra, More: unslotted(f),
 		Models: &mcpModelSet{f.Models.Opus, f.Models.Sonnet, f.Models.Haiku, f.Models.Fable, f.Models.Main, f.Window}}
 	if f.Choice != nil {
 		for _, t := range append(slices.Clone(slots), config.ExtraSlot) {
@@ -60,7 +60,7 @@ func mcpFamilyOf(c *config.Config, f *config.Family) *mcpFamily {
 	}
 	for _, no := range c.NoFamily {
 		if no.Account == f.Account && no.ID == f.ID {
-			x.Why = no.Why
+			x.Why, x.Command = no.Why, links.Command(f.Name)
 		}
 	}
 	return x
@@ -98,7 +98,7 @@ func (a *app) mcpFamilies(raw json.RawMessage) (any, error) {
 	for _, key := range keys {
 		x := account{Name: key, Families: []*mcpFamily{}}
 		for _, f := range c.FamiliesOf(key) {
-			x.Families = append(x.Families, mcpFamilyOf(c, f))
+			x.Families = append(x.Families, a.mcpFamilyOf(c, f))
 		}
 		if m := c.Listed(key); m != nil {
 			x.Refused = m.Refused
@@ -171,7 +171,7 @@ func (a *app) mcpFamilyChange(c *config.Config, key, id string, o modelsOpts) (a
 	state := func() *mcpFamily {
 		if c, err := a.load(); err == nil {
 			if f := familyIn(c.FamiliesOf(key), id); f != nil {
-				return mcpFamilyOf(c, f)
+				return a.mcpFamilyOf(c, f)
 			}
 		}
 		return nil
@@ -204,15 +204,16 @@ func (a *app) mcpRename(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	full, err := a.load()
+	if err != nil {
+		return nil, err
+	}
 	key, id := familyOf(c, in.Command)
+	// a profile of the user's own can have the name that a family would have
+	if n, err := full.ResolveProfile(config.CommandName(in.Command)); err == nil && !runsFamily(full, n, key, id) {
+		return nil, fmt.Errorf("%s is not the command of a model family, so ay cannot rename it", links.Command(n))
+	}
 	if key == "" {
-		full, err := a.load()
-		if err != nil {
-			return nil, err
-		}
-		if n, err := full.ResolveProfile(config.CommandName(in.Command)); err == nil {
-			return nil, fmt.Errorf("%s is not the command of a model family, so ay cannot rename it", links.Command(n))
-		}
 		return nil, errors.New("no such command; accounts_list and families_list have them")
 	}
 	return a.mcpFamilyChange(c, key, id, modelsOpts{rename: in.Name})

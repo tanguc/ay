@@ -134,8 +134,9 @@ func (a *app) familiesAtLogin(key string, cred *accounts.Credential) {
 		fmt.Fprintf(a.stdout, "%s: %s: %v\n", key, what, err)
 		return
 	}
-	m := a.sortFamilies(c, key, list, cred, true)
-	if c.Listed(key) == nil && !slices.ContainsFunc(m.Families, func(f *config.FoundFamily) bool { return f.On }) {
+	m, known := a.sortFamilies(c, key, list, cred, true), c.Listed(key) != nil
+	c.Try(key, m) // with what the user changed before a sign-out
+	if !known && len(m.Had()) == 0 && !slices.Contains(withFamilies(c), key) {
 		return
 	}
 	if err := c.PutFamilies(key, m); err != nil {
@@ -190,20 +191,57 @@ func (a *app) familyCommands(key string) (cmds, names []string) {
 	if err != nil {
 		return nil, nil
 	}
-	d, err := a.linkDir(c)
-	m := links.Commands(c, reserved)
 	for _, f := range c.FamiliesOf(key) {
-		p := c.Profiles[f.Name]
-		if !f.On || p == nil || p.Family == nil || p.Family.Account != key {
-			continue
+		if f.On && runsFamily(c, f.Name, key, f.ID) {
+			cmds, names = append(cmds, a.familyCommand(c, f)), append(names, f.Title)
 		}
-		cmd := m.Cmd[f.Name]
-		if cmd == "" || err != nil || !d.Ours(filepath.Join(d.Path, cmd)) {
-			cmd = "ay run " + f.Name
-		}
-		cmds, names = append(cmds, cmd), append(names, f.Title)
 	}
 	return cmds, names
+}
+
+// standIn is the account's own profile for a family whose command is missing
+// now, and why: ay cannot read families.yaml, or the account lists none of its
+// models. It is "" for any other name.
+func standIn(c *config.Config, name string) (own string, why error) {
+	name = config.CommandName(name)
+	key, id := familyOf(c, name)
+	for _, k := range c.AccountNames() {
+		for x, ch := range c.Accounts[k].Families.Of {
+			if key == "" && ch.Name != "" && strings.EqualFold(config.CommandName(ch.Name), name) {
+				key, id = k, x
+			}
+		}
+	}
+	if key == "" {
+		return "", nil
+	}
+	own, why = c.AccountProfile(key), c.NoFamilies
+	if m := c.Listed(key); m != nil && slices.Contains(m.Away, id) {
+		why = errors.New("the account lists none of them now")
+	}
+	if p := c.Profiles[own]; why == nil || p == nil || p.Account != key {
+		return "", nil
+	}
+	return own, why
+}
+
+// missingFamily says why a family command does not start now, nil for any other name.
+func missingFamily(c *config.Config, name string) error {
+	own, why := standIn(c, name)
+	if own == "" {
+		return nil
+	}
+	return fmt.Errorf("no models for %s: %w. %s starts without them", name, why, links.Command(own))
+}
+
+// familyCommand is what starts a family. The file ay-<name> can be another
+// program's.
+func (a *app) familyCommand(c *config.Config, f *config.Family) string {
+	cmd := links.Command(f.Name)
+	if d, err := a.linkDir(c); f.On && (err != nil || slices.Contains(reserved, strings.ToLower(f.Name)) || !d.Ours(filepath.Join(d.Path, cmd))) {
+		return "ay run " + f.Name
+	}
+	return cmd
 }
 
 func familyIn(list []*config.Family, id string) *config.Family {
@@ -219,6 +257,9 @@ func familyOf(c *config.Config, name string) (key, id string) {
 	name = config.CommandName(name)
 	if _, err := c.ResolveAccount(name, ""); name == "" || !errors.As(err, new(*config.UnknownError)) {
 		return "", ""
+	}
+	if f := c.FamilyNamed(name); f != nil {
+		return f.Account, f.ID // the one that has the command, when two have the name
 	}
 	for _, same := range []func(*config.Family) string{
 		func(f *config.Family) string { return f.Name },
@@ -241,9 +282,15 @@ func familyOf(c *config.Config, name string) (key, id string) {
 		func(k string) string { return config.AccountName(k, c.Accounts[k].Provider) },
 	} {
 		for _, k := range c.AccountNames() {
-			if rest, ok := strings.CutPrefix(strings.ToLower(name), called(k)+"-"); ok && known(rest) && accounts.Mixed(c, c.Accounts[k].Provider) {
-				return k, rest
+			if rest, ok := strings.CutPrefix(strings.ToLower(name), strings.ToLower(called(k))+"-"); ok && known(rest) && accounts.Mixed(c, c.Accounts[k].Provider) {
+				if key != "" {
+					return "", "" // two accounts are called that, and one of them would be a guess
+				}
+				key, id = k, rest
 			}
+		}
+		if key != "" || c.Profiles[name] != nil { // the short name of a family is no other profile's
+			return key, id
 		}
 	}
 	return "", ""
@@ -335,7 +382,7 @@ func (a *app) nameFree(f *config.Family, name string) error {
 	if why := c.UsedBy(name); why != "" {
 		return errors.New(why)
 	}
-	if other, err := c.ResolveProfile(name); err == nil {
+	if other, err := c.ResolveProfile(name); err == nil && !runsFamily(c, other, f.Account, f.ID) {
 		return fmt.Errorf("ay %s starts ay-%s already", name, other)
 	}
 	if d, err := a.linkDir(c); err == nil {
@@ -344,6 +391,12 @@ func (a *app) nameFree(f *config.Family, name string) error {
 		}
 	}
 	return nil
+}
+
+// runsFamily reports whether a profile is that of a family.
+func runsFamily(c *config.Config, profile, key, id string) bool {
+	p := c.Profiles[profile]
+	return p != nil && p.Family != nil && p.Family.Account == key && p.Family.ID == id
 }
 
 func nameChange(c *config.Config, f *config.Family, name string) map[string]string {
@@ -479,7 +532,8 @@ func (a *app) saveFamily(c *config.Config, f *config.Family, set map[string]stri
 	}
 	key, listed := f.Account, c.Listed(f.Account)
 	return a.changeFamilies(key, listed, func(own *config.Config) error {
-		if now := familyIn(own.FamiliesOf(key), f.ID); now != nil && now.Name != f.Name {
+		p := own.Profiles[own.AccountProfile(key)]
+		if now := familyIn(own.FamiliesOf(key), f.ID); p == nil || p.Account != key || now != nil && now.Name != f.Name {
 			return fmt.Errorf("%s %w, run the command again", own.Path, config.ErrChanged)
 		}
 		var others []string
@@ -525,7 +579,7 @@ func (a *app) writeFamilies(before *config.Config, key string, m *config.Account
 	if err != nil {
 		return err
 	}
-	if errors.Is(c.NoFamilies, config.ErrFamiliesNotOurs) || errors.Is(c.NoFamilies, config.ErrFamiliesNewer) {
+	if c.NoFamilies != nil && !errors.Is(c.NoFamilies, config.ErrFamiliesDamaged) {
 		return c.NoFamilies
 	}
 	if err := change(c); err != nil {
@@ -774,13 +828,17 @@ func (a *app) showFamilies(c *config.Config, key string, all bool) {
 		return
 	}
 	why := a.noCommand(key)
-	wide := 0
+	wide, cmds := 0, []string{}
 	for _, f := range list {
-		wide = max(wide, len(links.Command(f.Name)))
+		cmd := links.Command(f.Name)
+		if why[f.ID] == "" {
+			cmd = a.familyCommand(c, f)
+		}
+		wide, cmds = max(wide, len(cmd)), append(cmds, cmd)
 	}
 	fmt.Fprintf(a.stdout, "\n%s\n", texts.FamiliesHere)
 	first := ""
-	for _, f := range list {
+	for i, f := range list {
 		what := familyNames(c, f)
 		switch {
 		case !f.On:
@@ -790,7 +848,7 @@ func (a *app) showFamilies(c *config.Config, key string, all bool) {
 		case first == "":
 			first = f.Name
 		}
-		fmt.Fprintf(a.stdout, "  %-*s  %s\n", wide, links.Command(f.Name), what)
+		fmt.Fprintf(a.stdout, "  %-*s  %s\n", wide, cmds[i], what)
 	}
 	if first == "" {
 		first = list[0].Name
@@ -815,9 +873,12 @@ func (a *app) noCommand(key string) map[string]string {
 // showFamily prints what a family runs on and how to reach the rest of it.
 func (a *app) showFamily(c *config.Config, f *config.Family) {
 	w, listed := a.stdout, c.Listed(f.Account)
-	cmd := links.Command(f.Name)
+	cmd, why := a.familyCommand(c, f), a.noCommand(f.Account)[f.ID]
+	if why != "" {
+		cmd = links.Command(f.Name)
+	}
 	fmt.Fprint(w, cmd)
-	switch why := a.noCommand(f.Account)[f.ID]; {
+	switch {
 	case !f.On:
 		fmt.Fprintf(w, " (off; ay models %s --on switches it on)", f.Name)
 	case why != "":
@@ -848,7 +909,7 @@ func (a *app) showFamily(c *config.Config, f *config.Family) {
 		more = slices.DeleteFunc(more, func(id string) bool { return slices.Contains(listed.Refused, id) })
 		if len(more) > 0 {
 			fmt.Fprintf(w, "\n"+texts.FamilyMore+"\n", f.Title, strings.Join(more, ", "))
-			if f.On {
+			if f.On && why == "" {
 				fmt.Fprintf(w, texts.FamilyStart+"\n", cmd, more[0])
 			}
 			if f.Extra == "" {
@@ -1035,7 +1096,7 @@ func (a *app) takeFamilies(ctx context.Context, key string, m *config.AccountMod
 	if c.Accounts[key] == nil || c.Listed(key) == nil {
 		return nil // signed out meanwhile
 	}
-	was := c.FamiliesOf(key)
+	was, away := c.FamiliesOf(key), c.Listed(key).Away
 	if err := c.PutFamilies(key, m); err != nil {
 		return err
 	}
@@ -1052,6 +1113,16 @@ func (a *app) takeFamilies(ctx context.Context, key string, m *config.AccountMod
 		case now.Models != old.Models:
 			same = false
 			fmt.Fprintf(a.stdout, "  %-8s %s: %s\n", "changed", links.Command(now.Name), familyNames(c, now))
+		}
+	}
+	for _, now := range c.FamiliesOf(key) {
+		if old := familyIn(was, now.ID); now.On && (old == nil || !old.On) {
+			what := "new"
+			if slices.Contains(away, now.ID) {
+				what = "back"
+			}
+			same = false
+			fmt.Fprintf(a.stdout, "  %-8s %s: %s\n", what, links.Command(now.Name), familyNames(c, now))
 		}
 	}
 	if same {

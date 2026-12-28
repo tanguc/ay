@@ -86,7 +86,7 @@ ay models copilot-work --families on      # make them for an account you had bef
 | `--name n` | another name for the command, with or without `ay-` |
 | `--off`, `--on` | remove the command, or bring it back. `--on` also works for a family that is too small to get one by itself |
 
-`copilot-work-gpt` works for a family that is off or has another name too, and so does `work-gpt`.
+`copilot-work-gpt` works for a family that is off or has another name too, and so does `work-gpt` while only one account is called work.
 
 ## The model catalog
 

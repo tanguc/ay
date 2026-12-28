@@ -257,7 +257,7 @@ func TestFamilyNamesInUse(t *testing.T) {
 	p.signIn(t, copilotFile, amy, copilotAll)
 	out := p.ok(t, false, "", "login", "--provider", "copilot")
 	want(t, out, "note: copilot-amy: no command for its GPT models: there is a profile copilot-amy-gpt already. To give it another name, type: ay models copilot-amy-gpt --name <name>",
-		"no ay-copilot-amy-gemini command: ", "is a directory", "ay-copilot-amy-gpt     no command: there is a profile copilot-amy-gpt already")
+		"no ay-copilot-amy-gemini command: ", "is a directory", "ay-copilot-amy-gpt         no command: there is a profile copilot-amy-gpt already")
 	if e := p.env(t, "ay-copilot-amy-gpt"); e["ANTHROPIC_MODEL"] != "mine" {
 		t.Errorf("the profile runs %s", e["ANTHROPIC_MODEL"])
 	}
@@ -276,6 +276,13 @@ func TestFamilyNamesInUse(t *testing.T) {
 	if p.configText(t) != before {
 		t.Error("a refused name was written")
 	}
+	// it has no command of its own to start a model with
+	if out := p.ok(t, false, "", "models", "copilot-amy-gpt"); strings.Contains(out, "To start one") {
+		t.Errorf("starts somebody else's profile:\n%s", out)
+	}
+	// and the file of that name is not ay's
+	want(t, p.ok(t, false, "", "models", "copilot-amy"), "  ay run copilot-amy-gemini  ")
+	want(t, p.ok(t, false, "", "models", "copilot-amy-gemini"), "To start one: ay run copilot-amy-gemini --model ")
 	p.ok(t, false, "", "models", "copilot-amy-gpt", "--name", "amy-gpts")
 	if e := p.env(t, "ay-amy-gpts"); e["ANTHROPIC_DEFAULT_OPUS_MODEL"] != "copilot/gpt-6.2-sol[1m]" {
 		t.Errorf("env %v", e)
@@ -542,4 +549,115 @@ func TestAShownFamilyIsTheOneThatStarts(t *testing.T) {
 	os.Remove(filepath.Join(p.dir, "families.yaml"))
 	p.ok(t, false, "", "models", "amy", "--families", "off")
 	want(t, p.configText(t), "enabled: false")
+}
+
+// the short name that ay knows a family by can be its command
+func TestShortFamilyNames(t *testing.T) {
+	p := newMixed(t)
+	p.ok(t, false, "", "models", "copilot-amy-gpt", "--name", "amy-gpt")
+	p.hasCommands(t, "amy-gpt copilot-amy copilot-amy-claude copilot-amy-gemini")
+	// a profile of the user's own with such a name is none
+	p.edit(t, "profiles:\n", "profiles:\n  amy-claude: {gateway: main, model: mine}\n")
+	p.refused(t, 2, "unknown account", "models", "amy-claude", "--off")
+	p.edit(t, "  amy-claude: {gateway: main, model: mine}\n", "")
+
+	// two accounts called amy: ay does not guess
+	p.googleClient()
+	p.signIn(t, geminiFile, `{"type":"antigravity","email":"jane@acme.example"}`, []string{"gemini-4-hydrogen-xhigh", "gemini-3.8-flash-tiered", "gemini-3.5-flash-lite", "claude-opus-5-5-high", "claude-sonnet-5-5-high", "claude-haiku-5-5"})
+	p.ok(t, false, "", "login", "--provider", "gemini", "--name", "amy")
+	p.refused(t, 2, "unknown account", "models", "amy-claude", "--off")
+	p.ok(t, false, "", "models", "gemini-amy-claude", "--off")
+	p.hasCommands(t, "amy-gpt copilot-amy copilot-amy-claude copilot-amy-gemini gemini-amy gemini-amy-gemini")
+
+	// two families of one name: the one with the command
+	p.edit(t, "    user: amy\n    families:\n      gpt:\n        name: amy-gpt\n", "    user: amy\n    families: {gemini: {name: both}}\n")
+	p.edit(t, "claude: false", "gemini: {name: both}")
+	want(t, p.ok(t, false, "", "models", "both"), "(copilot/gemini-4-carbon)")
+}
+
+// a family that lists nothing for a while has its name and command again after
+func TestFamilyComesBack(t *testing.T) {
+	p := newMixed(t)
+	p.ok(t, false, "", "models", "amy-gpt", "--name", "gpt6")
+	p.gw.Models[copilotFile] = slices.DeleteFunc(slices.Clone(copilotAll), func(id string) bool { return strings.Contains(id, "gpt") })
+	p.ok(t, false, "", "default", "gpt6")
+	want(t, p.ok(t, false, "", "sync"), "gone     ay-gpt6")
+	want(t, p.ok(t, false, "", "sync"), "nothing has changed")
+	if p.ok(t, false, ""); p.plan.Env["AY_PROFILE"] != "copilot-amy" {
+		t.Errorf("plain ay starts %s", p.plan.Env["AY_PROFILE"])
+	}
+	want(t, p.errOut.String(), "note: no models for gpt6: the account lists none of them now. This is ay-copilot-amy")
+	p.refused(t, 1, "ay-copilot-amy starts without them", "gpt6")
+	p.gw.Models[copilotFile] = copilotAll
+	want(t, p.ok(t, false, "", "sync"), "back     ay-gpt6: GPT-6.2 Astra")
+	p.hasCommands(t, "copilot-amy copilot-amy-claude copilot-amy-gemini gpt6")
+	if p.ok(t, false, ""); p.plan.Env["AY_PROFILE"] != "gpt6" {
+		t.Errorf("plain ay starts %s", p.plan.Env["AY_PROFILE"])
+	}
+}
+
+// a look that began before somebody switched more families on
+func TestAnOldLookTakesNoCommand(t *testing.T) {
+	p := newMixed(t)
+	os.Remove(filepath.Join(p.dir, "families.yaml"))
+	p.ok(t, false, "", "links")
+	p.ok(t, false, "", "models", "amy-gpt", "--on")
+	c, _ := p.app.loadOwn()
+	m, err := p.app.lookFamilies(c, "copilot-amy", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ok(t, false, "", "models", "amy", "--families", "on")
+	if err := p.app.takeFamilies(context.Background(), "copilot-amy", m); err != nil {
+		t.Fatal(err)
+	}
+	p.hasCommands(t, mixedCommands)
+
+	// a change on a screen that was open while somebody signed out
+	if c, err = p.app.loadOwn(); err != nil {
+		t.Fatal(err)
+	}
+	p.ok(t, false, "", "logout", "amy")
+	f := familyIn(c.FamiliesOf("copilot-amy"), "gpt")
+	if err := p.app.saveFamily(c, f, map[string]string{"name": "x"}); err == nil || !strings.Contains(err.Error(), "run the command again") {
+		t.Errorf("saved: %v", err)
+	}
+	p.hasCommands(t, "")
+}
+
+// one that the user switched on is there again after a sign-out, however small
+func TestSmallFamilyAfterASignOut(t *testing.T) {
+	p := newPinHarness(t, starterCfg)
+	p.signIn(t, copilotFile, amy, copilotSeat)
+	p.ok(t, false, "", "login", "--provider", "copilot")
+	p.ok(t, false, "", "models", "copilot-amy-gpt", "--on")
+	p.ok(t, false, "", "logout", "copilot-amy")
+	p.hasCommands(t, "")
+	p.ok(t, false, "", "login", "copilot-amy")
+	p.hasCommands(t, "copilot-amy copilot-amy-gpt")
+}
+
+// a families.yaml that ay cannot read costs the models, not the session
+func TestBrokenFamiliesFile(t *testing.T) {
+	p := newMixed(t)
+	p.ok(t, false, "", "models", "amy-gpt", "--name", "gpt6")
+	for _, name := range []string{"copilot-amy-gemini", "gpt6"} {
+		p.ok(t, false, "", "default", name)
+		file := filepath.Join(p.dir, "families.yaml")
+		good := p.read(t, "families.yaml")
+		os.WriteFile(file, []byte(strings.SplitAfter(good, "\n")[0]+"accounts: ["), 0o600)
+		if p.ok(t, false, ""); p.plan.Env["AY_PROFILE"] != "copilot-amy" {
+			t.Errorf("plain ay starts %s", p.plan.Env["AY_PROFILE"])
+		}
+		want(t, p.errOut.String(), "note: no models for "+name+": families.yaml is damaged; ay models <account> --families on writes it again. This is ay-copilot-amy")
+		p.refused(t, 1, "no models for "+name+": families.yaml is damaged", name)
+		p.errOut.Reset()
+		if code := p.app.dispatch("ay-"+name, nil); code != 1 || !strings.Contains(p.errOut.String(), "ay-copilot-amy starts without them") {
+			t.Errorf("exit %d: %s", code, p.errOut.String())
+		}
+		p.ok(t, false, "", "models", "amy", "--families", "on")
+		if p.ok(t, false, ""); p.plan.Env["AY_PROFILE"] != name {
+			t.Errorf("plain ay starts %s", p.plan.Env["AY_PROFILE"])
+		}
+	}
 }

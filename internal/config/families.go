@@ -5,6 +5,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +40,10 @@ var ErrFamiliesNotOurs = errors.New("families.yaml was not written by ay, so ay 
 // ErrFamiliesNewer is a families.yaml of an ay that knows more than this one.
 var ErrFamiliesNewer = errors.New("families.yaml comes from a newer ay")
 
+// ErrFamiliesDamaged is a families.yaml of ay's that cannot be read any more.
+// The next look writes it anew.
+var ErrFamiliesDamaged = errors.New("families.yaml is damaged; ay models <account> --families on writes it again")
+
 // FamilyFile is families.yaml.
 type FamilyFile struct {
 	Version  int                       `yaml:"version"`
@@ -51,6 +57,35 @@ type AccountModels struct {
 	Families []*FoundFamily `yaml:"families"`
 	// Refused are models the provider lists and then does not run
 	Refused []string `yaml:"refused,omitempty,flow"`
+	// Away are families that had a command and list no model now. They have it
+	// again when their models are back
+	Away []string `yaml:"away,omitempty,flow"`
+}
+
+// Had are the families that have a command, or had one until their models went.
+func (m *AccountModels) Had() []string {
+	if m == nil {
+		return nil
+	}
+	had := slices.Clone(m.Away)
+	for _, f := range m.Families {
+		if f.On {
+			had = append(had, f.ID)
+		}
+	}
+	return had
+}
+
+// keep takes over the families that got a command from another ay since m was
+// looked up, and those whose models are gone.
+func (m *AccountModels) keep(had []string) {
+	for _, id := range had {
+		if i := slices.IndexFunc(m.Families, func(f *FoundFamily) bool { return f.ID == id }); i >= 0 {
+			m.Families[i].On = true
+		} else if !slices.Contains(m.Away, id) {
+			m.Away = append(m.Away, id)
+		}
+	}
 }
 
 // ListedModel is one model of an account. Window is the longest conversation
@@ -250,7 +285,7 @@ func (c *Config) ReadFamilies() (*FamilyFile, error) {
 	}
 	f := &FamilyFile{}
 	if yaml.Unmarshal(data, f) != nil {
-		return empty, errors.New("families.yaml is damaged; ay models <account> --families on writes it again")
+		return empty, ErrFamiliesDamaged
 	}
 	if f.Version != 1 {
 		return empty, ErrFamiliesNewer
@@ -273,13 +308,14 @@ const familiesTemp = ".ay-families-*.tmp"
 // and forgets accounts the config does not have. Hold the lock of the config.
 func (c *Config) PutFamilies(account string, m *AccountModels) error {
 	f, err := c.ReadFamilies()
-	if errors.Is(err, ErrFamiliesNotOurs) || errors.Is(err, ErrFamiliesNewer) {
+	if err != nil && !errors.Is(err, ErrFamiliesDamaged) {
 		return err
 	}
 	had := len(f.Accounts)
 	if m == nil {
 		delete(f.Accounts, account)
 	} else {
+		m.keep(f.Accounts[account].Had())
 		f.Accounts[account] = m
 	}
 	maps.DeleteFunc(f.Accounts, func(n string, _ *AccountModels) bool { return c.Accounts[n] == nil })
@@ -509,14 +545,11 @@ func SetFamily(path, home, account, id string, set map[string]string, others []s
 		if a == nil || a.Kind != yaml.MappingNode {
 			return fmt.Errorf("account %s not found", account)
 		}
-		var off bool
-		if n := mapValue(a, "families", false); n != nil && n.Kind == yaml.ScalarNode && n.Decode(&off) == nil && n.ShortTag() == "!!bool" {
-			off = !off
-		}
-		fams := mapValue(a, "families", true)
-		if off {
+		key, fams, from := familiesNode(a)
+		if on, ok := boolOf(fams); fams.Kind != yaml.MappingNode {
+			longForm(key, fams)
 			for _, o := range others {
-				if o != id {
+				if ok && !on && o != id {
 					setBool(fams, o, "false")
 				}
 			}
@@ -533,13 +566,15 @@ func SetFamily(path, home, account, id string, set map[string]string, others []s
 			at = len(fams.Content) - 2
 		}
 		f := fams.Content[at+1]
-		if f.Kind == yaml.ScalarNode {
-			on := f.Value
-			if f.ShortTag() == "!!null" {
-				on = ""
+		flat(f)
+		if on, ok := boolOf(f); f.Kind != yaml.MappingNode {
+			longForm(fams.Content[at], f)
+			if ok {
+				setBool(f, "enabled", strconv.FormatBool(on))
 			}
-			*f = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", LineComment: f.LineComment}
-			setBool(f, "enabled", on)
+		}
+		if m := mapValue(f, "models", false); m != nil {
+			flat(m)
 		}
 		for _, k := range slices.Sorted(maps.Keys(set)) {
 			switch slot, model := strings.CutPrefix(k, "models."); {
@@ -558,10 +593,11 @@ func SetFamily(path, home, account, id string, set map[string]string, others []s
 		case len(f.Content) == 0:
 			fams.Content = slices.Delete(fams.Content, at, at+2)
 		case len(f.Content) == 2 && on != nil:
-			on.LineComment = f.LineComment
-			*f = *on
+			k := fams.Content[at]
+			on.LineComment = cmp.Or(on.LineComment, k.LineComment, f.LineComment)
+			k.LineComment, *f = "", *on
 		}
-		if len(fams.Content) == 0 {
+		if len(fams.Content) == 0 && !from {
 			setScalar(a, "families", "")
 		}
 		return nil
@@ -578,11 +614,104 @@ func SetFamilies(path, home, account string, on bool) error {
 		}
 		if !on {
 			setBool(a, "families", "false")
-		} else if n := mapValue(a, "families", false); n != nil && n.Kind != yaml.MappingNode {
+			return nil
+		}
+		key, fams, from := familiesNode(a)
+		switch {
+		case fams.Kind == yaml.MappingNode && len(fams.Content) > 0:
+		case from:
+			longForm(key, fams)
+		default:
 			setScalar(a, "families", "")
 		}
 		return nil
 	})
+}
+
+// familiesNode is families of an account and its key, made when there is none,
+// with a copy of what an alias or a merge (<<) brings in. from reports a merge:
+// what it has counts again when the account's own are removed.
+func familiesNode(a *yaml.Node) (key, fams *yaml.Node, from bool) {
+	rest := copyNode(a)
+	setScalar(rest, "families", "")
+	flat(rest)
+	merged := mapValue(rest, "families", false)
+	fams = mapValue(a, "families", false)
+	switch {
+	case fams != nil:
+	case merged != nil:
+		fams = merged
+		a.Content = append(a.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "families"}, fams)
+	default:
+		fams = mapValue(a, "families", true)
+	}
+	flat(fams)
+	for i := 0; i+1 < len(a.Content); i += 2 {
+		if a.Content[i+1] == fams {
+			key = a.Content[i]
+		}
+	}
+	return key, fams, merged != nil
+}
+
+// flat gives a mapping entries of its own where it has them from elsewhere: it
+// is an alias, or it merges (<<) another one. Without that a change in it would
+// change the other one too, and a removed entry would still be there.
+func flat(n *yaml.Node) {
+	if n.Kind == yaml.AliasNode {
+		*n = *copyNode(n)
+	}
+	for i := 0; n.Kind == yaml.MappingNode && i+1 < len(n.Content); {
+		if !isMerge(n.Content[i]) {
+			i += 2
+			continue
+		}
+		from := []*yaml.Node{copyNode(n.Content[i+1])}
+		n.Content = slices.Delete(n.Content, i, i+2)
+		if from[0].Kind == yaml.SequenceNode {
+			from = from[0].Content
+		}
+		for _, x := range from {
+			flat(x)
+			for j := 0; j+1 < len(x.Content); j += 2 {
+				if mapValue(n, x.Content[j].Value, false) == nil {
+					n.Content = append(n.Content, x.Content[j], x.Content[j+1])
+				}
+			}
+		}
+	}
+}
+
+func isMerge(key *yaml.Node) bool { return key.Value == "<<" && key.ShortTag() == "!!merge" }
+
+// copyNode is a copy of a node with what its aliases stand for.
+func copyNode(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode {
+		x := copyNode(n.Alias)
+		x.HeadComment, x.LineComment, x.FootComment = n.HeadComment, n.LineComment, n.FootComment
+		return x
+	}
+	x := *n
+	x.Anchor, x.Content = "", nil
+	for _, c := range n.Content {
+		x.Content = append(x.Content, copyNode(c))
+	}
+	return &x
+}
+
+// boolOf reads true and false in every way YAML spells them. ok is false for
+// anything else, also for nothing.
+func boolOf(n *yaml.Node) (on, ok bool) {
+	ok = n.Kind == yaml.ScalarNode && n.ShortTag() != "!!null" && n.Decode(&on) == nil
+	return on, ok
+}
+
+// longForm makes the value of key an empty mapping and keeps its comment.
+func longForm(key, v *yaml.Node) {
+	if key.LineComment == "" {
+		key.LineComment = v.LineComment
+	}
+	*v = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 }
 
 // setBool is setScalar for true and false.

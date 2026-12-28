@@ -107,6 +107,11 @@ func TestFamiliesLater(t *testing.T) {
 	if on(m) != "claude gpt" || family(m, "gpt").Opus != "copilot/gpt-6-luna" {
 		t.Errorf("%s %+v", on(m), family(m, "gpt"))
 	}
+	// and has it again with its models
+	m.Away = []string{"gemini"}
+	if m = Families(c, "copilot", listed(business...), nil, m, false); on(m) != "claude gemini gpt (grok) (kimi)" {
+		t.Error(on(m))
+	}
 }
 
 func TestOwnFamilies(t *testing.T) {

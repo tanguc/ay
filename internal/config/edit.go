@@ -253,6 +253,17 @@ func mapValue(m *yaml.Node, key string, create bool) *yaml.Node {
 	return v
 }
 
+// plainMerges keeps << as it is written; the encoder makes it !!merge << when it
+// has a tag.
+func plainMerges(n *yaml.Node) {
+	for i, c := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && isMerge(c) {
+			c.Tag = ""
+		}
+		plainMerges(c)
+	}
+}
+
 // ErrChanged is a config somebody else wrote during an edit.
 var ErrChanged = errors.New("changed while ay was editing it")
 
@@ -277,6 +288,7 @@ func editFile(path, home string, fn func(root *yaml.Node) error) error {
 	if err := fn(doc.Content[0]); err != nil {
 		return err
 	}
+	plainMerges(&doc)
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)

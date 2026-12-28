@@ -46,6 +46,13 @@ func TestFamilyTools(t *testing.T) {
 	call("command_rename", `{"command":"gpt6","name":"copilot-amy"}`, true, "there is a profile copilot-amy already")
 	call("command_rename", `{"command":"ay-copilot-amy","name":"x"}`, true, "ay-copilot-amy is not the command of a model family")
 	call("command_rename", `{"command":"ay-nobody","name":"x"}`, true, "no such command")
+	// a profile of the user's own that has the name a family would have
+	p.edit(t, "profiles:\n", "profiles:\n  copilot-amy-gemini: {gateway: main, model: mine}\n")
+	before := p.configText(t)
+	call("command_rename", `{"command":"ay-copilot-amy-gemini","name":"x"}`, true, "ay-copilot-amy-gemini is not the command of a model family")
+	if p.configText(t) != before {
+		t.Errorf("config:\n%s", p.configText(t))
+	}
 	call("family_set", `{"account":"amy","family":"gpt"}`, true, "nothing to change")
 	call("family_set", `{"account":"amy","family":"gpt","opus":"gpt-9"}`, true, "use one of: default, copilot/gpt-6.2-")
 	call("family_set", `{"account":"amy","family":"qwen","enabled":true}`, true, "only of: claude, gemini, gpt, grok")

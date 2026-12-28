@@ -563,6 +563,9 @@ func (a *app) resolveErr(c *config.Config, name string, err error) error {
 		full := c.AccountProfile(key)
 		return config.Usagef("account %s has no profile; run ay login %s, or write profiles.%s with account: %s", key, full, full, key)
 	}
+	if err := missingFamily(c, name); err != nil {
+		return err
+	}
 	return config.Usagef("unknown profile or command %q (profiles: %s; commands: see ay help)", name, profileList(c))
 }
 
@@ -581,7 +584,12 @@ func (a *app) runDefault() error {
 		return err
 	}
 	profile, ok := c.DefaultProfile()
-	if !ok && c.Synced.Lost != "" {
+	if lost := c.Synced.Lost; !ok && lost != "" {
+		// the account of the family that was the default still starts
+		if own, why := standIn(c, lost); own != "" {
+			fmt.Fprintf(a.stderr, "note: no models for %s: %v. This is %s\n", lost, why, links.Command(own))
+			return a.runExact(c, own, nil)
+		}
 		if err := a.writeList(c); err != nil {
 			return err
 		}
