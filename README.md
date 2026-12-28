@@ -18,6 +18,13 @@ curl -fsSL https://ay.sergentanguc.com/download | bash -s -- --components gatewa
 
 This installs `ay`, the gateway it needs as a background service, and the plugin that keeps your accounts apart. It offers to install Claude Code or update it if yours is missing or too old, and offers to sign you in. Leave out `-s -- --components ...` to get the menu bar app [ay-bar](https://github.com/tanguc/ay-bar) too.
 
+Or with Homebrew, menu bar app included. The first `ay` does the setup:
+
+```sh
+brew install tanguc/tap/ay
+ay
+```
+
 **On a new install, `ay` starts Claude Code with its permission prompts off: it runs commands and edits files without asking you.** The first time, Claude Code asks you to confirm this: choose **Yes, I accept**. "No, exit" is preselected, so Enter alone quits. To use Claude Code's own permission mode instead, set `skip_permissions: false` in `~/.config/ay/config.yaml`, or pass `--ask-permissions` to the installer.
 
 Sign in to each account once:
