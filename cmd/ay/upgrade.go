@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -256,8 +257,22 @@ func (a *app) secondAy() string {
 		mine = a.exe
 	}
 	first, err := launch.LookPath("ay", a.env)
-	if err != nil || sameFile(first, mine) {
+	if err != nil || sameFile(first, mine) || homebrewLauncher(first) {
 		return ""
 	}
 	return fmt.Sprintf("two ay on this Mac: the terminal starts %s, but updates go to %s; remove %s, then open a new terminal", first, mine, first)
+}
+
+// homebrewLauncher reports whether a file is the ay of the Homebrew formula in
+// tanguc/homebrew-tap. It starts the ay the installer keeps up to date.
+func homebrewLauncher(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	const start = "#!/bin/bash\n# ay-homebrew-launcher\n"
+	b := make([]byte, len(start))
+	_, err = io.ReadFull(f, b)
+	return err == nil && string(b) == start
 }

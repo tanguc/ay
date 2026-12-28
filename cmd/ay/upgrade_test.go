@@ -231,6 +231,16 @@ func TestNoticeOfANewVersion(t *testing.T) {
 	}
 }
 
+func TestDoctorKnowsTheHomebrewLauncher(t *testing.T) {
+	h := newUpgradeHarness(t)
+	h.write(t, "brew/bin/ay", "#!/bin/bash\n# ay-homebrew-launcher\nexec ay\n")
+	h.app.env["PATH"] = h.dir + "/brew/bin:" + h.dir + "/.local/bin:" + h.app.env["PATH"]
+	h.app.main([]string{"doctor"})
+	if strings.Contains(h.out.String(), "two ay") {
+		t.Errorf("%s", h.out.String())
+	}
+}
+
 func TestDoctorFindsASecondAy(t *testing.T) {
 	h := newUpgradeHarness(t)
 	h.app.env["PATH"] = h.dir + "/.local/bin:" + h.app.env["PATH"]
