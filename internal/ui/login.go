@@ -72,12 +72,14 @@ type Backend interface {
 	Save(provider, host, name, identity string, models *Models) (Account, error)
 }
 
-// Question is a yes or no asked after the provider, Yes preselected.
+// Question is a yes or no asked after the provider, Yes preselected unless
+// StartNo is set.
 type Question struct {
 	Label, Title  string
 	Yes, No       string // what each answer leads to
 	DidYes, DidNo string // the answers as they read afterwards
 	NoIsFine      bool   // no leaves nothing to do later
+	StartNo       bool
 }
 
 type loginPage int
@@ -197,7 +199,7 @@ func (l *Login) Init() tea.Cmd {
 	if l.width == 0 {
 		l.width, l.height = 80, 24
 	}
-	l.Yes, l.hostSet = true, l.Host != ""
+	l.Yes, l.hostSet = l.Ask == nil || !l.Ask.StartNo, l.Host != ""
 	l.address = newInput("", 2000)
 	if l.company = l.hostSet && l.Host != texts.GitHubCom; l.company {
 		l.address.SetValue(l.Host)

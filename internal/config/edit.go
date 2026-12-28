@@ -18,7 +18,8 @@ import (
 // it by its pin key: bare claude model ids, or the ids picked for another
 // provider with their window.
 type AccountProfile struct {
-	Account        string  `yaml:"account"`
+	Account        string  `yaml:"account,omitempty"`
+	Gateway        string  `yaml:"gateway,omitempty"` // of a profile without an account
 	Models         *Models `yaml:"models"`
 	Window         int     `yaml:"window,omitempty"`
 	AutocompactPct int     `yaml:"autocompact_pct,omitempty"`
@@ -49,7 +50,11 @@ func PutProfile(path, home, name string, p AccountProfile) error {
 			*old = val
 			return nil
 		}
-		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name, HeadComment: "written by ay login " + p.Account}
+		note := "written by ay login " + p.Account
+		if p.Account == "" {
+			note = "several accounts, the next one when the first is at its limit: ay hybrid changes it"
+		}
+		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name, HeadComment: note}
 		profiles.Content = append(profiles.Content, key, &val)
 		return nil
 	})
@@ -191,7 +196,7 @@ func RemoveProfile(path, home, name string) (deleted bool, err error) {
 			}
 			p := profiles.Content[i+1]
 			for j := 0; j+1 < len(p.Content); j += 2 {
-				if !generated[p.Content[j].Value] {
+				if k := p.Content[j].Value; !generated[k] && (k != "gateway" || mapValue(p, "account", false) != nil) {
 					setScalar(p, "key_sha256", "")
 					setScalar(p, "key_env", "")
 					return nil

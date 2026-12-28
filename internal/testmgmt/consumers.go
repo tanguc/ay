@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -172,7 +173,7 @@ func (s *Server) consumers(w http.ResponseWriter, r *http.Request) {
 		for name := range pins {
 			list = append(list, s.consumer(name))
 		}
-		out := map[string]any{"consumers": list}
+		out := map[string]any{"consumers": list, "accounts": s.accountIDs()}
 		if !s.NoRules {
 			out["limits_available"], out["time_zone"] = true, "+01:00"
 		}
@@ -180,6 +181,22 @@ func (s *Server) consumers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Bodies = append(s.Bodies, strings.TrimSpace(string(data)))
+	if r.Method == http.MethodPost && path == "" {
+		s.create(w, body)
+		return
+	}
+	if what == "accounts" {
+		if s.pin(path) == nil {
+			reply(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "no consumer has this name"})
+			return
+		}
+		if why := s.answer(path, body); why != "" {
+			refuse(why)
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"status": "ok", "consumer": s.consumer(path)})
+		return
+	}
 	pin := s.pin(path)
 	first := len(s.plain()) > 0 && slices.Contains(pin["client_keys_sha256"].([]any), any(sha(s.plain()[0].(string))))
 	entry := s.draft(path)
@@ -229,6 +246,56 @@ func (s *Server) consumers(w http.ResponseWriter, r *http.Request) {
 		out["key"] = keysOf(entry)[0]
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// accountIDs are the sign-ins as GET /consumers lists them.
+func (s *Server) accountIDs() []any {
+	out := []any{}
+	files, _ := filepath.Glob(filepath.Join(s.AuthDir, "*.json"))
+	for _, f := range files {
+		out = append(out, map[string]any{"id": filepath.Base(f), "provider": "claude"})
+	}
+	return out
+}
+
+// create is POST /consumers: a key, a pin and an order in one write.
+func (s *Server) create(w http.ResponseWriter, body map[string]any) {
+	name, _ := body["name"].(string)
+	if s.NoOrder || name == "" {
+		reply(w, http.StatusBadRequest, map[string]string{"error": "invalid_body", "message": "only the fields this route takes"})
+		return
+	}
+	if s.pin(name) != nil {
+		reply(w, http.StatusConflict, map[string]string{"error": "name_in_use", "message": "a consumer or pin already has this name"})
+		return
+	}
+	key := fmt.Sprintf("sk-made-%d", len(s.Bodies))
+	set(s.config, []string{"plugins", "configs", "account-scope", "pins", name}, map[string]any{"client_keys_sha256": []any{sha(key)}})
+	if why := s.answer(name, body); why != "" {
+		v, _ := get(s.config, []string{"plugins", "configs", "account-scope", "pins"})
+		delete(v.(map[string]any), name)
+		reply(w, http.StatusConflict, map[string]string{"error": why, "message": "message of " + why})
+		return
+	}
+	set(s.config, []string{"access", "managed-keys"}, append(s.managed(), map[string]any{"id": "id-" + name, "name": name, "keys": []any{map[string]any{"key": key}}}))
+	s.guard()
+	reply(w, http.StatusCreated, map[string]any{"status": "ok", "name": name, "key": key, "consumer": s.consumer(name)})
+}
+
+// answer gives a pin the accounts and the order of body, or says why not.
+func (s *Server) answer(name string, body map[string]any) string {
+	ids, _ := body["accounts"].([]any)
+	for _, id := range ids {
+		if !slices.ContainsFunc(s.accountIDs(), func(x any) bool { return x.(map[string]any)["id"] == id }) {
+			return "unknown_account"
+		}
+	}
+	s.pin(name)["credentials"] = ids
+	if s.Orders == nil {
+		s.Orders = map[string]string{}
+	}
+	s.Orders[name], _ = body["order"].(string)
+	return ""
 }
 
 func edit(m map[string]any, k string, v any) {
@@ -290,6 +357,23 @@ func (s *Server) settle(name string, entry map[string]any) {
 
 func (s *Server) consumer(name string) map[string]any {
 	out := map[string]any{"name": name, "rules": nil}
+	keys := []any{}
+	pin := clone(s.pin(name)).(map[string]any)
+	sums, _ := pin["client_keys_sha256"].([]any)
+	for _, sum := range sums {
+		keys = append(keys, map[string]any{"fingerprint": sum.(string)[:8], "present": true})
+	}
+	if out["key_list"] = keys; !s.NoOrder {
+		order, list := "gateway", []any{}
+		if s.Orders[name] != "" {
+			order = s.Orders[name]
+		}
+		ids, _ := pin["credentials"].([]any)
+		for _, id := range ids {
+			list = append(list, map[string]any{"id": id})
+		}
+		out["answers"] = map[string]any{"order": order, "accounts": list}
+	}
 	for _, e := range s.managed() {
 		e := e.(map[string]any)
 		if e["name"] != name {

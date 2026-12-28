@@ -74,6 +74,18 @@ func (c *Config) AccountProfile(key string) string {
 	return ProfileName(a.Provider, key)
 }
 
+// Hybrid is the profile of several Claude accounts that take over from each
+// other at a limit. It has a key of its own and names no account: the gateway
+// knows which ones, and in what order.
+const Hybrid = "claude-hybrid"
+
+// IsHybrid reports whether name is that profile, and not one of the user's own
+// or one a gateway gave this computer.
+func (c *Config) IsHybrid(name string) bool {
+	p := c.Profiles[name]
+	return name == Hybrid && p != nil && p.Account == "" && p.KeySHA256 != "" && !p.Added()
+}
+
 // AccountsOf lists a provider's account keys in config file order.
 func (c *Config) AccountsOf(provider string) []string {
 	var out []string

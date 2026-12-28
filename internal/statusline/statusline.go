@@ -225,6 +225,9 @@ func Segment(d *Data) string {
 		}
 		return s
 	}
+	if d.Config.IsHybrid(name) {
+		return providers["claude"] + " " + config.AccountName(name, "claude")
+	}
 	if k := p.Synced; k != nil {
 		if s := providers[config.ProviderID(k.Provider)]; s != "" {
 			return s + " " + printable(k.Label(name))

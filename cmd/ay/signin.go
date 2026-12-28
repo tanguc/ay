@@ -115,6 +115,13 @@ func (a *app) signIn(tty *os.File, l *ui.Login, gw, key string, quiet, verbose b
 	}
 	end.notes = b.notes
 	if len(l.Accounts) > 0 {
+		more, err := a.hybridAfterLogin(tty, l.Accounts)
+		if err != nil {
+			return err
+		}
+		if more != "" {
+			end.more = []string{more}
+		}
 		if err := a.statuslineAfterLogin(tty); err != nil {
 			return err
 		}
@@ -130,6 +137,7 @@ type ending struct {
 	path string // ok, new (in a new terminal), missing; empty: look at PATH
 	// pathNote is the line to add by hand when PATH is missing
 	pathNote string
+	more     []string // commands of no single account
 	known    string   // the command of an account that was there before
 	config   string   // set to mention that permission prompts are off
 	claude   string   // missing or old when Claude Code has to come first
@@ -181,6 +189,11 @@ func (e ending) print(a *app, tty *os.File, l *ui.Login) error {
 		}
 		if len(x.More) > 0 && !slices.Contains(mixed, x.Command) {
 			mixed = append(mixed, x.Command)
+		}
+	}
+	if len(cmds) > 0 {
+		for _, cmd := range e.more {
+			cmds = append(cmds, e.full(a, cmd))
 		}
 	}
 	for _, cmd := range mixed {

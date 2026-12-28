@@ -515,6 +515,9 @@ func (a *app) keyRemove(c *config.Config, o keyOpts) error {
 		if acct := c.Profiles[profile].Account; acct != "" {
 			return fmt.Errorf("profile %s runs on this key; ay logout %s removes both", profile, c.AccountProfile(acct))
 		}
+		if c.IsHybrid(profile) {
+			return fmt.Errorf("profile %s runs on this key; ay hybrid --remove removes both", profile)
+		}
 		return fmt.Errorf("profile %s runs on this key; change the profile first", profile)
 	}
 	pin := g.view.Pins[o.name]

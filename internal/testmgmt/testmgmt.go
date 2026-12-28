@@ -79,6 +79,11 @@ type Server struct {
 	// NoRules is a gateway from before rules for client keys, NoConsumers one
 	// from before the consumers API
 	NoRules, NoConsumers bool
+	// NoOrder is one whose keys have no accounts in order, before 0.13
+	NoOrder bool
+	// Orders is how the accounts of a consumer take turns, unless as the
+	// gateway does
+	Orders map[string]string
 	// Used is what each pin used today
 	Used map[string]int64
 	// Bodies holds what the consumers calls sent

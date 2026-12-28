@@ -73,6 +73,8 @@ commands:
                                   flags: those above, --extra m, --name n
   catalog [model]                 show what ay adds to the system prompt per model family, or
                                   the family and the text of one model
+  hybrid [account account...]     make ay-claude-hybrid: the first Claude account, and the next one
+                                  when it is at its limit; alone it shows which. --remove takes it away
   logout <account>                remove the account's pin, key, profile, command and aliases
   key add <name> --accounts a,b   make a client key for an app or a person that reaches only
                                   these accounts, and print it once
@@ -216,7 +218,7 @@ func environ() map[string]string {
 
 // reserved are the subcommand names: ay <name> never reaches a profile
 // called that, so it gets no command.
-var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "disconnect", "sync", "catalog", "hook"}
+var reserved = []string{"run", "list", "shell-init", "env", "login", "logout", "fix-aliases", "doctor", "version", "help", "default", "links", "setup", "statusline", "mcp", "logs", "upgrade", "update", "uninstall", "models", "key", "connect", "disconnect", "sync", "catalog", "hook", "hybrid"}
 
 func (a *app) main(args []string) int {
 	var err error
@@ -233,7 +235,7 @@ func (a *app) main(args []string) int {
 	switch cmd {
 	case "run", "list":
 		a.lookFirst()
-	case "login", "logout", "setup", "models": // at work on the accounts themselves; the next start looks
+	case "login", "logout", "setup", "models", "hybrid": // at work on the accounts themselves; the next start looks
 	case "sync", "connect", "disconnect", "uninstall", "statusline", "mcp", "catalog", "hook", "version", "help":
 	default:
 		if slices.Contains(reserved, cmd) {
@@ -257,6 +259,8 @@ func (a *app) main(args []string) int {
 		err = a.login(rest)
 	case "logout":
 		err = a.logout(rest)
+	case "hybrid":
+		err = a.hybrid(rest)
 	case "fix-aliases":
 		err = a.fixAliases(rest)
 	case "doctor":

@@ -71,6 +71,22 @@ func (a *app) setupDemo(o setupOpts) error {
 		return err
 	}
 	end := ending{path: "ok", config: "~/.config/ay/config.yaml"}
+	var claude []string
+	for _, x := range l.Accounts {
+		if x.Provider == "claude" {
+			claude = append(claude, x.Name)
+		}
+	}
+	if len(claude) > 1 {
+		fmt.Fprintln(w)
+		q := &ui.Login{AskOnly: true, Ask: hybridQuestion(claude)}
+		if err := ui.Run(tty, q); err != nil {
+			return err
+		}
+		if q.Picked && q.Yes {
+			end.more = []string{hybridCommand}
+		}
+	}
 	if rc != "" {
 		end.path = "new"
 	}

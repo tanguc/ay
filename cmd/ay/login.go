@@ -244,6 +244,9 @@ func (a *app) loginNew(c *config.Config, o loginOpts) error {
 		fmt.Fprintln(a.stdout, a.renewed(k.key))
 	}
 	a.loginSummary(k.key, ident)
+	if tty && !o.yes && !k.known && o.provider == "claude" {
+		a.askHybrid(in, k.key)
+	}
 	return nil
 }
 

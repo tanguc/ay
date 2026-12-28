@@ -43,6 +43,8 @@ ay                 # your default account, the first one you added
 
 A Copilot account sells models of several makers, so it gets a command per family too: `ay-copilot-work-claude`, `ay-copilot-work-gpt` and `ay-copilot-work-gemini`, each with the models of that family in `/model`. `ay models copilot-work` changes or renames them.
 
+With a second Claude account, `ay login` asks whether one should go on when the other is at its limit. A yes gives you one more command, `ay-claude-hybrid`: it uses the first account, and the second one until the limit of the first is over. `ay hybrid work home` makes it later or changes the order.
+
 Every command names its account. `ay codex-work` does the same as `ay-codex-work`, and `ay work` is enough while only one account is called work.
 
 Gemini works too, through Google Antigravity, but only with a Google OAuth client of your own: see [docs/accounts.md](docs/accounts.md#gemini).
@@ -60,6 +62,7 @@ The installer sends install statistics that are stored with your IP address; add
 | `ay default <name>` | change the default |
 | `ay login [account]` | add an account, or sign one in again: `ay login codex-work`. Without a name it proposes one taken from your email. Signing in again with the same account renews it and keeps your settings |
 | `ay models [account]` | change the models an account uses, or the [commands per model family](docs/accounts.md#a-command-per-model-family) |
+| `ay hybrid <account> <account>` | make `ay-claude-hybrid`, which [goes on with the next Claude account](docs/accounts.md#going-on-with-another-account) when one is at its limit. `ay hybrid --remove` takes it away |
 | `ay logout <account>` | remove an account's key and profile. The sign-in itself stays in `~/.ay-gateway` until you delete its file |
 | `ay key add <name> --accounts a,b` | make a client key for an app or another person that reaches only these accounts. `ay key list` shows them, `ay key remove <name>` takes one back. `ay key pause`, `renew` and `limits` control one |
 | `ay connect [gateway]` | connect this computer to a gateway, yours or one somebody runs for you: the keys that are for you there become commands here (see [Another computer](#another-computer)) |

@@ -181,6 +181,21 @@ const (
 	CannotAskHere = "cannot ask here, %s"
 )
 
+// one command for several accounts
+const (
+	Hybrid       = "At the limit"
+	HybridAsk    = "When %s is at its limit, go on with %s?"
+	HybridYes    = "with one more command, %s"
+	HybridNo     = "to do it later: ay hybrid %s"
+	HybridNone   = "No command goes on with another account at a limit yet. To make one: ay hybrid <first account> <second account>"
+	HybridIs     = "%s uses %s"
+	HybridOther  = "%s uses %s. Their order was changed on the gateway (%s)."
+	HybridFailed = "%s could not be made: %s"
+	HybridRemove = "Remove %s? Sessions that run on it stop working. The accounts and their own commands stay."
+	HybridShrank = "%s goes on without %s"
+	HybridGone   = "%s removed, it needs two accounts"
+)
+
 // client keys
 const (
 	RemoveKey   = "Remove key %s from gateway %s? It reaches %s, and whoever uses it is refused from then on."
