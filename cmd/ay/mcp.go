@@ -20,8 +20,8 @@ import (
 )
 
 // ay mcp is an MCP server on stdin and stdout, one JSON-RPC message a line.
-// Its tools change the status line, the models of an account and the default
-// profile, and nothing else.
+// Its tools change the status line, the models and family commands of an account
+// and the default profile, and look for new models and keys. Nothing else.
 
 const mcpUsage = "usage: ay mcp install | ay mcp uninstall   (ay mcp alone is for the agent)"
 
@@ -157,6 +157,7 @@ type sessionStatus struct {
 	Provider string `json:"provider"`
 	Account  string `json:"account"`
 	Label    string `json:"label"`
+	Family   string `json:"model_family,omitempty"`
 	Gateway  bool   `json:"gateway_reachable"`
 	// Given is set when the gateway gave this computer the key
 	Given bool `json:"from_gateway,omitempty"`
@@ -181,6 +182,9 @@ func (a *app) mcpStatus() (any, error) {
 	s.Profile, s.Label = noEmail(name), noEmail(p.Label)
 	if x := c.Accounts[p.Account]; x != nil {
 		s.Provider, s.Account = x.Provider, noEmail(config.AccountName(p.Account, x.Provider))
+	}
+	if f := p.Family; f != nil {
+		s.Family = f.ID
 	}
 	if k := p.Synced; k != nil {
 		s.Provider, s.Account, s.Given = k.Provider, k.Label(name), true

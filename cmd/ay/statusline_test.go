@@ -337,7 +337,7 @@ func TestMCP(t *testing.T) {
 	p := newLineBox(t)
 	c := p.mcpClient(t)
 	list := c.ask("tools/list", "{}")
-	if strings.Count(list, `"inputSchema"`) != 9 || len(list) > 4000 {
+	if strings.Count(list, `"inputSchema"`) != 13 || len(list) > 5000 {
 		t.Errorf("%d bytes: %s", len(list), list)
 	}
 	t.Logf("tool definitions: %d bytes", len(list))

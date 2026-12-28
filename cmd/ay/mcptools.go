@@ -51,7 +51,7 @@ func accountTools() []mcpTool {
 			return f(a)
 		}
 	}
-	return []mcpTool{
+	return append([]mcpTool{
 		{Name: "accounts_list", Description: "The user's accounts: provider, models, start command; the default and what this session runs on. from_gateway: keys a gateway gives this computer; ay keeps those up to date.",
 			InputSchema: schema(map[string]any{}), Annotations: reads, clean: true, run: none((*app).mcpAccounts)},
 		{Name: "doctor", Description: "Check ay, Claude Code, gateway and accounts. Returns the checks and recent errors.",
@@ -66,7 +66,7 @@ func accountTools() []mcpTool {
 			}, "account"), Annotations: sets, clean: true, slow: true, run: (*app).mcpModels},
 		{Name: "default_set", Description: "Set the account or profile that plain ay starts.",
 			InputSchema: schema(map[string]any{"name": text}, "name"), Annotations: sets, clean: true, run: (*app).mcpDefault},
-	}
+	}, familyTools(schema, reads, sets)...)
 }
 
 type mcpModelSet struct {
@@ -101,6 +101,7 @@ func (a *app) mcpAccounts() (any, error) {
 		Profile  string       `json:"profile,omitempty"`
 		Command  string       `json:"command,omitempty"`
 		Models   *mcpModelSet `json:"models,omitempty"`
+		Families []string     `json:"family_commands,omitempty"`
 	}
 	out := struct {
 		Session  string    `json:"session_profile"`
@@ -126,6 +127,7 @@ func (a *app) mcpAccounts() (any, error) {
 				x.Command = "ay run " + pname
 			}
 		}
+		x.Families, _ = a.familyCommands(key)
 		out.Accounts = append(out.Accounts, x)
 	}
 	for _, n := range c.SyncedProfiles() {
@@ -135,7 +137,7 @@ func (a *app) mcpAccounts() (any, error) {
 		}
 		out.Given = append(out.Given, x)
 	}
-	out.Notes = a.syncNotes(c)
+	out.Notes = append(a.syncNotes(c), familyNotes(c)...)
 	return out, nil
 }
 

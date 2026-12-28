@@ -127,9 +127,9 @@ func TestMCPAccountTools(t *testing.T) {
 
 func TestMCPToolHints(t *testing.T) {
 	for _, x := range mcpTools() {
-		set := strings.HasSuffix(x.Name, "_set")
+		set := strings.HasSuffix(x.Name, "_set") || x.Name == "command_rename" || x.Name == "sync"
 		if x.Annotations["readOnlyHint"] != !set || set && x.Annotations["idempotentHint"] != true ||
-			slices.Contains([]string{"models_set", "default_set"}, x.Name) && x.Annotations["destructiveHint"] != true {
+			slices.Contains([]string{"models_set", "default_set", "family_set", "command_rename"}, x.Name) && x.Annotations["destructiveHint"] != true {
 			t.Errorf("%s: %v", x.Name, x.Annotations)
 		}
 	}
