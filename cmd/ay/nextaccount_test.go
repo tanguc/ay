@@ -75,7 +75,7 @@ func TestSecondClaudeAccountAsks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := plan.Env; !strings.HasPrefix(e["ANTHROPIC_AUTH_TOKEN"], "sk-made-") || e["ANTHROPIC_MODEL"] != "claude-opus-5-5" {
+	if e := plan.Env; !strings.HasPrefix(e["ANTHROPIC_AUTH_TOKEN"], "sk-made-") || startsOn(e) != "claude-opus-5-5" {
 		t.Error("the start does not use the key of its own, or no model")
 	}
 

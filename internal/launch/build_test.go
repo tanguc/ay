@@ -144,7 +144,7 @@ func TestModelsAlwaysSet(t *testing.T) {
 		"ANTHROPIC_DEFAULT_OPUS_MODEL":   "zai/glm-5.2",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL": "zai/glm-5.2",
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL":  "zai/glm-5.2",
-		"ANTHROPIC_MODEL":                "zai/glm-5.2",
+		"ANTHROPIC_MODEL":                "opus",
 	})
 	p = f.build(t, "claude", map[string]string{"AY_ACCOUNT_LOGIN": "0"})
 	expectEnv(t, p, map[string]string{
@@ -160,6 +160,19 @@ func TestModelsAlwaysSet(t *testing.T) {
 	})
 	p = f.build(t, "claude-team", map[string]string{"AY_ACCOUNT_LOGIN": "0"})
 	expectEnv(t, p, map[string]string{"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5-team"})
+}
+
+// a start model that is in a slot is named by the slot, or /model shows it twice
+func TestStartRow(t *testing.T) {
+	env := map[string]string{
+		"ANTHROPIC_DEFAULT_OPUS_MODEL": "x/a", "ANTHROPIC_DEFAULT_FABLE_MODEL": "x/b",
+		"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-5-5", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "x/a",
+	}
+	for id, want := range map[string]string{"x/a": "opus", "x/b": "fable", "x/c": "x/c", "claude-opus-5-5": "claude-opus-5-5"} {
+		if got := startRow(id, env); got != want {
+			t.Errorf("%s starts as %q, want %q", id, got, want)
+		}
+	}
 }
 
 // rule 2
@@ -227,19 +240,19 @@ func TestWindowEnvVars(t *testing.T) {
 func TestOneMBoundary(t *testing.T) {
 	f := setup(t)
 	p := f.build(t, "at180", nil)
-	expectEnv(t, p, map[string]string{"ANTHROPIC_MODEL": "m", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "m"})
+	expectEnv(t, p, map[string]string{"ANTHROPIC_MODEL": "opus", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "m"})
 	p = f.build(t, "at180001", nil)
 	expectEnv(t, p, map[string]string{
-		"ANTHROPIC_MODEL":                "m[1m]",
+		"ANTHROPIC_MODEL":                "opus",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL":   "m[1m]",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL": "m[1m]",
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL":  "m[1m]",
 	})
 	p = f.build(t, "codex", nil)
-	expectEnv(t, p, map[string]string{"ANTHROPIC_DEFAULT_OPUS_MODEL": "gpt-terra[1m]", "ANTHROPIC_MODEL": "gpt-luna[1m]"})
+	expectEnv(t, p, map[string]string{"ANTHROPIC_DEFAULT_OPUS_MODEL": "gpt-terra[1m]", "ANTHROPIC_DEFAULT_SONNET_MODEL": "gpt-luna[1m]", "ANTHROPIC_MODEL": "sonnet"})
 	// ids that already carry [1m] are not doubled
 	p = f.build(t, "glm", map[string]string{"CC_ZAI_WINDOW": "500000"})
-	expectEnv(t, p, map[string]string{"ANTHROPIC_MODEL": "zai/glm-5.2[1m]"})
+	expectEnv(t, p, map[string]string{"ANTHROPIC_MODEL": "opus", "ANTHROPIC_DEFAULT_OPUS_MODEL": "zai/glm-5.2[1m]"})
 }
 
 // rule 4
@@ -475,7 +488,7 @@ func TestAliasOf(t *testing.T) {
 	if p.Profile != "glm" || p.Notices[0] != "old-name is now glm" {
 		t.Errorf("%s %v", p.Profile, p.Notices)
 	}
-	expectEnv(t, p, map[string]string{"ANTHROPIC_MODEL": "zai/glm-5.2"})
+	expectEnv(t, p, map[string]string{"ANTHROPIC_MODEL": "opus", "ANTHROPIC_DEFAULT_OPUS_MODEL": "zai/glm-5.2"})
 	if _, err := f.try("nope", nil); err == nil || !config.IsUsage(err) {
 		t.Errorf("unknown profile: %v", err)
 	}

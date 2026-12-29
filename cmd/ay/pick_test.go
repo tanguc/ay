@@ -57,8 +57,8 @@ func TestPickRunsThePickedProfile(t *testing.T) {
 			t.Fatalf("%v: exit %d: %s", args, code, h.errOut.String())
 		}
 		env := h.plan.Env
-		if env["AY_PROFILE"] != "slow" || env["AY_PICKED_FROM"] != "home" || env["AY_LABEL"] != "Slow" || env["WHICH"] != "slow" || env["ANTHROPIC_MODEL"] != "slow-model" {
-			t.Errorf("%v: env PROFILE=%q FROM=%q LABEL=%q WHICH=%q MODEL=%q", args, env["AY_PROFILE"], env["AY_PICKED_FROM"], env["AY_LABEL"], env["WHICH"], env["ANTHROPIC_MODEL"])
+		if env["AY_PROFILE"] != "slow" || env["AY_PICKED_FROM"] != "home" || env["AY_LABEL"] != "Slow" || env["WHICH"] != "slow" || startsOn(env) != "slow-model" {
+			t.Errorf("%v: env PROFILE=%q FROM=%q LABEL=%q WHICH=%q MODEL=%q", args, env["AY_PROFILE"], env["AY_PICKED_FROM"], env["AY_LABEL"], env["WHICH"], startsOn(env))
 		}
 		argv := h.plan.Argv
 		if !reflect.DeepEqual(argv[len(argv)-2:], []string{"-p", "hi"}) {

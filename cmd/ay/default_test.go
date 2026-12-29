@@ -41,7 +41,7 @@ func TestNoArgsRunsDefault(t *testing.T) {
 	if code := h.app.main(nil); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.errOut.String())
 	}
-	if h.plan == nil || h.plan.Profile != "glm" || h.plan.Env["ANTHROPIC_MODEL"] != "zai/glm-5.2" {
+	if h.plan == nil || h.plan.Profile != "glm" || startsOn(h.plan.Env) != "zai/glm-5.2" {
 		t.Errorf("plan %+v", h.plan)
 	}
 	if got := strings.Join(own(h.plan.Argv), " "); got != "claude" {

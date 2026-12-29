@@ -91,6 +91,21 @@ func tierVar(tier, suffix string) string {
 	return "ANTHROPIC_DEFAULT_" + strings.ToUpper(tier) + "_MODEL" + suffix
 }
 
+// startRow is the slot that holds the start model, or the id itself. Claude
+// Code finds its own models among the rows of /model, but adds a row "Custom
+// model" for any other id, even when a slot has it.
+func startRow(id string, env map[string]string) string {
+	if strings.HasPrefix(id, "claude-") {
+		return id
+	}
+	for _, t := range []string{"opus", "fable", "sonnet", "haiku"} { // as /model lists them
+		if env[tierVar(t, "")] == id {
+			return t
+		}
+	}
+	return id
+}
+
 // extraVar is the row of /model besides the slots.
 const extraVar = "ANTHROPIC_CUSTOM_MODEL_OPTION"
 
@@ -341,7 +356,7 @@ func Build(in Input) (*Plan, error) {
 		}
 		id = with1M(id, window)
 		if t == "main" {
-			child["ANTHROPIC_MODEL"] = id
+			child["ANTHROPIC_MODEL"] = startRow(id, child)
 		} else {
 			child[tierVar(t, "")] = id
 		}

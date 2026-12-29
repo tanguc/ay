@@ -104,8 +104,8 @@ func TestRunAliasOf(t *testing.T) {
 	if !strings.Contains(h.errOut.String(), "old-name is now glm") {
 		t.Errorf("stderr %q", h.errOut.String())
 	}
-	if h.plan.Profile != "glm" || h.plan.Env["ANTHROPIC_MODEL"] != "zai/glm-5.2[1m]" {
-		t.Errorf("plan %s %v", h.plan.Profile, h.plan.Env["ANTHROPIC_MODEL"])
+	if h.plan.Profile != "glm" || startsOn(h.plan.Env) != "zai/glm-5.2[1m]" {
+		t.Errorf("plan %s %v", h.plan.Profile, startsOn(h.plan.Env))
 	}
 	if got := strings.Join(h.plan.Argv, " "); got != "claude -p hi" {
 		t.Errorf("argv %q", got)
@@ -257,4 +257,13 @@ func TestConfigLocations(t *testing.T) {
 	if code, errOut := list(t.TempDir(), map[string]string{"AY_CONFIG": other}); code != 0 {
 		t.Errorf("AY_CONFIG: exit %d: %s", code, errOut)
 	}
+}
+
+// startsOn is the model a session starts on: a slot name stands for the model in it.
+func startsOn(env map[string]string) string {
+	m := env["ANTHROPIC_MODEL"]
+	if id := env["ANTHROPIC_DEFAULT_"+strings.ToUpper(m)+"_MODEL"]; id != "" {
+		return id
+	}
+	return m
 }

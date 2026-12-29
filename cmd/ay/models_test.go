@@ -104,8 +104,8 @@ func TestModelsOfAClaudeAccount(t *testing.T) {
 	p.edit(t, "opus: claude-opus-5-5", "opus: claude-opus-5-4")
 	p.login(t, "home", "home@example.com")
 	p.ok(t, false, "", "claude-home")
-	if e := p.plan.Env; e["ANTHROPIC_MODEL"] != "claude-opus-5-6" || e["ANTHROPIC_DEFAULT_SONNET_MODEL"] != "claude-sonnet-5-6" {
-		t.Errorf("runs %s and %s", e["ANTHROPIC_MODEL"], e["ANTHROPIC_DEFAULT_SONNET_MODEL"])
+	if e := p.plan.Env; startsOn(e) != "claude-opus-5-6" || e["ANTHROPIC_DEFAULT_SONNET_MODEL"] != "claude-sonnet-5-6" {
+		t.Errorf("runs %s and %s", startsOn(e), e["ANTHROPIC_DEFAULT_SONNET_MODEL"])
 	}
 	p.edit(t, "opus: claude-opus-5-4", "opus: claude-opus-5-5")
 	p.ok(t, false, "", "models", "home", "--opus", "default", "--fable", "none")

@@ -146,8 +146,8 @@ func TestLoginSetsUpPinProfileAndAliases(t *testing.T) {
 	if code := p.app.main([]string{"run", "claude-work"}); code != 0 {
 		t.Fatalf("run exit %d: %s", code, p.errOut.String())
 	}
-	if p.plan.Env["ANTHROPIC_AUTH_TOKEN"] != pinKey || p.plan.Env["ANTHROPIC_MODEL"] != "claude-opus-5-5" {
-		t.Errorf("run env token=%v model=%v", p.plan.Env["ANTHROPIC_AUTH_TOKEN"] == pinKey, p.plan.Env["ANTHROPIC_MODEL"])
+	if p.plan.Env["ANTHROPIC_AUTH_TOKEN"] != pinKey || startsOn(p.plan.Env) != "claude-opus-5-5" {
+		t.Errorf("run env token=%v model=%v", p.plan.Env["ANTHROPIC_AUTH_TOKEN"] == pinKey, startsOn(p.plan.Env))
 	}
 
 	// running login again keeps the key and writes nothing

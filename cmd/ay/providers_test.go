@@ -116,9 +116,9 @@ func TestLoginEveryProvider(t *testing.T) {
 					t.Fatalf("%s: exit %d: %s", argv0, code, p.errOut.String())
 				}
 				env := p.plan.Env
-				if p.plan.Profile != tc.profile || env["ANTHROPIC_AUTH_TOKEN"] != pinKey || env["ANTHROPIC_MODEL"] != tc.main ||
+				if p.plan.Profile != tc.profile || env["ANTHROPIC_AUTH_TOKEN"] != pinKey || startsOn(env) != tc.main ||
 					env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] != tc.haiku || env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] != tc.window {
-					t.Errorf("%s: %s main %s haiku %s window %s", argv0, p.plan.Profile, env["ANTHROPIC_MODEL"], env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
+					t.Errorf("%s: %s main %s haiku %s window %s", argv0, p.plan.Profile, startsOn(env), env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
 				}
 				if n := env["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"]; !strings.HasSuffix(n, "(foo)") {
 					t.Errorf("picker label %q", n)
@@ -283,7 +283,7 @@ func TestHandWrittenProfileWins(t *testing.T) {
 		t.Errorf("took ay-codex:\n%s", out)
 	}
 	p.ok(t, false, "", "codex")
-	if p.plan.Env["ANTHROPIC_MODEL"] != "my-model" {
+	if startsOn(p.plan.Env) != "my-model" {
 		t.Errorf("ay codex ran %s", p.plan.Profile)
 	}
 }
@@ -320,8 +320,8 @@ func TestLoginNoKnownModels(t *testing.T) {
 	p.gw.Models[codexFile] = []string{"gpt-9-nova"}
 	want(t, p.ok(t, false, "", "login", "codex-foo"), "profile codex-foo now uses the pin key", "the account does not list gpt-9-old; choose others with ay models codex-foo", "\nrun: ay-codex-foo")
 	p.ok(t, false, "", "codex-foo")
-	if p.plan.Env["ANTHROPIC_MODEL"] != "gpt-9-nova" {
-		t.Errorf("model %s", p.plan.Env["ANTHROPIC_MODEL"])
+	if startsOn(p.plan.Env) != "gpt-9-nova" {
+		t.Errorf("model %s", startsOn(p.plan.Env))
 	}
 }
 
@@ -453,7 +453,7 @@ func TestOwnClaudeProfileKeepsItsCommand(t *testing.T) {
 	p.login(t, "home", "home@example.com")
 	p.ok(t, false, "", "links")
 	p.ok(t, false, "", "claude")
-	if !p.has("ay-claude") || p.plan.Env["ANTHROPIC_MODEL"] != "my-model" {
+	if !p.has("ay-claude") || startsOn(p.plan.Env) != "my-model" {
 		t.Errorf("ay-claude there: %v, ran %s", p.has("ay-claude"), p.plan.Profile)
 	}
 }

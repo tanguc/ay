@@ -80,13 +80,13 @@ func TestLoginMakesFamilyCommands(t *testing.T) {
 		t.Errorf("%d pins, %d keys, profiles %v", len(p.pins(t)), len(clientKeys(p)), c.ProfileNames())
 	}
 	own := p.env(t, "ay-copilot-amy")
-	if own["ANTHROPIC_DEFAULT_FABLE_MODEL"] != "" || own["ANTHROPIC_MODEL"] != "copilot/claude-sonnet-5.5[1m]" {
+	if own["ANTHROPIC_DEFAULT_FABLE_MODEL"] != "" || startsOn(own) != "copilot/claude-sonnet-5.5[1m]" {
 		t.Errorf("the account's own command changed: %v", own)
 	}
 	e := p.env(t, "ay-copilot-amy-gemini")
 	for k, v := range map[string]string{
 		"ANTHROPIC_AUTH_TOKEN": own["ANTHROPIC_AUTH_TOKEN"], "AY_PROFILE": "copilot-amy-gemini", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "190000",
-		"ANTHROPIC_MODEL": "copilot/gemini-4-neon[1m]", "ANTHROPIC_DEFAULT_OPUS_MODEL": "copilot/gemini-4-carbon[1m]", "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "Gemini 4 Carbon (amy)",
+		"ANTHROPIC_MODEL": "sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL": "copilot/gemini-4-neon[1m]", "ANTHROPIC_DEFAULT_OPUS_MODEL": "copilot/gemini-4-carbon[1m]", "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "Gemini 4 Carbon (amy)",
 		"ANTHROPIC_DEFAULT_FABLE_MODEL": "copilot/gemini-4-carbon[1m]", "ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION": "the same model again, Claude Code always has this row",
 	} {
 		if e[k] != v {
@@ -181,7 +181,7 @@ func TestFamilyChangesStay(t *testing.T) {
 	want(t, cfg, "    families:\n      gpt:\n        models:\n          extra: copilot/gpt-5.3-codex\n          main: opus\n          opus: copilot/gpt-6-sol\n        name: gpt6\n")
 
 	e := p.env(t, "ay-gpt6")
-	if e["ANTHROPIC_MODEL"] != "copilot/gpt-6-sol[1m]" || e["ANTHROPIC_CUSTOM_MODEL_OPTION"] != "copilot/gpt-5.3-codex[1m]" || e["ANTHROPIC_CUSTOM_MODEL_OPTION_NAME"] != "GPT-5.3 Codex (amy)" {
+	if startsOn(e) != "copilot/gpt-6-sol[1m]" || e["ANTHROPIC_CUSTOM_MODEL_OPTION"] != "copilot/gpt-5.3-codex[1m]" || e["ANTHROPIC_CUSTOM_MODEL_OPTION_NAME"] != "GPT-5.3 Codex (amy)" {
 		t.Errorf("env %v", e)
 	}
 	// a session that starts another one does not hand its extra row on
@@ -225,7 +225,7 @@ func TestFamiliesByHand(t *testing.T) {
 	p := newMixed(t)
 	p.edit(t, "    user: amy\n", "    user: amy\n    families:\n      # luna is enough\n      GPT: {models: {opus: gpt-6-luna, sonnet: copilot/gpt-6-luna}}\n      claude: {name: opus} # short\n")
 	p.edit(t, "profiles:\n", "families:\n  - {name: Small, match: [\"*-haiku-*\", \"*-luna\"]}\nprofiles:\n")
-	if e := p.env(t, "ay-copilot-amy-gpt"); e["ANTHROPIC_MODEL"] != "copilot/gpt-6-luna[1m]" || e["ANTHROPIC_DEFAULT_FABLE_MODEL"] != "copilot/gpt-6.2-astra[1m]" {
+	if e := p.env(t, "ay-copilot-amy-gpt"); startsOn(e) != "copilot/gpt-6-luna[1m]" || e["ANTHROPIC_DEFAULT_FABLE_MODEL"] != "copilot/gpt-6.2-astra[1m]" {
 		t.Errorf("env %v", e)
 	}
 	cfg := p.configText(t)
@@ -264,8 +264,8 @@ func TestFamilyNamesInUse(t *testing.T) {
 	out := p.ok(t, false, "", "login", "--provider", "copilot")
 	want(t, out, "note: copilot-amy: no command for its GPT models: there is a profile copilot-amy-gpt already. To give it another name, type: ay models copilot-amy-gpt --name <name>",
 		"no ay-copilot-amy-gemini command: ", "is a directory", "ay-copilot-amy-gpt         no command: there is a profile copilot-amy-gpt already")
-	if e := p.env(t, "ay-copilot-amy-gpt"); e["ANTHROPIC_MODEL"] != "mine" {
-		t.Errorf("the profile runs %s", e["ANTHROPIC_MODEL"])
+	if e := p.env(t, "ay-copilot-amy-gpt"); startsOn(e) != "mine" {
+		t.Errorf("the profile runs %s", startsOn(e))
 	}
 	if st, err := os.Lstat(p.bin("ay-copilot-amy-gemini")); err != nil || !st.IsDir() {
 		t.Error("somebody's own file is gone")

@@ -164,7 +164,7 @@ profiles:
 
 Ported from the zsh wrappers, each covered by a test.
 
-1. **Models.** `ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`, `_HAIKU_` and `ANTHROPIC_MODEL` (main) are always set; `_FABLE_` when the profile has a fable model (`models.fable`, `model:`, or `account_models` with `claude_models.fable`). `main` defaults to `opus`. `model:` fills all five.
+1. **Models.** `ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`, `_HAIKU_` and `ANTHROPIC_MODEL` (main) are always set; `_FABLE_` when the profile has a fable model (`models.fable`, `model:`, or `account_models` with `claude_models.fable`). `main` defaults to `opus`. `model:` fills all five. When the start model is not a Claude id and a slot has it, `ANTHROPIC_MODEL` is the name of that slot: Claude Code adds a second row, "Custom model", for an id it doesn't know.
 2. **Window.** `window` is the default; `window_env` names an env var that overrides it. The value must be digits; above `max_window` it is clamped with a warning; below `window_min` or above `max_window` with `window_min` set it is an error. Sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (`autocompact_pct`, default 80). No window configured: neither is set.
 3. **[1m].** When the window is above 180000, every model id that lacks `[1m]` gets it (Claude Code caps unknown models near 180K otherwise). At or below, ids are left as written.
 4. **Picker labels.** `label`/`description` fill every set slot's `ANTHROPIC_DEFAULT_<TIER>_MODEL_NAME` and `_DESCRIPTION`; `names.<tier>` overrides per slot. A profile with an `account` instead gets `Opus 5.6 (<label>)` names from each slot's model id (`[1m]` dropped; `claude_models` ids for `account_models`), the label falling back to the pool, then the account name.
