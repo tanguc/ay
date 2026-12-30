@@ -73,7 +73,7 @@ const (
 	PasteCallback = "If the last page doesn't load there, copy its address and paste it here."
 	Pasted        = "Got the address, finishing. This can take 15 seconds."
 	Waiting       = "Waiting for you to sign in..."
-	OpenKey       = "Enter to open it here, "
+	OpenKey       = "Press Enter to open it in your browser."
 	WaitKeys      = "Left to go back, Ctrl-C to leave"
 	WaitKeysOnly  = "Ctrl-C to leave"
 )
@@ -197,7 +197,7 @@ const (
 	SignOut     = "Sign account %s out of gateway %s? Its key belongs to scope %s: every other program that uses this key loses the account too."
 	KeyStays    = "Nothing was removed."
 	PauseKey    = "Pause key %s on gateway %s? Whoever uses it is refused until you run ay key resume %s."
-	RenewKey    = "Give key %s on gateway %s a new key? The old one stops working at once; ay key renew %s --overlap 7d lets it work a week longer."
+	RenewKey    = "Give key %s on gateway %s a new key? The old one stops working at once; without --overlap none it works 7 more days."
 	LimitKey    = "Change the rules of key %s on gateway %s? With them %s."
 	KeySame     = "Nothing was changed."
 	KeyOnce     = "This is the only time ay shows the key:"

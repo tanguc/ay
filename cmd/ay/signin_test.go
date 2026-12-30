@@ -110,7 +110,7 @@ func TestLoginOnATerminal(t *testing.T) {
 	}
 	s.keys(kEnter)
 	s.see("Waiting for you to sign in...")
-	s.see("Enter to open it here")
+	s.see("Press Enter to open it in your browser.")
 	if got := p.read(t, "opened"); got != "" {
 		t.Errorf("opened %q before Enter", got)
 	}

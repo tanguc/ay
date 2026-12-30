@@ -794,7 +794,7 @@ func (l *Login) View() tea.View {
 			keys = texts.WaitKeysOnly
 		}
 		if l.OpenLink != nil && l.OnWait == nil {
-			keys = texts.OpenKey + keys
+			add(Paint(Bold, texts.OpenKey))
 		}
 		add(wait, Paint(Faint, keys))
 		if l.OnWait != nil {
