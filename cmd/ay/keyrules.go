@@ -48,15 +48,21 @@ func parseCount(flag, v string) (int64, error) {
 	return int64(n), nil
 }
 
-// parseOverlap reads 7d, 12h or 90m.
+// keyDays is how long a new key works, as in the back office.
+const keyDays = 90
+
+// parseOverlap reads 7d, 12h, 90m or none.
 func parseOverlap(v string) (time.Duration, error) {
+	if v == "none" {
+		return 0, nil
+	}
 	d, err := time.ParseDuration(v)
 	if m := daysRe.FindStringSubmatch(v); m != nil {
 		n, _ := strconv.Atoi(m[1])
 		d, err = time.Duration(n)*24*time.Hour, nil
 	}
 	if err != nil || d < time.Minute || d > maxOverlap || d%time.Minute != 0 {
-		return 0, config.Usagef("--overlap %s: give a time like 7d or 12h, 90d at most", v)
+		return 0, config.Usagef("--overlap %s: give a time like 7d or 12h, 90d at most, or none", v)
 	}
 	return d, nil
 }
@@ -185,14 +191,11 @@ func (a *app) keyResume(c *config.Config, o keyOpts) error {
 func minuteOf(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
 
 func (a *app) keyRenew(c *config.Config, o keyOpts) error {
-	var overlap time.Duration
-	var err error
-	if o.overlap != "" {
-		if overlap, err = parseOverlap(o.overlap); err != nil {
-			return err
-		}
+	overlap, err := parseOverlap(cmp.Or(o.overlap, "7d"))
+	if err != nil {
+		return err
 	}
-	g, _, err := a.ruleKey(c, o)
+	g, x, err := a.ruleKey(c, o)
 	if err != nil {
 		return err
 	}
@@ -201,7 +204,7 @@ func (a *app) keyRenew(c *config.Config, o keyOpts) error {
 	}
 	pin := g.view.Pins[o.name]
 	if overlap == 0 {
-		if err := a.stops(c, g, o, fmt.Sprintf(texts.RenewKey, o.name, g.name, o.name)); err != nil {
+		if err := a.stops(c, g, o, fmt.Sprintf(texts.RenewKey, o.name, g.name)); err != nil {
 			return err
 		}
 	}
@@ -215,6 +218,9 @@ func (a *app) keyRenew(c *config.Config, o keyOpts) error {
 	}
 	sum := gateway.KeySum(key)
 	fmt.Fprintf(a.stderr, "key %s renewed on gateway %s, key sha256 %s...; %s\n", o.name, g.name, sum[:8], until)
+	if r := x.Rules; r != nil && r.ExpiresAt != nil {
+		fmt.Fprintf(a.stderr, "the new one ends on %s, as before; ay key limits %s --expires <date> changes that\n", minuteOf(*r.ExpiresAt), o.name)
+	}
 
 	gw := c.Gateways[g.name]
 	if r := a.remote(gw, nil); r != nil {

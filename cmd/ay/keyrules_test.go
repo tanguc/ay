@@ -25,7 +25,7 @@ func newRulesHarness(t *testing.T) (p *pinHarness, bot, work string) {
 	if p.login(t, "work", "me@example.com") != 0 {
 		t.Fatal(p.errOut.String())
 	}
-	if p.run(t, false, "", "key", "add", "bot", "--accounts", "home") != 0 {
+	if p.run(t, false, "", "key", "add", "bot", "--accounts", "home", "--expires", "none") != 0 {
 		t.Fatal(p.errOut.String())
 	}
 	keys := clientKeys(p)
@@ -75,7 +75,7 @@ func TestKeyPauseAndResume(t *testing.T) {
 
 func TestKeyRenew(t *testing.T) {
 	p, bot, work := newRulesHarness(t)
-	p.key(t, 2, "renew bot", "add --yes")
+	p.key(t, 2, "renew bot --overlap none", "add --yes")
 	p.key(t, 0, "renew bot --overlap 7d", "key bot renewed on gateway main, key sha256 ", "the old one works until "+at(time.Now().AddDate(0, 0, 7))[:10], "only time ay shows the key")
 	key := strings.TrimSpace(p.out.String())
 	if !strings.HasPrefix(key, "sk-new") || strings.Contains(p.errOut.String(), key) || p.gw.Bodies[0] != `{"overlap_minutes":10080}` {
@@ -83,7 +83,7 @@ func TestKeyRenew(t *testing.T) {
 	}
 	p.key(t, 1, "renew bot --overlap 7d", "a key it was renewed from still works")
 	p.key(t, 0, "list", "(old key, works until ")
-	p.key(t, 0, "renew bot --yes", "the old one does not work any more")
+	p.key(t, 0, "renew bot --overlap none --yes", "the old one does not work any more")
 	if strings.Contains(fmt.Sprint(p.gw.Config()), bot) || strings.TrimSpace(p.out.String()) == key {
 		t.Error("the old keys are still there")
 	}
@@ -91,7 +91,7 @@ func TestKeyRenew(t *testing.T) {
 	// the key of a profile stays inside: only the hash in ay's config changes
 	path := filepath.Join(p.dir, "config.yaml")
 	os.WriteFile(path, []byte(p.configText(t)+"  mine: {model: m, key_sha256: "+gateway.KeySum(work)+"}\n"), 0o600)
-	for _, args := range []string{"renew work --overlap 12h", "renew work --yes"} {
+	for _, args := range []string{"renew work --overlap 12h", "renew work --overlap none --yes"} {
 		p.key(t, 0, args, "profile claude-work now uses the new key", "profile mine now uses the new key")
 		if p.out.Len() > 0 || strings.Contains(p.errOut.String(), "sk-new") {
 			t.Errorf("%s: the key is printed", args)
@@ -107,21 +107,51 @@ func TestKeyRenew(t *testing.T) {
 	// ay's config cannot be written: the way out is in the message
 	os.Chmod(path, 0o400)
 	os.Chmod(p.dir, 0o500)
-	p.key(t, 1, "renew work --yes", "the gateway has the new key, but profile claude-work still has the old one", "run ay login claude-work")
+	p.key(t, 1, "renew work --overlap none --yes", "the gateway has the new key, but profile claude-work still has the old one", "run ay login claude-work")
 	os.Chmod(p.dir, 0o700)
 	os.Chmod(path, 0o600)
 
 	p.gw.Set("plugins/configs/account-scope/enabled", false)
-	p.key(t, 1, "renew bot --yes", "account_scope_inactive")
-	for _, bad := range []string{"0", "none", "91d", "30s", "-1h", "soon"} {
+	p.key(t, 1, "renew bot --overlap none --yes", "account_scope_inactive")
+	for _, bad := range []string{"0", "91d", "30s", "-1h", "soon"} {
 		p.key(t, 2, "renew bot --overlap "+bad, "give a time like 7d or 12h, 90d at most")
 	}
+}
+
+// a new key ends after 90 days, and its old one after 7, as in the back office
+func TestKeyDefaults(t *testing.T) {
+	p, bot, _ := newRulesHarness(t)
+	end := time.Now().AddDate(0, 0, 90).Format("2006-01-02")
+	p.key(t, 0, "add app --accounts home", "it works until the end of "+end, "ay key limits app --expires none")
+	app := strings.TrimSpace(p.out.String())
+	p.key(t, 0, "limits app", "expires              "+end+" 23:59")
+	p.key(t, 0, "renew app", "the old one works until "+at(time.Now().AddDate(0, 0, 7))[:10], "the new one ends on "+end+" 23:59, as before")
+	if !strings.Contains(fmt.Sprint(p.gw.Config()), app) {
+		t.Error("the old key is gone at once")
+	}
+	p.key(t, 1, "renew app", "renew with --overlap none to end both now")
+	p.key(t, 0, "renew app --overlap none --yes", "the old one does not work any more")
+	if strings.Contains(fmt.Sprint(p.gw.Config()), app) {
+		t.Error("the old key still works")
+	}
+	p.key(t, 0, "renew bot", "the old one works until ")
+	if !strings.Contains(fmt.Sprint(p.gw.Config()), bot) || strings.Contains(p.errOut.String(), "the new one ends") {
+		t.Error(p.errOut.String())
+	}
+	p.key(t, 0, "add day --accounts home --expires 2099-01-31", "until the end of 2099-01-31")
+	p.key(t, 2, "add bad --accounts home --expires 2020-01-31", "is in the past")
+	p.key(t, 2, "add bad --accounts home --expires soon", "give a day like 2027-01-31, or none")
+
+	// a gateway without rules: the key is made, and its missing end is said
+	p.gw.NoRules = true
+	p.key(t, 0, "add old --accounts home", "it has no end date", "only time ay shows the key")
+	p.key(t, 1, "add old2 --accounts home --expires 2099-01-31", "only time ay shows the key", "the key works, but has no end date")
 }
 
 func TestKeyRenewLost(t *testing.T) {
 	p, _, _ := newRulesHarness(t)
 	p.app.stdout = brokenPipe{}
-	p.key(t, 1, "renew bot --yes", "could not be printed (broken pipe); run ay key renew bot again")
+	p.key(t, 1, "renew bot --overlap none --yes", "could not be printed (broken pipe); run ay key renew bot again")
 }
 
 // without the gateway's config on this machine the profile reads its key from
@@ -131,7 +161,7 @@ func TestKeyRenewForAVariable(t *testing.T) {
 	path := filepath.Join(p.dir, "config.yaml")
 	os.WriteFile(path, []byte(p.configText(t)+"  mine: {model: m, key_env: MY_KEY}\n"), 0o600)
 	p.app.env["MY_KEY"] = bot
-	p.key(t, 0, "renew bot --yes", "profile mine reads its key from $MY_KEY: put the new one there", "sk-new")
+	p.key(t, 0, "renew bot --overlap none --yes", "profile mine reads its key from $MY_KEY: put the new one there", "sk-new")
 }
 
 func TestKeyLimits(t *testing.T) {
@@ -204,7 +234,7 @@ func TestKeyRulesRefused(t *testing.T) {
 		p, _, _ := newRulesHarness(t)
 		set(p.gw)
 		before := p.gw.Config()
-		for _, args := range []string{"pause bot --yes", "resume bot", "renew bot --yes", "renew bot --overlap 7d", "limits bot", "limits bot --per-day 5M"} {
+		for _, args := range []string{"pause bot --yes", "resume bot", "renew bot --overlap none --yes", "renew bot --overlap 7d", "limits bot", "limits bot --per-day 5M"} {
 			p.key(t, 1, args, "ay: gateway main "+old)
 		}
 		if len(p.gw.Bodies) != 0 || !reflect.DeepEqual(p.gw.Config(), before) {
@@ -216,7 +246,7 @@ func TestKeyRulesRefused(t *testing.T) {
 func TestRemoteKeyRenew(t *testing.T) {
 	r := newRemoteHarness(t, remoteCfg)
 	writeCred(t, r.auth, "claude-me@acme.example.json", "me@acme.example", "tok-new", time.Hour)
-	if r.run(t, "claude-work") != 0 || r.run(t, "key", "renew", "work", "--yes") != 0 {
+	if r.run(t, "claude-work") != 0 || r.run(t, "key", "renew", "work", "--overlap", "none", "--yes") != 0 {
 		t.Fatal(r.errOut.String())
 	}
 	if code := r.run(t, "claude-work"); code != 0 || strings.Contains(strings.Join(r.asked, " "), "access/") {

@@ -19,7 +19,7 @@ import (
 	"github.com/tanguc/ay/internal/texts"
 )
 
-const keyUsage = `usage: ay key add <name> --accounts a,b [--gateway g]
+const keyUsage = `usage: ay key add <name> --accounts a,b [--expires 2027-01-31] [--gateway g]
        ay key list [--gateway g]
        ay key remove <name> [--gateway g] [--yes]
        ay key pause <name> [--gateway g] [--yes]
@@ -40,7 +40,7 @@ func parseKeyArgs(cmd string, args []string) (keyOpts, error) {
 	own := map[string]*string{}
 	switch cmd {
 	case "add":
-		own["--accounts"] = &o.accounts
+		own["--accounts"], own["--expires"] = &o.accounts, &o.expires
 	case "renew":
 		own["--overlap"] = &o.overlap
 	case "limits":
@@ -160,6 +160,14 @@ func (a *app) keyAdd(c *config.Config, o keyOpts) error {
 	if err := pins.KeyName(o.name); err != nil {
 		return config.Usagef("%v", err)
 	}
+	asked := o.expires != ""
+	if !asked {
+		o.expires = a.now().AddDate(0, 0, keyDays).Format("2006-01-02")
+	}
+	end, err := parseLimits(keyOpts{name: o.name, expires: o.expires}, a.now())
+	if err != nil {
+		return err
+	}
 	for _, k := range c.AccountNames() {
 		if n, err := pins.PinName(k); err == nil && n == o.name {
 			return config.Usagef("key name %s is the one ay login uses for account %s, pick another", o.name, k)
@@ -248,9 +256,23 @@ func (a *app) keyAdd(c *config.Config, o keyOpts) error {
 	if pin.Scope != "" {
 		fmt.Fprintf(a.stderr, "its pin is in account-scope scope %s\n", pin.Scope)
 	}
+	// the key is there by now, so it is shown whatever happens to its end
+	var noEnd error
+	if end["expires_at"] != nil {
+		switch _, noEnd = m.SetRules(o.name, end); {
+		case noEnd == nil:
+			fmt.Fprintf(a.stderr, "it works until the end of %s; ay key limits %s --expires none takes that away\n", o.expires, o.name)
+		case !asked && errors.Is(noEnd, gateway.ErrNoRules):
+			fmt.Fprintln(a.stderr, "it has no end date: the gateway is too old for one")
+			noEnd = nil
+		}
+	}
 	fmt.Fprintln(a.stderr, texts.KeyOnce)
 	if _, err := fmt.Fprintln(a.stdout, res.Key); err != nil {
 		return fmt.Errorf("the key could not be printed (%w); run ay key remove %s and add it again", err, o.name)
+	}
+	if noEnd != nil {
+		return fmt.Errorf("the key works, but has no end date: %w", keyErr(keyGateway{name: gwName}, o.name, noEnd))
 	}
 	return nil
 }

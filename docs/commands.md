@@ -17,11 +17,11 @@
 | `ay models <family command> [--opus m] ... [--extra m] [--name n]` | change the command of one model family, such as `ay-copilot-work-gpt` (see [Commands per model family](#commands-per-model-family)) |
 | `ay catalog [model]` | show the model families `ay` knows and what it adds to the system prompt for each, or the family and the text for one model (see [The model catalog](#the-model-catalog)) |
 | `ay logout <account>` | remove the account's pin key, pin, profile, command and aliases (the credential stays); for an [account bound by a scope](accounts.md#accounts-bound-by-a-scope), only its login |
-| `ay key add <name> --accounts a,b [--gateway g]` | make a client key that reaches only these accounts, and print it once (see [Client keys](#client-keys)) |
+| `ay key add <name> --accounts a,b [--expires 2027-01-31] [--gateway g]` | make a client key that reaches only these accounts, and print it once. It works for 90 days unless you say otherwise (see [Client keys](#client-keys)) |
 | `ay key list [--gateway g]` | the client keys, the accounts each one reaches and the start of its SHA-256 |
 | `ay key remove <name> [--gateway g] [--yes]` | remove a client key and its pin; asks first, `--yes` skips the question |
 | `ay key pause <name>`, `ay key resume <name>` | stop a client key for a while, and let it work again (see [Rules for a key](#rules-for-a-key)); a pause asks first |
-| `ay key renew <name> [--overlap 7d]` | give a client key a new value and print it once; the old one stops at once, after a question, or works that much longer |
+| `ay key renew <name> [--overlap 7d]` | give a client key a new value and print it once; the old one works 7 more days, or as long as you say. `none` stops it at once, after a question |
 | `ay key limits <name> [--per-day n] [--per-month n] [--per-minute n] [--models a,b] [--expires day]` | change what a client key may do; without flags, show its rules and what it used today |
 | `ay connect [gateway] [--again] [--no-browser]` | connect this computer to a gateway, by its name in the config or its address (see [Connecting a computer](#connecting-a-computer)) |
 | `ay sync` | look for new, renewed, changed and gone keys right now, and for new models of the [family commands](#commands-per-model-family), and say what changed; exits 1 when a gateway did not answer |
@@ -109,9 +109,12 @@ ay key add my-app --accounts work,home
 ```
 key my-app added on gateway main (http://127.0.0.1:8317), key sha256 a53c4b46...
 it reaches work, home and no other account
+it works until the end of 2027-03-30; ay key limits my-app --expires none takes that away
 This is the only time ay shows the key:
 <the key>
 ```
+
+A key works for 90 days, as in the back office. `--expires 2027-01-31` sets another last day, `--expires none` leaves it out.
 
 The key goes to stdout and the rest to stderr, so `ay key add my-app --accounts work | pbcopy` copies the key alone. The gateway keeps the key in its config; `ay` stores it nowhere, and the [pin](accounts.md#pins-for-several-accounts) holds only its SHA-256. If you lose it, remove it and add it again.
 
@@ -130,18 +133,18 @@ The gateway has to be newer than 0.6; an older one is left as it is, and `ay` sa
 ```sh
 ay key pause my-app
 ay key resume my-app
-ay key renew my-app --overlap 7d
+ay key renew my-app
 ay key limits my-app --per-day 5M --per-minute 60 --models "claude-*" --expires 2027-01-31
 ay key limits my-app --expires none
 ```
 
-- `renew` prints the new key once. With `--overlap` the old one works that much longer, 90 days at most, so you have time to replace it everywhere. When a profile runs on the key, `ay` changes the profile to the new one, without a new sign-in, and keeps the key to itself.
+- `renew` prints the new key once. The old one works 7 more days, so you have time to replace it everywhere. `--overlap 12h` is another time, 90 days at most, and `--overlap none` stops it at once, for a key that got into the wrong hands. The new one keeps the end date. When a profile runs on the key, `ay` changes the profile to the new one, without a new sign-in, and keeps the key to itself.
 - `--per-day` and `--per-month` count tokens: input, output and cache writes, in the gateway's time zone. `--per-minute` counts requests. `5M`, `250k` and `2B` are short for the full number.
 - `--models` takes the names a client sends, `*` stands for any text.
 - `--expires` is the last day the key works.
 - `none` takes a rule away. A rule you do not name stays.
 
-`ay` asks before something stops working at once: a pause, a new key without `--overlap`, a list of models that leaves some out, a limit that is used up already. `--yes` skips the question; without a terminal it is needed. The gateway's first client key can have no rules, because `ay` and other tools use it as the gateway's own.
+`ay` asks before something stops working at once: a pause, a new key with `--overlap none`, a list of models that leaves some out, a limit that is used up already. `--yes` skips the question; without a terminal it is needed. The gateway's first client key can have no rules, because `ay` and other tools use it as the gateway's own.
 
 Without flags `ay key limits my-app` shows the rules:
 

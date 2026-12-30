@@ -88,9 +88,9 @@ func (m *Mgmt) consumer(method, path string, body, out any) error {
 	case e.Error == "last_client_key":
 		return ErrLastKey
 	case e.Error == "first_key":
-		return errors.New("this is the gateway's first client key, which ay and other tools use as the gateway's own, so it can have no rules and no overlap; make another key with ay key add")
+		return errors.New("this is the gateway's first client key, which ay and other tools use as the gateway's own, so it can have no rules and no overlap; renew it with --overlap none, or make another key with ay key add")
 	case e.Error == "overlap_running":
-		return errors.New("a key it was renewed from still works; wait until that one ends, or renew without --overlap to end both now")
+		return errors.New("a key it was renewed from still works; wait until that one ends, or renew with --overlap none to end both now")
 	case e.Error == "invalid_rule", e.Error == "no_local_store", e.Error == "no_key":
 		return errors.New(e.Message)
 	}

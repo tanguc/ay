@@ -86,7 +86,7 @@ func TestKeyAdd(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newKeyHarness(t)
-			if code := p.run(t, false, "", "key", "add", "my-app", "--accounts", tc.accounts); code != 0 {
+			if code := p.run(t, false, "", "key", "add", "my-app", "--accounts", tc.accounts, "--expires", "none"); code != 0 {
 				t.Fatalf("exit %d: %s", code, p.errOut.String())
 			}
 			key := strings.TrimSuffix(p.out.String(), "\n")
@@ -214,7 +214,7 @@ func TestKeyListAndRemove(t *testing.T) {
 	if code := p.login(t, "work", "me@example.com"); code != 0 {
 		t.Fatal(p.errOut.String())
 	}
-	p.run(t, false, "", "key", "add", "my-app", "--accounts", "home,acme")
+	p.run(t, false, "", "key", "add", "my-app", "--accounts", "home,acme", "--expires", "none")
 	key := strings.TrimSpace(p.out.String())
 	p.gw.Set("plugins/configs/account-scope/pins/by-hand", map[string]any{
 		"credentials": []any{"claude-*@example.com.json", "codex-lost@example.com.json", "claude-jane@acme.example.json"}, "client_keys_sha256": []any{strings.Repeat("ab", 32)}})

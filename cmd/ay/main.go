@@ -75,12 +75,13 @@ commands:
                                   the family and the text of one model
   logout <account>                remove the account's pin, key, profile, command and aliases
   key add <name> --accounts a,b   make a client key for an app or a person that reaches only
-                                  these accounts, and print it once
+                                  these accounts, and print it once; it works for 90 days, or
+                                  until --expires 2027-01-31, or for good with --expires none
   key list                        list the client keys and the accounts they reach
   key remove <name> [--yes]       remove a client key
   key pause|resume <name>         stop a client key for a while, and let it work again
-  key renew <name> [--overlap 7d] give it a new key and print that once; the old one stops at once,
-                                  or works that much longer
+  key renew <name> [--overlap 7d] give it a new key and print that once; the old one works 7 more
+                                  days, or as long as --overlap says; none stops it at once
   key limits <name> [flags]       show its rules and what it used, or change them; none removes one
                                   flags: --per-day 5M, --per-month 100M (tokens), --per-minute 60
                                   (requests), --models a,b, --expires 2027-01-31
