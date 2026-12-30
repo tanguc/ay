@@ -202,7 +202,7 @@ func (d *demoBackend) Save(provider, host, name, _ string, models *ui.Models) (u
 	name = accounts.CleanName(provider, name)
 	known := knownAccount(d.c, "main", provider, host, demoIdentity, "") != ""
 	if !known {
-		d.c.Accounts[accounts.NewKey(d.c, provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity, Host: host}
+		d.c.Accounts[accounts.NewKey(provider, name)] = &config.Account{Provider: provider, Gateway: "main", Email: demoIdentity, User: demoIdentity, Host: host}
 	}
 	out := ui.Account{Provider: provider, Name: name, Identity: demoIdentity, Command: newCommand(provider, name), Known: known, Models: modelNames(d.c, &config.Profile{Models: chosenModels(models)})}
 	var list []config.ListedModel

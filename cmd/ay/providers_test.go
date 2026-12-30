@@ -154,7 +154,7 @@ func TestSameNameUnderTwoProviders(t *testing.T) {
 	out := p.ok(t, false, "", "login", "foo", "--provider", "codex")
 	want(t, out, "\nrun: ay-codex-foo\n")
 	c := p.config(t)
-	if c.Accounts["foo"].Provider != "claude" || c.Accounts["codex-foo"].Provider != "codex" || c.Default != "claude-foo" || len(p.pins(t)) != 2 {
+	if c.Accounts["claude-foo"].Provider != "claude" || c.Accounts["codex-foo"].Provider != "codex" || c.Default != "claude-foo" || len(p.pins(t)) != 2 {
 		t.Fatalf("accounts %v default %s pins %v", c.Accounts, c.Default, p.pins(t))
 	}
 

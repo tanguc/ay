@@ -87,10 +87,10 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 	for _, want := range []string{
 		"Which provider?\n  1) Claude\n  2) ChatGPT / Codex\n  3) GitHub Copilot\nProvider [1]: ",
 		"Signed in as jane@acme.example. Account name [acme]: ",
-		"acme: account written to",
-		"acme: pin acme set on gateway main",
+		"claude-acme: account written to",
+		"claude-acme: pin claude-acme set on gateway main",
 		"profile claude-acme written",
-		"  account    acme (claude, gateway main)\n  signed in  jane@acme.example\n",
+		"  account    claude-acme (claude, gateway main)\n  signed in  jane@acme.example\n",
 		"acme: default profile set to claude-acme",
 		"\nrun: ay-claude-acme, or ay (the default)\n",
 	} {
@@ -109,7 +109,7 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 	}
 
 	text := p.configText(t)
-	for _, want := range []string{"# written by the installer", "# bare model ids on the gateway key", "# written by ay login\n", "# written by ay login acme"} {
+	for _, want := range []string{"# written by the installer", "# bare model ids on the gateway key", "# written by ay login\n", "# written by ay login claude-acme"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("config lost %q:\n%s", want, text)
 		}
@@ -118,7 +118,7 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 		t.Errorf("accounts after profiles:\n%s", text)
 	}
 	c := p.config(t)
-	acct := c.Accounts["acme"]
+	acct := c.Accounts["claude-acme"]
 	if acct == nil || acct.Provider != "claude" || acct.Gateway != "main" || acct.Email != "jane@acme.example" {
 		t.Fatalf("account %+v", acct)
 	}
@@ -128,7 +128,7 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 		t.Fatalf("keys %d profile %+v", len(keys), prof)
 	}
 	cred, _ := os.ReadFile(filepath.Join(p.dir, "auth", "claude-jane@acme.example.json"))
-	if !strings.Contains(string(cred), "claude-opus-5-5-acme") {
+	if !strings.Contains(string(cred), "claude-opus-5-5-claude-acme") {
 		t.Errorf("aliases not applied:\n%s", cred)
 	}
 
@@ -136,11 +136,45 @@ func TestLoginInteractiveNewClaudeAccount(t *testing.T) {
 	if code := p.run(t, true, "1\n", "login"); code != 0 {
 		t.Fatalf("again: exit %d: %s", code, p.errOut.String())
 	}
-	if !strings.Contains(p.out.String(), "This is already ay-claude-acme; its sign-in was renewed.") || !strings.Contains(p.out.String(), "pin acme already in place") {
+	if !strings.Contains(p.out.String(), "This is already ay-claude-acme; its sign-in was renewed.") || !strings.Contains(p.out.String(), "pin claude-acme already in place") {
 		t.Errorf("again:\n%s", p.out.String())
 	}
 	if n := len(p.config(t).Accounts); n != 1 {
 		t.Errorf("%d accounts", n)
+	}
+}
+
+// an account from before keys had the provider in their name keeps its key
+func TestLoginKeepsAShortKey(t *testing.T) {
+	p := newPinHarness(t, starterCfg+"\naccounts:\n  work: {provider: claude, gateway: main, email: jane@acme.example}\n")
+	p.claudeGateway(t, "jane@acme.example")
+	for _, args := range [][]string{{"login", "work"}, {"login", "claude-work"}, {"login", "--provider", "claude"}} {
+		p.ok(t, false, "", args...)
+		if c := p.config(t); len(c.Accounts) != 1 || c.Accounts["work"] == nil || c.Profiles["claude-work"] == nil || c.Profiles["claude-work"].Account != "work" {
+			t.Fatalf("%v: accounts %v", args, c.Accounts)
+		}
+		if pins := p.pins(t); len(pins) != 1 || pins["work"] == nil {
+			t.Errorf("%v: pins %v", args, pins)
+		}
+	}
+}
+
+// the back office made claude-work for this account and an app uses it
+func TestLoginGoesOnWithAKeyOfTheBackOffice(t *testing.T) {
+	const key = "app-uses-this"
+	p := newPinHarness(t, starterCfg)
+	p.claudeGateway(t, "jane@acme.example")
+	keys := append(clientKeys(p), key)
+	p.gw.Set("access/api-keys", keys)
+	p.gw.Set("plugins/configs/account-scope/enabled", true)
+	p.gw.Set("plugins/configs/account-scope/pins", map[string]any{"claude-work": map[string]any{
+		"credentials": []any{"claude-jane@acme.example.json"}, "client_keys_sha256": []any{gateway.KeySum(key)}}})
+	p.ok(t, false, "", "login", "--provider", "claude", "--name", "work")
+	if got := clientKeys(p); len(got) != len(keys) || got[len(got)-1] != key {
+		t.Errorf("%d keys, the one of the app is gone", len(got))
+	}
+	if prof := p.config(t).Profiles["claude-work"]; prof == nil || prof.KeySHA256 != gateway.KeySum(key) {
+		t.Errorf("profile %+v", prof)
 	}
 }
 
@@ -163,7 +197,7 @@ func TestLoginTypedNameAndClash(t *testing.T) {
 		}
 	}
 	c := p.config(t)
-	if c.Accounts["team"] == nil || c.Accounts["team"].Email != "jane@acme.example" || c.Profiles["claude-team"] == nil {
+	if c.Accounts["claude-team"] == nil || c.Accounts["claude-team"].Email != "jane@acme.example" || c.Profiles["claude-team"] == nil {
 		t.Fatalf("accounts %v", c.Accounts)
 	}
 	if len(p.pins(t)) != 1 {
@@ -177,7 +211,7 @@ func TestLoginWebmailName(t *testing.T) {
 	if code := p.run(t, false, "", "login", "--provider", "claude"); code != 0 {
 		t.Fatalf("exit %d: %s", code, p.errOut.String())
 	}
-	if !strings.Contains(p.out.String(), "Signed in as jane.doe@gmail.com. Account name: jane\n") || p.config(t).Accounts["jane"] == nil {
+	if !strings.Contains(p.out.String(), "Signed in as jane.doe@gmail.com. Account name: jane\n") || p.config(t).Accounts["claude-jane"] == nil {
 		t.Errorf("out:\n%s", p.out.String())
 	}
 }
@@ -213,7 +247,7 @@ func TestLoginNonInteractiveFlags(t *testing.T) {
 	if !strings.HasSuffix(string(args), "-claude-login -no-browser\n") {
 		t.Errorf("args %q", args)
 	}
-	if p.config(t).Accounts["ci"] == nil {
+	if p.config(t).Accounts["claude-ci"] == nil {
 		t.Error("account ci missing")
 	}
 }
@@ -227,7 +261,7 @@ func TestLoginUndeclaredNameAsksProvider(t *testing.T) {
 	if strings.Contains(p.out.String(), "Account name") || !strings.Contains(p.out.String(), "\nrun: ay-claude-lab, or ay (the default)\n") {
 		t.Errorf("out:\n%s", p.out.String())
 	}
-	if a := p.config(t).Accounts["lab"]; a == nil || a.Email != "jane@acme.example" {
+	if a := p.config(t).Accounts["claude-lab"]; a == nil || a.Email != "jane@acme.example" {
 		t.Errorf("account %+v", a)
 	}
 	// a bad name stops before the browser
@@ -411,7 +445,7 @@ func TestLoginRefusesProviderNames(t *testing.T) {
 		t.Error("the gateway login ran")
 	}
 	// typed, it is asked again
-	if code := p.run(t, true, "claude\ngemini\nwork\n", "login"); code != 0 || !strings.Contains(p.out.String(), `account name "gemini" is a provider`) || p.config(t).Accounts["work"] == nil {
+	if code := p.run(t, true, "claude\ngemini\nwork\n", "login"); code != 0 || !strings.Contains(p.out.String(), `account name "gemini" is a provider`) || p.config(t).Accounts["claude-work"] == nil {
 		t.Errorf("exit %d:\n%s", code, p.out.String())
 	}
 }

@@ -139,7 +139,7 @@ func NameTaken(c *config.Config, provider, name string) error {
 	} else if f := c.FamilyNamed(pn); f != nil {
 		return fmt.Errorf("ay-%s starts the %s models of %s already", pn, f.Title, c.AccountProfile(f.Account))
 	}
-	key := NewKey(c, provider, name)
+	key := NewKey(provider, name)
 	if c.Accounts[key] != nil {
 		return fmt.Errorf("account %s already exists", key)
 	}
@@ -157,21 +157,11 @@ func CheckName(c *config.Config, provider, name string) error {
 	return NameTaken(c, provider, name)
 }
 
-// NewKey is the accounts key a new account gets: codex-foo, copilot-foo,
-// gemini-foo, and plain foo for claude, or claude-foo when foo is in use,
-// reads as another provider's account, or is the gateway's default scope
-// (the pin is named after the key and cannot have that name).
-func NewKey(c *config.Config, provider, name string) string {
-	full := config.ProfileName(provider, name)
-	if provider != "claude" {
-		return full
-	}
-	other, _ := config.SplitName(name)
-	if c.Accounts[name] != nil || other != "" || name == pins.DefaultScope || pinOwner(c, name) != "" {
-		return full
-	}
-	return name
-}
+// NewKey is the accounts key a new account gets: claude-foo, codex-foo,
+// copilot-foo, gemini-foo. Its pin has the same name, as a key of the back
+// office does, so the command is the same on every computer. Claude accounts
+// from before that have a plain foo and keep it.
+func NewKey(provider, name string) string { return config.ProfileName(provider, name) }
 
 // pinOwner is the account whose pin has the name key would get.
 func pinOwner(c *config.Config, key string) string {

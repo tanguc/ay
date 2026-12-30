@@ -123,7 +123,7 @@ func TestRemoteLoginNewAccountAndAgain(t *testing.T) {
 		t.Errorf("handed in %v, cancelled %d", r.gw.Finished, r.gw.Cancelled)
 	}
 	out := r.out.String()
-	for _, want := range []string{"acme: aliases applied", "acme: pin acme set on gateway main", "run: ay-claude-acme"} {
+	for _, want := range []string{"claude-acme: aliases applied", "claude-acme: pin claude-acme set on gateway main", "run: ay-claude-acme"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -136,7 +136,7 @@ func TestRemoteLoginNewAccountAndAgain(t *testing.T) {
 		t.Fatalf("profile %+v", p)
 	}
 	cred, _ := os.ReadFile(filepath.Join(r.auth, "claude-jane@acme.example.json"))
-	if !strings.Contains(string(cred), "claude-opus-5-5-acme") || !strings.Contains(string(cred), "refresh-secret") {
+	if !strings.Contains(string(cred), "claude-opus-5-5-claude-acme") || !strings.Contains(string(cred), "refresh-secret") {
 		t.Error("aliases not applied, or the tokens are gone")
 	}
 
@@ -148,13 +148,13 @@ func TestRemoteLoginNewAccountAndAgain(t *testing.T) {
 	if code := r.login(t, b, "claude-acme"); code != 0 {
 		t.Fatalf("again: exit %d: %s", code, r.errOut.String())
 	}
-	if !strings.Contains(r.out.String(), "pin acme already in place") || len(r.config(t).Accounts) != 1 {
+	if !strings.Contains(r.out.String(), "pin claude-acme already in place") || len(r.config(t).Accounts) != 1 {
 		t.Errorf("again:\n%s", r.out.String())
 	}
 
 	// somebody else in the browser
 	r.gw.SignIns["claude"] = testmgmt.SignIn{File: "claude-bob@acme.example.json", Body: strings.Replace(claudeSignIn, "jane", "bob", 1)}
-	if code := r.login(t, b, "claude-acme"); code != 1 || !strings.Contains(r.errOut.String(), "belongs to an account at @acme.example, not acme") || strings.Contains(r.errOut.String(), "move that") {
+	if code := r.login(t, b, "claude-acme"); code != 1 || !strings.Contains(r.errOut.String(), "belongs to an account at @acme.example, not claude-acme") || strings.Contains(r.errOut.String(), "move that") {
 		t.Errorf("bob: exit %d: %s", code, r.errOut.String())
 	}
 }
@@ -426,7 +426,7 @@ func TestRemoteLoginGivesTheKeyItsPerson(t *testing.T) {
 	}
 	var got map[string][]string
 	r.gw.Devices.Do(func(d *testmgmt.Devices) { got, d.Users = d.Users, nil })
-	if len(got) != 1 || len(got["acme"]) != 1 || got["acme"][0] != "me" {
+	if len(got) != 1 || len(got["claude-acme"]) != 1 || got["claude-acme"][0] != "me" {
 		t.Errorf("the gateway got the users %v", got)
 	}
 	// the key is there already: whoever uses it now stays
@@ -459,7 +459,7 @@ func TestRemoteLoginAsTheConnectedPerson(t *testing.T) {
 			t.Errorf("%+v: a login that worked before now says\n%s", tc, r.out.String())
 		}
 		got := ""
-		r.gw.Devices.Do(func(d *testmgmt.Devices) { got = strings.Join(d.Users["acme"], ",") })
+		r.gw.Devices.Do(func(d *testmgmt.Devices) { got = strings.Join(d.Users["claude-acme"], ",") })
 		if got != tc.want {
 			t.Errorf("%+v: user %q", tc, got)
 		}

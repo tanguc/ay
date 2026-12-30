@@ -115,7 +115,7 @@ This is the only time ay shows the key:
 
 The key goes to stdout and the rest to stderr, so `ay key add my-app --accounts work | pbcopy` copies the key alone. The gateway keeps the key in its config; `ay` stores it nowhere, and the [pin](accounts.md#pins-for-several-accounts) holds only its SHA-256. If you lose it, remove it and add it again.
 
-Accounts have the names of `ay login`: `work`, or `codex-work` when several are called work. They have to be on one gateway, and signed in. A name that is in use, or that `ay login` would give the pin of an account, is refused.
+Accounts have the names of `ay login`: `claude-work`, or `work` while only one account is called work. They have to be on one gateway, and signed in. A name that is in use, or that `ay login` would give the pin of an account, is refused.
 
 `ay key list` shows the accounts each key reaches now. The pins `ay login` made are in a table of their own, with the profile that uses them. A pattern after the accounts comes from a pin you wrote yourself, or belongs to a sign-in that is gone. `ay` warns when ay-bulkhead is not active, because then nothing limits the keys.
 

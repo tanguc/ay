@@ -287,16 +287,17 @@ func (c *Config) Runs(k *SyncedKey) bool {
 // gateway, "" when none does. Names count without case, since their commands
 // are files.
 func (c *Config) Covers(name, sum string) string {
+	why := ""
 	for _, n := range c.ProfileNames() {
 		switch p := c.Profiles[n]; {
 		case p.Added():
-		case strings.EqualFold(n, name):
-			return "config.yaml has a profile " + n + ", which goes first"
-		case p.KeySHA256 == sum:
+		case p.KeySHA256 == sum: // the key of ay login has the name of its profile
 			return "profile " + n + " in config.yaml uses this key already"
+		case strings.EqualFold(n, name):
+			why = "config.yaml has a profile " + n + ", which goes first"
 		}
 	}
-	return ""
+	return why
 }
 
 // Added reports a profile that is not in config.yaml: a gateway gave its key,

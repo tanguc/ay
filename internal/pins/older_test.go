@@ -55,7 +55,7 @@ func TestWritesToAnOlderGateway(t *testing.T) {
 	step("again", login("work", work, "a.json"))
 	step("other credential", login("work", work, "b.json"),
 		`PATCH / {"access":{"api-keys":["default-key","KEY0"]},"plugins":{"configs":{"account-scope":{"enabled":true,"pins":{"work":{"client_keys_sha256":["SUM0"],"credentials":["b.json"]}}}},"enabled":true,"require":["account-scope"]}}`)
-	work = step("lost hash", login("work", "", "b.json"),
+	work = step("lost key", login("work", gateway.KeySum("lost"), "b.json"),
 		`PATCH / {"access":{"api-keys":["default-key","KEY1"]},"plugins":{"configs":{"account-scope":{"enabled":true,"pins":{"work":{"client_keys_sha256":["SUM1"],"credentials":["b.json"]}}}},"enabled":true,"require":["account-scope"]}}`)
 	s.Set(pinPath+"/work/client_keys_sha256", []any{work, strings.Repeat("0", 64)})
 	step("a hash without a key", login("work", work, "b.json"),

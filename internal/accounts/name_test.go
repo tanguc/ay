@@ -86,7 +86,7 @@ func TestProposeName(t *testing.T) {
 func TestNameTakenAndNewKey(t *testing.T) {
 	c := namesConfig(t)
 	for _, tc := range []struct{ provider, name, key, taken string }{
-		{"claude", "new", "new", ""},
+		{"claude", "new", "claude-new", ""},
 		{"claude", "lab", "", "claude account lab already exists"},
 		{"claude", "old", "claude-old", ""}, // codex has the plain key
 		{"claude", "personal", "claude-personal", ""},
@@ -106,7 +106,7 @@ func TestNameTakenAndNewKey(t *testing.T) {
 			}
 			continue
 		}
-		if key := NewKey(c, tc.provider, tc.name); err != nil || key != tc.key {
+		if key := NewKey(tc.provider, tc.name); err != nil || key != tc.key {
 			t.Errorf("%s %s: key %q, %v", tc.provider, tc.name, key, err)
 		}
 	}

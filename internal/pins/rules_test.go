@@ -233,7 +233,7 @@ func TestRollbackWithRules(t *testing.T) {
 	s.Set("plugins/configs/account-scope/enabled", false)
 	s.Set("access/api-keys", []any{"default-key", "home-key", testmgmt.Guard})
 	before := s.Config()
-	if _, err := Ensure(client(s), "work", []string{"a.json"}, nil, "", fast); !errors.Is(err, ErrPluginRefused) || strings.Contains(err.Error(), "rollback failed") {
+	if _, err := Ensure(client(s), "work", []string{"a.json"}, nil, gateway.KeySum("lost"), fast); !errors.Is(err, ErrPluginRefused) || strings.Contains(err.Error(), "rollback failed") {
 		t.Fatalf("err %v", err)
 	}
 	if after := s.Config(); asJSON(t, after) != asJSON(t, before) {
@@ -303,5 +303,32 @@ func TestWithKeysDoesNotRoundALimit(t *testing.T) {
 	out, err := s.withKeys(0, []string{})
 	if err != nil || !strings.Contains(string(out[0]), "9007199254740993") {
 		t.Errorf("%s err %v", out, err)
+	}
+}
+
+// ay login for an account whose key the back office made, or that an ay with
+// another config made: an app or another computer can use that key
+func TestEnsureGoesOnWithTheKeyThatIsThere(t *testing.T) {
+	s := ruledServer(t)
+	before := asJSON(t, s.Config())
+	res, err := Ensure(client(s), "work", []string{"a.json"}, nil, "", fast)
+	if err != nil || res.Key != "" || res.Sum != gateway.KeySum("work-new") || res.State == nil {
+		t.Fatalf("%+v err %v", res, err)
+	}
+	if asJSON(t, s.Config()) != before {
+		t.Error("the config changed")
+	}
+	// the same for a key without rules
+	first, err := Ensure(client(s), "home", []string{"h.json"}, nil, "", fast)
+	if err != nil || first.Key == "" {
+		t.Fatalf("%+v err %v", first, err)
+	}
+	again, err := Ensure(client(s), "home", []string{"h.json"}, nil, "", fast)
+	if err != nil || again.Key != "" || again.Changed || again.Sum != first.Sum {
+		t.Fatalf("%+v err %v", again, err)
+	}
+	// a key of that name for other accounts is still not this account's
+	if _, err := Ensure(client(s), "home", []string{"b.json"}, nil, "", fast); !errors.Is(err, ErrNotAccounts) {
+		t.Errorf("err %v", err)
 	}
 }

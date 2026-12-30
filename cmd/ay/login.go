@@ -280,7 +280,7 @@ func newIdentity(provider string, cred *accounts.Credential) (string, error) {
 
 // addAccount writes a new account to the config and returns its key.
 func (a *app) addAccount(c *config.Config, gw, provider, host, name, ident, org string) (string, error) {
-	key := accounts.NewKey(c, provider, name)
+	key := accounts.NewKey(provider, name)
 	entry := config.NewAccount{Provider: provider, Gateway: gw}
 	if provider == "copilot" {
 		entry.User = ident

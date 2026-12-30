@@ -46,6 +46,17 @@ func writeSynced(t *testing.T, dir string, gws map[string]*SyncedGateway) {
 	}
 }
 
+// ay login names a key after its profile, so its own key comes back with both
+// the name and the hash of that profile: that is no clash
+func TestCoversItsOwnKey(t *testing.T) {
+	c := parseSynced(t, t.TempDir())
+	for key, want := range map[string]string{sum("1"): "uses this key already", sum("2"): "goes first"} {
+		if why := c.Covers("claude-work", key); !strings.Contains(why, want) {
+			t.Errorf("%q, want %q", why, want)
+		}
+	}
+}
+
 func TestSyncedProfilesComeAfterTheConfig(t *testing.T) {
 	dir := t.TempDir()
 	writeSynced(t, dir, map[string]*SyncedGateway{"main": {URL: "https://gw.acme.example/", Keys: map[string]*SyncedKey{

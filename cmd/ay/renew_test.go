@@ -89,7 +89,7 @@ func TestRenewChangesNothing(t *testing.T) {
 	p.fakeGateway(t, fileOne, orgOne)
 	p.ok(t, false, "", "login", "--provider", "claude", "--name", "foo")
 	// edits of the user's own stay
-	edited := strings.Replace(p.configText(t), "    account: foo\n", "    account: foo\n    window: 123456 # my note\n    label: mine\n", 1)
+	edited := strings.Replace(p.configText(t), "    account: claude-foo\n", "    account: claude-foo\n    window: 123456 # my note\n    label: mine\n", 1)
 	edited = strings.Replace(edited, "default: claude-foo", "default: glm", 1) + "\n"
 	if !strings.Contains(edited, "123456") || !strings.Contains(edited, "default: glm") {
 		t.Fatalf("config:\n%s", edited)
@@ -132,28 +132,28 @@ func TestTwoClaudeOrganizations(t *testing.T) {
 	p := newPinHarness(t, starterCfg)
 	p.fakeGateway(t, fileOne, orgOne)
 	p.ok(t, false, "", "login", "--provider", "claude", "--name", "acme")
-	if got := p.config(t).Accounts["acme"].Org; got != "101e96cf" {
+	if got := p.config(t).Accounts["claude-acme"].Org; got != "101e96cf" {
 		t.Errorf("org %q", got)
 	}
 	// a config from before ay knew organizations
 	old := strings.Replace(p.configText(t), "    org: 101e96cf\n", "", 1)
 	os.WriteFile(filepath.Join(p.dir, "config.yaml"), []byte(old), 0o600)
-	pin := fmt.Sprint(p.pins(t)["acme"])
+	pin := fmt.Sprint(p.pins(t)["claude-acme"])
 	p.fakeGateway(t, fileTwo, orgTwo)
 
 	// signing in to acme itself with the other organization is refused
-	if code := p.run(t, false, "", "login", "acme"); code != 1 || !strings.Contains(p.errOut.String(), "another organization than account acme") {
+	if code := p.run(t, false, "", "login", "acme"); code != 1 || !strings.Contains(p.errOut.String(), "another organization than account claude-acme") {
 		t.Errorf("exit %d %s", code, p.errOut.String())
 	}
-	if fmt.Sprint(p.pins(t)["acme"]) != pin {
+	if fmt.Sprint(p.pins(t)["claude-acme"]) != pin {
 		t.Error("the pin moved")
 	}
 	want(t, p.ok(t, true, "\n", "login", "--provider", "claude"), "Account name [acme-2]:")
 	c := p.config(t)
-	if c.Accounts["acme"].Org != "101e96cf" || c.Accounts["acme-2"] == nil || c.Accounts["acme-2"].Org != "09f3770c" {
+	if c.Accounts["claude-acme"].Org != "101e96cf" || c.Accounts["claude-acme-2"] == nil || c.Accounts["claude-acme-2"].Org != "09f3770c" {
 		t.Errorf("config:\n%s", p.configText(t))
 	}
-	if fmt.Sprint(p.pins(t)["acme"]) != pin || !strings.Contains(fmt.Sprint(p.pins(t)["acme-2"]), fileTwo) {
+	if fmt.Sprint(p.pins(t)["claude-acme"]) != pin || !strings.Contains(fmt.Sprint(p.pins(t)["claude-acme-2"]), fileTwo) {
 		t.Errorf("pins %v", p.pins(t))
 	}
 	// each repeats as itself
@@ -176,7 +176,7 @@ func TestOldConfigTakesThePinnedOrganization(t *testing.T) {
 	p.fakeGateway(t, fileTwo, orgTwo)
 	p.ok(t, false, "", "login", "--provider", "claude", "--name", "two")
 	c := p.config(t)
-	if c.Accounts["acme"].Org != "101e96cf" || c.Accounts["two"].Org != "09f3770c" || !strings.Contains(fmt.Sprint(p.pins(t)["acme"]), fileOne) {
+	if c.Accounts["claude-acme"].Org != "101e96cf" || c.Accounts["claude-two"].Org != "09f3770c" || !strings.Contains(fmt.Sprint(p.pins(t)["claude-acme"]), fileOne) {
 		t.Errorf("pins %v\n%s", p.pins(t), p.configText(t))
 	}
 }

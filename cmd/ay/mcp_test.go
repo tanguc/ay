@@ -61,7 +61,7 @@ func TestMCPAccountTools(t *testing.T) {
 	}
 
 	got := call("accounts_list", `{}`, `"session_profile":"claude-acme"`, false)
-	want(t, got, `"default_profile":"claude-acme"`, `"name":"acme","provider":"claude","profile":"claude-acme","command":"ay-claude-acme"`,
+	want(t, got, `"default_profile":"claude-acme"`, `"name":"claude-acme","provider":"claude","profile":"claude-acme","command":"ay-claude-acme"`,
 		`"name":"copilot-amy","provider":"copilot","profile":"copilot-amy","command":"ay-copilot-amy","models":{"opus":"copilot/claude-opus-5.6"`)
 	if s, _ := p.server(t).call("accounts_list", `{}`); !strings.Contains(s, `"session_profile":"unknown"`) {
 		t.Errorf("not from ay: %s", s)

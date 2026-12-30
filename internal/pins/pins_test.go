@@ -108,8 +108,8 @@ func TestEnsureReplacesStaleKey(t *testing.T) {
 	s := testmgmt.New(t, "mgmt", fresh)
 	m := client(s)
 	first, _ := Ensure(m, "work", []string{"claude-a.json"}, nil, "", fast)
-	// the profile lost its hash: a new key replaces the pin's old one
-	second, err := Ensure(m, "work", []string{"claude-a.json"}, nil, "", fast)
+	// the profile has a key that is gone: a new one replaces the pin's old one
+	second, err := Ensure(m, "work", []string{"claude-a.json"}, nil, gateway.KeySum("lost"), fast)
 	if err != nil {
 		t.Fatal(err)
 	}

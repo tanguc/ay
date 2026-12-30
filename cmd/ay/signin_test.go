@@ -139,7 +139,7 @@ func TestLoginOnATerminal(t *testing.T) {
 		t.Errorf("gateway args %q", got)
 	}
 	c := p.config(t)
-	if a := c.Accounts["foobar2"]; a == nil || a.Email != "foobar@gmail.com" || c.Profiles["claude-foobar2"] == nil || c.Default != "claude-foobar2" {
+	if a := c.Accounts["claude-foobar2"]; a == nil || a.Email != "foobar@gmail.com" || c.Profiles["claude-foobar2"] == nil || c.Default != "claude-foobar2" {
 		t.Errorf("config:\n%s", p.configText(t))
 	}
 

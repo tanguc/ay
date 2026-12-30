@@ -241,6 +241,31 @@ func (s *state) reusable(name, sum string) string {
 	return ""
 }
 
+// current is the hash of the key that pin name works with, "" when it has none
+// or a scope has it.
+func (s *state) current(name string, pin Pin) string {
+	free := func(h string) string {
+		if keyScope(s.block(), []string{h}) != "" {
+			return ""
+		}
+		return h
+	}
+	if at := s.entry(name); at >= 0 {
+		for _, k := range s.rules[at].Keys {
+			if k.EndsAt == nil {
+				return free(sumOf(k.Key))
+			}
+		}
+		return ""
+	}
+	for _, k := range s.keys {
+		if h := sumOf(k); !gateway.IsGuard(k) && pin.Has(h) {
+			return free(h)
+		}
+	}
+	return ""
+}
+
 func obj(m map[string]any, key string) map[string]any {
 	if m == nil {
 		return nil
@@ -385,7 +410,7 @@ type Result struct {
 // the scope its globs belong to: ay-bulkhead takes shared only on a pin
 // outside the default scope. reuse is the sha256 of a key to keep when the
 // gateway still has it (the profile's key_sha256); one that was renewed gives
-// way to its successor. Keys of an earlier version of the pin are removed. A
+// way to its successor. Without reuse, a pin that is there keeps its key. Keys of an earlier version of the pin are removed. A
 // pin with rules keeps them: a new key goes in the place of the old ones, in
 // access.managed-keys. All changes go in one PATCH, guarded by the config's
 // ETag.
@@ -472,6 +497,11 @@ func ensureOnce(m *gateway.Mgmt, s *state, name, reuse string, plan func(*state)
 
 	entry := s.entry(name)
 	res := &Result{Sum: s.reusable(name, reuse)}
+	if reuse == "" && exists {
+		// a new profile for an account that has a key of this name, made in the
+		// back office or by an ay whose config is gone: whoever uses it goes on
+		res.Sum = s.current(name, old)
+	}
 	found := res.Sum != ""
 	if !found {
 		res.Key = NewKey()

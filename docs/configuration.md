@@ -42,7 +42,7 @@ gateways:
     management_key_file: ~/.config/ay/main.management-key
 
 accounts:            # ay login writes these
-  work:
+  claude-work:
     provider: claude
     gateway: main
     email: me@example.com
@@ -54,7 +54,7 @@ accounts:            # ay login writes these
 
 profiles:
   claude-work:
-    account: work
+    account: claude-work
     account_models: true
   glm:
     model: zai/glm-5.2
