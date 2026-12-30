@@ -76,7 +76,9 @@ jobs:
 
   package:
     needs: [build, sign]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.sign.result != 'failure' }}
+    # sign is skipped when nothing is published. cancelled is no yes: GitHub does
+    # that to a job that found no Mac in time, and the Intel build went out unsigned
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
