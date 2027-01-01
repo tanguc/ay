@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tanguc/ay/internal/catalog"
 	"github.com/tanguc/ay/internal/config"
 	"github.com/tanguc/ay/internal/launch"
 	"github.com/tanguc/ay/internal/statusline"
@@ -431,7 +432,7 @@ func (a *app) addSession(plan *launch.Plan) {
 		}
 	}
 	if plan.Reminder != "" {
-		plan.Argv = withHooks(plan.Argv, config.ShellQuote(self)+" hook "+plan.Reminder)
+		plan.Argv = withHooks(plan.Argv, talk.Events(catalog.Load().Reminders[plan.Reminder]), config.ShellQuote(self)+" hook "+plan.Reminder)
 	}
 	var add []string
 	if c.MCPOn() && !launch.HasFlag(args, "--strict-mcp-config") {
@@ -463,7 +464,7 @@ func withLine(argv []string, command string) ([]string, bool) {
 
 // withHooks adds the hooks that keep a model talking, after those that are in
 // --settings already.
-func withHooks(argv []string, command string) []string {
+func withHooks(argv, events []string, command string) []string {
 	argv, _ = withSettings(argv, func(s map[string]json.RawMessage) bool {
 		hooks := map[string][]json.RawMessage{}
 		if raw := s["hooks"]; raw != nil && json.Unmarshal(raw, &hooks) != nil {
@@ -473,7 +474,7 @@ func withHooks(argv []string, command string) []string {
 			hooks = map[string][]json.RawMessage{}
 		}
 		one := json.RawMessage(compact(map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 5}}}))
-		for _, e := range talk.Events {
+		for _, e := range events {
 			hooks[e] = append(hooks[e], one)
 		}
 		s["hooks"] = json.RawMessage(compact(hooks))

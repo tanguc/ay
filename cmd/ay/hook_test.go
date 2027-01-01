@@ -6,9 +6,12 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tanguc/ay/internal/catalog"
 )
 
 func TestSessionGetsTheHooks(t *testing.T) {
@@ -52,6 +55,50 @@ func TestSessionGetsTheHooks(t *testing.T) {
 				t.Errorf("hooks %v in %q", hooks, p.argv)
 			}
 		})
+	}
+}
+
+// TestSummaryLimitArrives runs the command of the PreCompact hook the way Claude
+// Code does: through sh, with the event on stdin. What it prints with exit 0
+// goes into the request for the summary.
+func TestSummaryLimitArrives(t *testing.T) {
+	const in = `{"session_id":"s","transcript_path":"/t.jsonl","cwd":"/","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":null}`
+	p := newLineBox(t)
+	p.start(t, "version") // builds the binary
+	p.app.exe = ayBin
+	for model, limited := range map[string]bool{"gpt-6.2-sol": true, "copilot/gpt-6.1-terra[1m]": true, "zai/glm-5.2": false, "claude-opus-5-6": false} {
+		p.launch(t, "--model", model)
+		var hooks map[string][]struct {
+			Hooks []struct{ Command string } `json:"hooks"`
+		}
+		for _, a := range p.argv {
+			if v, ok := strings.CutPrefix(a, "--settings="); ok {
+				var s struct{ Hooks json.RawMessage }
+				if err := json.Unmarshal([]byte(v), &s); err != nil {
+					t.Fatal(err)
+				}
+				if s.Hooks != nil {
+					json.Unmarshal(s.Hooks, &hooks)
+				}
+			}
+		}
+		pre := hooks["PreCompact"]
+		if !limited {
+			if len(pre) > 0 {
+				t.Errorf("%s: hook %v", model, pre)
+			}
+			continue
+		}
+		if len(pre) != 1 {
+			t.Fatalf("%s: %d hooks in %q", model, len(pre), p.argv)
+		}
+		cmd := exec.Command("/bin/sh", "-c", pre[0].Hooks[0].Command)
+		cmd.Stdin = strings.NewReader(in)
+		cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin"}
+		out, err := cmd.Output()
+		if c := catalog.Load(); err != nil || string(out) != c.Reminders[c.Reminds(model)].Compact || len(out) == 0 {
+			t.Errorf("%s: %v, %q", model, err, out)
+		}
 	}
 }
 

@@ -3,7 +3,8 @@
 # texts: every instruction once, under the key that families name.
 # reminders: for a text that the model forgets while it works. remind goes with
 #   each message of the user, hold is the answer to a command of the second step
-#   in a row without a word, which then does not run.
+#   in a row without a word, which then does not run. compact, when there is one,
+#   is what the model is told when it writes the summary of a long session.
 # default: the keys for a model that no family matches.
 # families: the first entry with a matching glob wins, so the order counts.
 #   match looks at the model id in lower case, without what is before the last
@@ -24,6 +25,26 @@ texts:
     The user can't see tool output, only your text, so a tool call without text
     before it looks like you are stuck.
 
+  # GPT models only. They sent 4 to 7% of their steps with more than one call,
+  # Claude 44%, so a sentence belongs to a group of calls, not to each. Neither
+  # text is measured yet
+  batch: >-
+    Write one short sentence of plain text before each group of tool calls you
+    send together: what you are about to do and why. When a result changes your
+    plan, say so. The user can't see tool output, only your text.
+  finish: |-
+    Carry the task through to a finished, checked result before you end your turn. Never stop at a plan, a promise or a progress note while there is a step left that you may take. When a step is blocked, try another route and finish what doesn't depend on it.
+
+    When the user clearly corrects you, make the change at once. Don't explain or defend the old way first.
+
+    Send tool calls that don't depend on each other together in one reply.
+
+    When the user asks for agents or background work, or the work splits into independent parts, start them with Agent in one reply, unless an instruction forbids it for that work. Give each a full brief and a scope of its own, and don't repeat their work.
+
+    Before you call it done, check every part of the request by running it or reading the result. Look at anything visual again after your last change to it. Say what you could not check.
+
+    Ask only for a decision that is missing and changes the result, or for a permission you don't have. Finish everything else first.
+
 # tried on copies of a long, silent session, for the next step only. DeepSeek: a
 # word 0 of 6 times with the text above alone, 5 of 6 after hold. Five uncensored
 # builds of DeepSeek, GLM and Qwen, two points each: 0 of 10 and 8 of 10
@@ -38,6 +59,30 @@ reminders:
       anything. They see only your text. Write one short sentence first (what you
       found, what this command is for), then make the same call again in the same
       reply.
+  batch:
+    remind: >-
+      The user sees only your text, not tool output. Write one short sentence of
+      plain text before each group of tool calls: what you just found and what
+      you do next. Send calls that don't depend on each other together.
+    hold: >-
+      Held back, not run yet: this is the second reply in a row that calls tools
+      without telling the user anything. They see only your text. Write one short
+      sentence first (what you found, what these calls are for), then make the
+      same calls again in the same reply.
+    # summaries of GPT-6.3 Astra grew to 343,000 characters and took half an hour:
+    # it pasted whole files and copied each summary into the next. Claude writes
+    # 19,000 to 36,000. Whether a GPT model keeps to this limit is not tested
+    compact: >-
+      Keep the whole summary under 5,000 words, also when an earlier summary was
+      longer. Never paste file contents, diffs, command output or logs: give the
+      path and say in one line what matters. Quote a few lines only when the
+      exact wording is needed to go on. Don't copy an earlier summary: take over
+      what is still needed and drop the detail of finished work. Never list a
+      request to summarize or compact as a message of the user. Always keep the
+      user's instructions, corrections and limits, the decisions and their
+      reasons, what is checked and what is not, the open work with its paths and
+      names, and the next step. Where another instruction asks for full code or
+      more detail, these limits win.
 
 default: [progress]
 
@@ -82,7 +127,7 @@ families:
     notes: OpenAI's open weights.
   - name: GPT
     match: ["gpt-*", "chatgpt-*", "openai-gpt-*", "openai.gpt-*", "codex-*", "o[134]", "o[134]-*"]
-    instructions: [progress]
+    instructions: [batch, finish]
     notes: OpenAI, Codex included. gpt-6-luna stayed silent in every test, with the text too.
   - name: Gemma
     match: ["*gemma*"]

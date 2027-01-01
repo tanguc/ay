@@ -38,6 +38,8 @@ type Reminder struct {
 	Remind string `yaml:"remind"`
 	// Hold is the answer to a command that is held back
 	Hold string `yaml:"hold"`
+	// Compact goes with the request for the summary of a long session, "" for nothing
+	Compact string `yaml:"compact"`
 }
 
 type Family struct {
@@ -71,7 +73,7 @@ func parse(data []byte) (*Catalog, error) {
 		}
 	}
 	for k, r := range c.Reminders {
-		r.Remind, r.Hold = strings.TrimSpace(r.Remind), strings.TrimSpace(r.Hold)
+		r.Remind, r.Hold, r.Compact = strings.TrimSpace(r.Remind), strings.TrimSpace(r.Hold), strings.TrimSpace(r.Compact)
 		if c.Texts[k] == "" || r.Remind == "" || r.Hold == "" {
 			return nil, fmt.Errorf("reminders.%s: needs remind, hold and a text of the same name", k)
 		}

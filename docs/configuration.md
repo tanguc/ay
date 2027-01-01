@@ -84,7 +84,11 @@ profiles:
 
 Claude models say what they do between commands. Many others run one command after another without a word, and the session looks stuck. So `ay` adds a short instruction to the system prompt when a session starts on a model that isn't Claude: say what you will do, then what you found and what comes next. `ay` has a catalog of model families with the instructions each one gets. [`ay catalog`](commands.md#the-model-catalog) shows it, and `ay env <profile>` shows what a profile gets.
 
-In a long session a model forgets the instruction, so `ay` also adds two hooks to the session. One repeats it with each message you send. The other holds a command back when it is the second one in a row without a word: the model reads why, writes a sentence and runs it again. When that has not helped twice, commands are no longer held back. Subagents are left alone. The hooks run `ay hook progress` and read only the end of the session's transcript on your computer. Your own hooks stay.
+In a long session a model forgets the instruction, so `ay` also adds two hooks to the session. One repeats it with each message you send. The other holds a command back when it is the second one in a row without a word: the model reads why, writes a sentence and runs it again. When that has not helped twice, commands are no longer held back. Subagents are left alone. The hooks run `ay hook` and read only the end of the session's transcript on your computer. Your own hooks stay.
+
+GPT models get a text of their own. It asks for one sentence per group of commands instead of one per command, and it also tells the model to carry a task through to a checked result, to act on a correction at once, to send independent commands together, and to ask only for a decision or a permission that is missing. What a GPT model writes between commands counts as a sentence, also when the gateway passes it on as thinking.
+
+On GPT models a third hook limits the summary that Claude Code writes when it compacts a long session: under 5,000 words, without pasted files or output. Without a limit these summaries can get so long that compacting takes half an hour. The limit is an instruction to the model, which may not always keep to it.
 
 `model_instructions` changes this, at the top level or on one profile. The profile wins:
 

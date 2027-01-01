@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -122,6 +123,32 @@ func TestShippedFile(t *testing.T) {
 	for k := range c.Texts {
 		if !used[k] {
 			t.Errorf("nothing uses text %s", k)
+		}
+	}
+}
+
+// The texts for GPT models are theirs alone, and short: they go with every
+// request of a session.
+func TestGPT(t *testing.T) {
+	c := Load()
+	mine := c.Keys("gpt-6.2-sol")
+	if len(mine) != 2 || c.Reminds("gpt-6.2-sol") != mine[0] {
+		t.Fatalf("GPT gets %v, reminded of %q", mine, c.Reminds("gpt-6.2-sol"))
+	}
+	if n := len(strings.Fields(c.Texts["finish"])); n > 200 {
+		t.Errorf("finish has %d words", n)
+	}
+	for _, f := range c.Families {
+		for _, k := range f.Instructions {
+			if f.Name != "GPT" && slices.Contains(mine, k) {
+				t.Errorf("%s gets %s too", f.Name, k)
+			}
+		}
+	}
+	for k, r := range c.Reminders {
+		// Claude Code takes at most 10,000 characters, and reads { as JSON
+		if (r.Compact != "") != (k == mine[0]) || len(r.Compact) > 10000 || strings.HasPrefix(r.Compact, "{") {
+			t.Errorf("%s: compact is %q", k, r.Compact)
 		}
 	}
 }

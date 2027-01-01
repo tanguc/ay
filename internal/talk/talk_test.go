@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -124,5 +125,22 @@ func TestReadsOnlyTheEnd(t *testing.T) {
 func TestPrompt(t *testing.T) {
 	if got := string(Answer([]byte(`{"hook_event_name":"UserPromptSubmit"}`), words)); !strings.Contains(got, `"additionalContext":"say it"`) {
 		t.Error(got)
+	}
+}
+
+func TestCompact(t *testing.T) {
+	r := words
+	for _, in := range []string{
+		`{"hook_event_name":"PreCompact","trigger":"auto","custom_instructions":null,"transcript_path":"/nowhere"}`,
+		`{"hook_event_name":"PreCompact","trigger":"manual","custom_instructions":"keep the plan","agent_id":"a1"}`,
+	} {
+		r.Compact = "keep it short"
+		if got := string(Answer([]byte(in), r)); got != "keep it short" || !slices.Contains(Events(r), "PreCompact") {
+			t.Errorf("%s: %q, hooks %v", in, got, Events(r))
+		}
+		r.Compact = ""
+		if got := string(Answer([]byte(in), r)); got != "" || slices.Contains(Events(r), "PreCompact") {
+			t.Errorf("%s without a text: %q, hooks %v", in, got, Events(r))
+		}
 	}
 }

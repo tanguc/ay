@@ -7,6 +7,8 @@
 // message of the user, and a command is held back when it is the second one in
 // a row without a word: that breaks the habit. A reminder after each silent
 // step was tried too. The model then talks when it is reminded, and only then.
+//
+// The same hooks say how long the summary of a compacted session may get.
 package talk
 
 import (
@@ -19,8 +21,14 @@ import (
 	"github.com/tanguc/ay/internal/catalog"
 )
 
-// Events are the hooks to register.
-var Events = []string{"UserPromptSubmit", "PreToolUse"}
+// Events are the hooks to register for a reminder.
+func Events(r catalog.Reminder) []string {
+	all := []string{"UserPromptSubmit", "PreToolUse"}
+	if r.Compact != "" {
+		all = append(all, "PreCompact")
+	}
+	return all
+}
 
 const (
 	// tail is how much of the transcript is read: the last steps, also after big results
@@ -49,7 +57,14 @@ type step struct {
 // Answer is what the hook prints for the event in, nil for nothing.
 func Answer(in []byte, r catalog.Reminder) []byte {
 	var e event
-	if json.Unmarshal(in, &e) != nil || e.AgentID != "" {
+	if json.Unmarshal(in, &e) != nil {
+		return nil
+	}
+	// Claude Code takes plain text here, no JSON. A subagent compacts too
+	if e.Name == "PreCompact" {
+		return []byte(r.Compact)
+	}
+	if e.AgentID != "" {
 		return nil
 	}
 	out := map[string]string{"hookEventName": e.Name}
