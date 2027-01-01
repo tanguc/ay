@@ -27,6 +27,9 @@ const (
 	tail = 2 << 20
 	// giveUp is after how many commands held back for nothing it stops
 	giveUp = 2
+	// commentary is the signature ay-gateway puts on a thinking block that holds
+	// what a GPT model says to the user between commands
+	commentary = "cpa:commentary:v1"
 )
 
 type event struct {
@@ -132,6 +135,8 @@ func read(path, held string) []*step {
 			Type      string          `json:"type"`
 			ID        string          `json:"id"`
 			Text      string          `json:"text"`
+			Thinking  string          `json:"thinking"`
+			Signature string          `json:"signature"`
 			ToolUseID string          `json:"tool_use_id"`
 			Content   json.RawMessage `json:"content"`
 		}
@@ -155,6 +160,8 @@ func read(path, held string) []*step {
 			switch b.Type {
 			case "text":
 				s.said = s.said || strings.TrimSpace(b.Text) != ""
+			case "thinking":
+				s.said = s.said || b.Signature == commentary && strings.TrimSpace(b.Thinking) != ""
 			case "tool_use":
 				s.calls = append(s.calls, b.ID)
 				byCall[b.ID] = s

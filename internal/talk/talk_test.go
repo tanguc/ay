@@ -59,6 +59,43 @@ func TestHoldTheSecondSilentStep(t *testing.T) {
 	}
 }
 
+// gpt is the end of a session on a GPT model as Claude Code writes it: the
+// gateway hands on what the model says between commands as a thinking block
+// with a signature of its own. The verbs are the signatures of the two steps
+// and the text of the second one.
+const gpt = `{"parentUuid":"p0","isSidechain":false,"type":"user","message":{"role":"user","content":"do it"},"uuid":"u0","version":"2.1.358"}
+{"parentUuid":"u0","isSidechain":false,"message":{"model":"gpt-6.2-sol","id":"resp_1","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"Looking at two files","signature":"gAAAAABrNj65"}]},"type":"assistant","uuid":"a1"}
+{"parentUuid":"a1","isSidechain":false,"message":{"model":"gpt-6.2-sol","id":"resp_1","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"I read the notes first.","signature":%[1]q}]},"type":"assistant","uuid":"a2"}
+{"parentUuid":"a2","isSidechain":false,"message":{"model":"gpt-6.2-sol","id":"resp_1","type":"message","role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"Read","input":{"file_path":"/a"}}]},"type":"assistant","uuid":"a3"}
+{"parentUuid":"a3","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"call_1","type":"tool_result","content":"1\tnotes"}]},"uuid":"u1"}
+{"parentUuid":"u1","isSidechain":false,"message":{"model":"gpt-6.2-sol","id":"resp_2","type":"message","role":"assistant","content":[{"type":"thinking","thinking":%[3]q,"signature":%[2]q}]},"type":"assistant","uuid":"a4"}
+{"parentUuid":"a4","isSidechain":false,"message":{"model":"gpt-6.2-sol","id":"resp_2","type":"message","role":"assistant","content":[{"type":"tool_use","id":"call_2","name":"Bash","input":{"command":"ls"}}]},"type":"assistant","uuid":"a5"}
+`
+
+func TestCommentaryIsSaid(t *testing.T) {
+	const commentary, thinking = "cpa:commentary:v1", "gAAAAABrNj7J"
+	for _, tc := range []struct {
+		name, first, second, text string
+		held                      bool
+	}{
+		{"both steps", commentary, commentary, "Now the folder.", false},
+		{"only this step", thinking, commentary, "Now the folder.", false},
+		{"only the step before", commentary, thinking, "Now the folder.", false},
+		{"ordinary thinking", thinking, thinking, "Now the folder.", true},
+		{"no signature", "", "", "Now the folder.", true},
+		{"commentary without a word", thinking, commentary, " \n", true},
+	} {
+		file := filepath.Join(t.TempDir(), "t.jsonl")
+		if err := os.WriteFile(file, fmt.Appendf(nil, gpt, tc.first, tc.second, tc.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := Answer(fmt.Appendf(nil, `{"hook_event_name":"PreToolUse","tool_use_id":"call_2","transcript_path":%q}`, file), words)
+		if (got != nil) != tc.held {
+			t.Errorf("%s: %s", tc.name, got)
+		}
+	}
+}
+
 func TestLeavesAlone(t *testing.T) {
 	file := transcript(t, "ss", true)
 	for name, in := range map[string]string{
